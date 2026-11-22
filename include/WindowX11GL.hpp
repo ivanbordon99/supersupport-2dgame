@@ -1,0 +1,79 @@
+#pragma once
+
+#include "PixelCanvas.hpp"
+#include "Types.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace PixelDesk {
+
+// EN: Platform-independent key codes mapped from X11 keysyms
+// ES: Códigos de tecla independientes de plataforma mapeados desde X11
+enum class KeyCode : std::uint8_t {
+    Unknown = 0,
+    Escape,
+    Enter,
+    Backspace,
+    Tab,
+    Up,
+    Down,
+    Digit1,
+    Digit2,
+    Digit3,
+    Digit4,
+    Digit5,
+    Digit6
+};
+
+// EN: Input event translated from X11 to canvas coordinates
+// ES: Evento de entrada traducido de X11 a coordenadas del lienzo
+struct InputEvent {
+    enum class Kind : std::uint8_t {
+        MouseClick = 0,
+        MouseWheel = 1,
+        KeyPressed = 2,
+        TextInput = 3
+    };
+    Kind kind{Kind::MouseClick};
+    PointInt canvasPos{};
+    int wheelDelta{0};
+    KeyCode keyCode{KeyCode::Unknown};
+    char typedChar{0};
+};
+
+// EN: RAII wrapper around an X11 + OpenGL window with nearest-neighbor pixel-art presentation
+// ES: Envoltorio RAII para ventana X11 + OpenGL con presentación pixel art nearest-neighbor
+class WindowX11GL {
+public:
+    WindowX11GL(const char* windowTitle, int windowWidth, int windowHeight);
+    ~WindowX11GL();
+
+    WindowX11GL(const WindowX11GL&) = delete;
+    WindowX11GL& operator=(const WindowX11GL&) = delete;
+
+    // EN: Poll X11 events, update mouse position, and return translated input events
+    // ES: Procesa eventos X11, actualiza posición del ratón y retorna eventos traducidos
+    [[nodiscard]] std::vector<InputEvent> PollEvents();
+
+    // EN: Upload PixelCanvas RGBA data and swap OpenGL buffers
+    // ES: Sube los datos RGBA de PixelCanvas e intercambia los buffers OpenGL
+    void Present(const PixelCanvas& canvas);
+
+    [[nodiscard]] bool ShouldClose() const noexcept { return shouldClose_; }
+    [[nodiscard]] PointInt GetMouseCanvasPos() const noexcept { return mouseCanvasPos_; }
+
+private:
+    struct NativeState;
+    std::unique_ptr<NativeState> native_;
+
+    int currentWidth_{0};
+    int currentHeight_{0};
+    bool shouldClose_{false};
+    PointInt mouseCanvasPos_{};
+
+    [[nodiscard]] PointInt MapWindowToCanvas(int windowX, int windowY) const noexcept;
+};
+
+} // namespace PixelDesk

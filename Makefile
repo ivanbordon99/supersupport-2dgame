@@ -1,0 +1,49 @@
+CXX := g++
+CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude
+LDFLAGS := -lX11 -lGL -lpthread
+TEST_LDFLAGS := -lpthread
+
+WITH_LLAMA ?= 1
+
+ifeq ($(WITH_LLAMA),1)
+CXXFLAGS += -DENABLE_LLAMA_CPP -Ithird_party/llama.cpp/include -Ithird_party/llama.cpp/ggml/include
+LLAMA_LIBS := \
+	third_party/llama.cpp/build/src/libllama.a \
+	third_party/llama.cpp/build/ggml/src/libggml.a \
+	third_party/llama.cpp/build/ggml/src/libggml-cpu.a \
+	third_party/llama.cpp/build/ggml/src/libggml-base.a \
+	-fopenmp -ldl
+LDFLAGS += $(LLAMA_LIBS)
+TEST_LDFLAGS += $(LLAMA_LIBS)
+endif
+
+CORE_SRCS := \
+	src/PixelCanvas.cpp \
+	src/PixelSprites.cpp \
+	src/CaseGenerator.cpp \
+	src/CustomerAI.cpp \
+	src/PhoneAudio.cpp \
+	src/SaveSystem.cpp \
+	src/SupportGame.cpp \
+	src/GameRenderer.cpp
+
+APP_SRCS := $(CORE_SRCS) src/WindowX11GL.cpp src/main.cpp
+TEST_SRCS := $(CORE_SRCS) tests/test_game.cpp
+
+.PHONY: all test clean
+
+all: bin/pixel_support_desk
+
+bin/pixel_support_desk: $(APP_SRCS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS)
+
+bin/test_suite: $(TEST_SRCS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $(TEST_SRCS) -o $@ $(TEST_LDFLAGS)
+
+test: bin/test_suite
+	./bin/test_suite
+
+clean:
+	rm -rf bin

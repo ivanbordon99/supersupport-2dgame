@@ -1,0 +1,11 @@
+# Build outputs & binaries
+bin/
+*.o
+*.a
+
+# Local save snapshots
+saves/
+
+# Large local LLM weights & third_party build/git clone
+assets/ai/*.gguf
+third_party/

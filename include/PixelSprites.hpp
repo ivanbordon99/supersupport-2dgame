@@ -1,0 +1,62 @@
+#pragma once
+
+#include "PixelCanvas.hpp"
+#include "Types.hpp"
+
+namespace PixelDesk::PixelSprites {
+
+// EN: Draw a high-density 32x32 Hi-Bit pixel-art service icon with multi-tone shading
+// ES: Dibuja un ícono de servicio Hi-Bit pixel art de 32x32 con sombreado multitono
+void DrawServiceIcon32(PixelCanvas& canvas, int originPosX, int originPosY,
+                       ServiceVertical vertical);
+
+// EN: Draw a 16x16 Hi-Bit expressive pixel-art avatar portrait per vertical and variant
+// ES: Dibuja un retrato avatar expresivo Hi-Bit de 16x16 según vertical y variante
+void DrawCallerAvatar16(PixelCanvas& canvas, int originPosX, int originPosY,
+                        ServiceVertical vertical, int variantIndex);
+
+// EN: Draw a 48x48 Hi-Bit detailed character portrait for Story Mode (Laura, Kevin, Sergi)
+// ES: Dibuja un retrato detallado Hi-Bit de 48x48 para el Modo Historia (Laura, Kevin, Sergi)
+void DrawStoryPortrait48(PixelCanvas& canvas, int originPosX, int originPosY,
+                         StoryCharacter character);
+
+// EN: Draw small 10x10 sidebar navigation icons
+// ES: Dibuja pequeños íconos de navegación de 10x10 para la barra lateral
+void DrawNavIcon10(PixelCanvas& canvas, int originPosX, int originPosY,
+                   int iconIndex, ColorRGBA iconColor);
+
+// EN: Draw a Hi-Bit 2D pixel-art city mini-map with textured blocks, trees, and GPS route
+// ES: Dibuja un mini-mapa de ciudad Hi-Bit 2D con manzanas texturizadas, árboles y ruta GPS
+void DrawCityMiniMap(PixelCanvas& canvas, RectInt mapBounds,
+                     ServiceVertical vertical, const SupportTicket& ticket,
+                     float animationClockSeconds);
+
+// EN: Draw the animated Hi-Bit 2D night city & dispatch backdrop for the Title Screen
+// ES: Dibuja el fondo animado Hi-Bit 2D de ciudad nocturna para la pantalla principal
+void DrawTitleBackdropScene(PixelCanvas& canvas, float animationClockSeconds);
+
+// EN: Draw only the city skyline, hills, street, and animated vehicles over an existing sky
+// ES: Dibuja solo la silueta de la ciudad, colinas, calle y vehículos sobre un cielo existente
+void DrawTitleCityForeground(PixelCanvas& canvas, float animationClockSeconds);
+
+// EN: Draw the Super Support Hi-Bit pixel-art emblem and title logo
+// ES: Dibuja el emblema Hi-Bit pixel art y el logotipo de Super Support
+void DrawSuperSupportLogo(PixelCanvas& canvas, int centerPosX, int topPosY,
+                          float animationClockSeconds);
+
+// EN: Draw a purchased isometric Hi-Bit furniture sprite inside the 280x280 empty room
+// ES: Dibuja un mueble isométrico Hi-Bit comprado dentro de la habitación vacía de 280x280
+void DrawHomeFurnitureItem(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                           HomeItemKind itemKind, float animationClockSeconds);
+
+// EN: Draw a custom purchasable isometric floor style over the 280x280 room floor
+// ES: Dibuja un estilo de piso isométrico comprado sobre el suelo de la habitación
+void DrawRoomFloorOverlay(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                          FloorStyleKind floorStyle);
+
+// EN: Draw the starter isometric laptop table in the player's room to launch LoG
+// ES: Dibuja la mesa con laptop inicial en la habitación para abrir el sistema LoG
+void DrawStarterLaptop(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                       float animationClockSeconds);
+
+} // namespace PixelDesk::PixelSprites

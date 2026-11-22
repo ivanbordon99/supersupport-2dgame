@@ -1,0 +1,209 @@
+#include "WindowX11GL.hpp"
+
+#include <GL/gl.h>
+#include <GL/glx.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <algorithm>
+#include <stdexcept>
+
+namespace PixelDesk {
+
+namespace {
+
+[[nodiscard]] KeyCode TranslateKeySym(const KeySym keySym) noexcept {
+    switch (keySym) {
+        case XK_Escape: return KeyCode::Escape;
+        case XK_Return:
+        case XK_KP_Enter: return KeyCode::Enter;
+        case XK_BackSpace: return KeyCode::Backspace;
+        case XK_Tab:    return KeyCode::Tab;
+        case XK_Up:     return KeyCode::Up;
+        case XK_Down:   return KeyCode::Down;
+        case XK_1:      return KeyCode::Digit1;
+        case XK_2:      return KeyCode::Digit2;
+        case XK_3:      return KeyCode::Digit3;
+        case XK_4:      return KeyCode::Digit4;
+        case XK_5:      return KeyCode::Digit5;
+        case XK_6:      return KeyCode::Digit6;
+        default:        return KeyCode::Unknown;
+    }
+}
+
+} // namespace
+
+struct WindowX11GL::NativeState {
+    Display* display{nullptr};
+    Window window{0};
+    GLXContext glContext{nullptr};
+    Atom wmDeleteAtom{0};
+    GLuint textureId{0};
+};
+
+WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const int windowHeight)
+    : native_(std::make_unique<NativeState>()),
+      currentWidth_(windowWidth),
+      currentHeight_(windowHeight) {
+    native_->display = XOpenDisplay(nullptr);
+    if (native_->display == nullptr) {
+        throw std::runtime_error("Failed to open X11 Display");
+    }
+
+    int visualAttribs[] = {
+        GLX_RGBA,
+        GLX_DEPTH_SIZE, 24,
+        GLX_DOUBLEBUFFER,
+        None
+    };
+    XVisualInfo* visualInfo = glXChooseVisual(
+        native_->display, DefaultScreen(native_->display), visualAttribs);
+    if (visualInfo == nullptr) {
+        XCloseDisplay(native_->display);
+        native_->display = nullptr;
+        throw std::runtime_error("Failed to choose GLX visual");
+    }
+
+    Window rootWindow = DefaultRootWindow(native_->display);
+    Colormap colorMap = XCreateColormap(native_->display, rootWindow, visualInfo->visual, AllocNone);
+
+    XSetWindowAttributes setAttribs{};
+    setAttribs.colormap = colorMap;
+    setAttribs.event_mask = ExposureMask | KeyPressMask | ButtonPressMask |
+                            PointerMotionMask | StructureNotifyMask;
+
+    native_->window = XCreateWindow(
+        native_->display, rootWindow, 0, 0,
+        static_cast<unsigned int>(windowWidth), static_cast<unsigned int>(windowHeight),
+        0, visualInfo->depth, InputOutput, visualInfo->visual,
+        CWColormap | CWEventMask, &setAttribs);
+
+    XStoreName(native_->display, native_->window, windowTitle);
+    native_->wmDeleteAtom = XInternAtom(native_->display, "WM_DELETE_WINDOW", False);
+    XSetWMProtocols(native_->display, native_->window, &native_->wmDeleteAtom, 1);
+    XMapWindow(native_->display, native_->window);
+
+    native_->glContext = glXCreateContext(native_->display, visualInfo, nullptr, GL_TRUE);
+    XFree(visualInfo);
+
+    if (native_->glContext == nullptr) {
+        XDestroyWindow(native_->display, native_->window);
+        XCloseDisplay(native_->display);
+        native_->display = nullptr;
+        throw std::runtime_error("Failed to create GLX context");
+    }
+
+    glXMakeCurrent(native_->display, native_->window, native_->glContext);
+    glEnable(GL_TEXTURE_2D);
+    glGenTextures(1, &native_->textureId);
+    glBindTexture(GL_TEXTURE_2D, native_->textureId);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kCanvasWidth, kCanvasHeight, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+}
+
+WindowX11GL::~WindowX11GL() {
+    if (native_ && native_->display != nullptr) {
+        if (native_->textureId != 0) {
+            glDeleteTextures(1, &native_->textureId);
+        }
+        if (native_->glContext != nullptr) {
+            glXMakeCurrent(native_->display, None, nullptr);
+            glXDestroyContext(native_->display, native_->glContext);
+        }
+        if (native_->window != 0) {
+            XDestroyWindow(native_->display, native_->window);
+        }
+        XCloseDisplay(native_->display);
+    }
+}
+
+PointInt WindowX11GL::MapWindowToCanvas(const int windowX, const int windowY) const noexcept {
+    const int safeWidth = std::max(1, currentWidth_);
+    const int safeHeight = std::max(1, currentHeight_);
+    const int canvasX = std::clamp((windowX * kCanvasWidth) / safeWidth, 0, kCanvasWidth - 1);
+    const int canvasY = std::clamp((windowY * kCanvasHeight) / safeHeight, 0, kCanvasHeight - 1);
+    return PointInt{canvasX, canvasY};
+}
+
+std::vector<InputEvent> WindowX11GL::PollEvents() {
+    std::vector<InputEvent> events;
+    while (XPending(native_->display) > 0) {
+        XEvent xEvent{};
+        XNextEvent(native_->display, &xEvent);
+
+        switch (xEvent.type) {
+            case ClientMessage:
+                if (static_cast<Atom>(xEvent.xclient.data.l[0]) == native_->wmDeleteAtom) {
+                    shouldClose_ = true;
+                }
+                break;
+
+            case ConfigureNotify:
+                currentWidth_ = xEvent.xconfigure.width;
+                currentHeight_ = xEvent.xconfigure.height;
+                break;
+
+            case MotionNotify:
+                mouseCanvasPos_ = MapWindowToCanvas(xEvent.xmotion.x, xEvent.xmotion.y);
+                break;
+
+            case ButtonPress:
+                mouseCanvasPos_ = MapWindowToCanvas(xEvent.xbutton.x, xEvent.xbutton.y);
+                if (xEvent.xbutton.button == Button1) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::MouseClick, mouseCanvasPos_, 0, KeyCode::Unknown});
+                } else if (xEvent.xbutton.button == Button4) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::MouseWheel, mouseCanvasPos_, -14, KeyCode::Unknown});
+                } else if (xEvent.xbutton.button == Button5) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::MouseWheel, mouseCanvasPos_, 14, KeyCode::Unknown});
+                }
+                break;
+
+            case KeyPress: {
+                char textBuffer[8]{};
+                KeySym keySym = NoSymbol;
+                const int charCount = XLookupString(&xEvent.xkey, textBuffer,
+                                                    sizeof(textBuffer), &keySym, nullptr);
+                events.push_back(InputEvent{
+                    InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0,
+                    TranslateKeySym(keySym), 0});
+                if (charCount == 1 && textBuffer[0] >= 32 && textBuffer[0] <= 126) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::TextInput, mouseCanvasPos_, 0,
+                        KeyCode::Unknown, textBuffer[0]});
+                }
+                break;
+            }
+
+            default:
+                break;
+        }
+    }
+    return events;
+}
+
+void WindowX11GL::Present(const PixelCanvas& canvas) {
+    glViewport(0, 0, currentWidth_, currentHeight_);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glBindTexture(GL_TEXTURE_2D, native_->textureId);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.GetWidth(), canvas.GetHeight(),
+                    GL_RGBA, GL_UNSIGNED_BYTE, canvas.GetRawRgbaData());
+
+    // EN: Draw fullscreen textured quad with top-to-bottom UV orientation
+    // ES: Dibuja un quad a pantalla completa con orientación UV de arriba a abajo
+    glBegin(GL_QUADS);
+    glTexCoord2f(0.0F, 1.0F); glVertex2f(-1.0F, -1.0F);
+    glTexCoord2f(1.0F, 1.0F); glVertex2f( 1.0F, -1.0F);
+    glTexCoord2f(1.0F, 0.0F); glVertex2f( 1.0F,  1.0F);
+    glTexCoord2f(0.0F, 0.0F); glVertex2f(-1.0F,  1.0F);
+    glEnd();
+
+    glXSwapBuffers(native_->display, native_->window);
+}
+
+} // namespace PixelDesk
