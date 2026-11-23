@@ -1,4 +1,5 @@
 #include "PixelCanvas.hpp"
+#include "TerminalGrotesqueFont.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,128 +10,11 @@ namespace PixelDesk {
 
 namespace {
 
-// EN: Constants for the built-in 5x7 bitmap pixel font
-// ES: Constantes para la fuente bitmap pixelada 5x7 integrada
-inline constexpr int kGlyphWidth = 5;
-inline constexpr int kGlyphHeight = 7;
-inline constexpr int kGlyphAdvance = 6;
+// EN: Constants for the proportional Terminal Grotesque bitmap font and math helpers
+// ES: Constantes para la fuente bitmap proporcional Terminal Grotesque y utilidades matemáticas
+inline constexpr int kGlyphLineHeight = 9;
 inline constexpr float kTwoPi = 6.28318530718F;
 inline constexpr float kHalfPi = 1.57079632679F;
-
-using GlyphRows = std::array<std::uint8_t, 7>;
-
-// EN: Lookup 5x7 bitmap pattern for ASCII and Spanish Unicode codepoints
-// ES: Busca el patrón bitmap 5x7 para puntos de código ASCII y español
-[[nodiscard]] constexpr GlyphRows GetGlyphBitmap(const std::uint32_t codepoint) noexcept {
-    switch (codepoint) {
-        case ' ': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-        case '!': return {0x04, 0x04, 0x04, 0x04, 0x00, 0x00, 0x04};
-        case '"': return {0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-        case '#': return {0x0A, 0x1F, 0x0A, 0x0A, 0x1F, 0x0A, 0x00};
-        case '$': return {0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04};
-        case '%': return {0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03};
-        case '&': return {0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D};
-        case '\'': return {0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00};
-        case '(': return {0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02};
-        case ')': return {0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08};
-        case '*': return {0x00, 0x0A, 0x04, 0x1F, 0x04, 0x0A, 0x00};
-        case '+': return {0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00};
-        case ',': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x08};
-        case '-': return {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00};
-        case '.': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04};
-        case '/': return {0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10};
-        case '0': return {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E};
-        case '1': return {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E};
-        case '2': return {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F};
-        case '3': return {0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E};
-        case '4': return {0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02};
-        case '5': return {0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E};
-        case '6': return {0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E};
-        case '7': return {0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08};
-        case '8': return {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E};
-        case '9': return {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C};
-        case ':': return {0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00};
-        case ';': return {0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x08};
-        case '<': return {0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02};
-        case '=': return {0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00};
-        case '>': return {0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08};
-        case '?': return {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04};
-        case '@': return {0x0E, 0x11, 0x17, 0x15, 0x17, 0x10, 0x0E};
-        case 'A': return {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
-        case 'B': return {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E};
-        case 'C': return {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E};
-        case 'D': return {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C};
-        case 'E': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F};
-        case 'F': return {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10};
-        case 'G': return {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F};
-        case 'H': return {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11};
-        case 'I': return {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
-        case 'J': return {0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C};
-        case 'K': return {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11};
-        case 'L': return {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F};
-        case 'M': return {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11};
-        case 'N': return {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11};
-        case 'O': return {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
-        case 'P': return {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10};
-        case 'Q': return {0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D};
-        case 'R': return {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11};
-        case 'S': return {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E};
-        case 'T': return {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
-        case 'U': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E};
-        case 'V': return {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04};
-        case 'W': return {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11};
-        case 'X': return {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11};
-        case 'Y': return {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04};
-        case 'Z': return {0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F};
-        case '[': return {0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E};
-        case ']': return {0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E};
-        case '_': return {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F};
-        case 'a': return {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F};
-        case 'b': return {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1E};
-        case 'c': return {0x00, 0x00, 0x0E, 0x10, 0x10, 0x11, 0x0E};
-        case 'd': return {0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F};
-        case 'e': return {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E};
-        case 'f': return {0x06, 0x09, 0x08, 0x1C, 0x08, 0x08, 0x08};
-        case 'g': return {0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E};
-        case 'h': return {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11};
-        case 'i': return {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E};
-        case 'j': return {0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C};
-        case 'k': return {0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12};
-        case 'l': return {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E};
-        case 'm': return {0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11};
-        case 'n': return {0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11};
-        case 'o': return {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E};
-        case 'p': return {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10};
-        case 'q': return {0x00, 0x00, 0x0D, 0x13, 0x0F, 0x01, 0x01};
-        case 'r': return {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10};
-        case 's': return {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E};
-        case 't': return {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06};
-        case 'u': return {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D};
-        case 'v': return {0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04};
-        case 'w': return {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A};
-        case 'x': return {0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11};
-        case 'y': return {0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E};
-        case 'z': return {0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F};
-        case '|': return {0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04};
-        // EN: Spanish diacritics and punctuation (UTF-8 decoded codepoints)
-        // ES: Diacríticos y puntuación en español (puntos de código UTF-8)
-        case 0x00E1: return {0x02, 0x04, 0x0E, 0x01, 0x0F, 0x11, 0x0F}; // á
-        case 0x00E9: return {0x02, 0x04, 0x0E, 0x11, 0x1F, 0x10, 0x0E}; // é
-        case 0x00ED: return {0x02, 0x04, 0x0C, 0x04, 0x04, 0x04, 0x0E}; // í
-        case 0x00F3: return {0x02, 0x04, 0x0E, 0x11, 0x11, 0x11, 0x0E}; // ó
-        case 0x00FA: return {0x02, 0x04, 0x11, 0x11, 0x11, 0x13, 0x0D}; // ú
-        case 0x00F1: return {0x0E, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11}; // ñ
-        case 0x00C1: return {0x02, 0x04, 0x0E, 0x11, 0x1F, 0x11, 0x11}; // Á
-        case 0x00C9: return {0x02, 0x04, 0x1F, 0x10, 0x1E, 0x10, 0x1F}; // É
-        case 0x00CD: return {0x02, 0x04, 0x0E, 0x04, 0x04, 0x04, 0x0E}; // Í
-        case 0x00D3: return {0x02, 0x04, 0x0E, 0x11, 0x11, 0x11, 0x0E}; // Ó
-        case 0x00DA: return {0x02, 0x04, 0x11, 0x11, 0x11, 0x11, 0x0E}; // Ú
-        case 0x00D1: return {0x0E, 0x00, 0x19, 0x15, 0x13, 0x11, 0x11}; // Ñ
-        case 0x00BF: return {0x04, 0x00, 0x04, 0x08, 0x10, 0x11, 0x0E}; // ¿
-        case 0x00A1: return {0x04, 0x00, 0x00, 0x04, 0x04, 0x04, 0x04}; // ¡
-        default:     return {0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04}; // ? fallback
-    }
-}
 
 } // namespace
 
@@ -333,15 +217,19 @@ std::uint32_t PixelCanvas::DecodeNextUtf8(const std::string_view text,
 void PixelCanvas::DrawGlyph(const int originX, const int originY,
                             const std::uint32_t codepoint,
                             const ColorRGBA textColor, const int scale) {
-    const GlyphRows rows = GetGlyphBitmap(codepoint);
-    for (int rowIdx = 0; rowIdx < kGlyphHeight; ++rowIdx) {
-        const std::uint8_t rowBits = rows[static_cast<std::size_t>(rowIdx)];
-        for (int colIdx = 0; colIdx < kGlyphWidth; ++colIdx) {
-            if ((rowBits & (1U << (kGlyphWidth - 1 - colIdx))) != 0U) {
+    // EN: Render proportional Terminal Grotesque glyph bitmap at scaled pixel coordinates
+    // ES: Renderiza el bitmap proporcional del glifo Terminal Grotesque en coordenadas escaladas
+    const TerminalGrotesqueGlyph glyph = GetTerminalGrotesqueGlyph(codepoint);
+    const int basePosX = originX + static_cast<int>(glyph.offsetPosX) * scale;
+    const int basePosY = originY + static_cast<int>(glyph.offsetPosY) * scale;
+    for (int rowIndex = 0; rowIndex < static_cast<int>(glyph.bitmapHeight); ++rowIndex) {
+        const std::uint16_t rowBits = glyph.rowMasks[static_cast<std::size_t>(rowIndex)];
+        for (int colIndex = 0; colIndex < static_cast<int>(glyph.bitmapWidth); ++colIndex) {
+            if ((rowBits & (1U << (glyph.bitmapWidth - 1 - colIndex))) != 0U) {
                 if (scale <= 1) {
-                    PutPixel(originX + colIdx, originY + rowIdx, textColor);
+                    PutPixel(basePosX + colIndex, basePosY + rowIndex, textColor);
                 } else {
-                    FillRect(RectInt{originX + colIdx * scale, originY + rowIdx * scale, scale, scale},
+                    FillRect(RectInt{basePosX + colIndex * scale, basePosY + rowIndex * scale, scale, scale},
                              textColor);
                 }
             }
@@ -360,38 +248,39 @@ void PixelCanvas::DrawText(const int originX, const int originY, const std::stri
             continue;
         }
         DrawGlyph(cursorX, originY, codepoint, textColor, safeScale);
-        cursorX += kGlyphAdvance * safeScale;
+        cursorX += static_cast<int>(GetTerminalGrotesqueGlyph(codepoint).advanceWidth) * safeScale;
     }
 }
 
 int PixelCanvas::MeasureTextWidth(const std::string_view text, const int scale) const {
     const int safeScale = std::max(1, scale);
-    int glyphCount = 0;
+    int totalWidth = 0;
     std::size_t byteIndex = 0;
     while (byteIndex < text.size()) {
         const std::uint32_t codepoint = DecodeNextUtf8(text, byteIndex);
         if (codepoint != '\n') {
-            ++glyphCount;
+            totalWidth += static_cast<int>(GetTerminalGrotesqueGlyph(codepoint).advanceWidth);
         }
     }
-    if (glyphCount == 0) {
+    if (totalWidth == 0) {
         return 0;
     }
-    return (glyphCount * kGlyphAdvance - 1) * safeScale;
+    return std::max(0, totalWidth - 1) * safeScale;
 }
 
 int PixelCanvas::DrawWrappedText(const int originX, const int originY, const int maxWidth,
                                  const std::string_view text, const ColorRGBA textColor,
                                  const int lineSpacing) {
-    const int maxCharsPerLine = std::max(1, maxWidth / kGlyphAdvance);
+    const int safeMaxWidth = std::max(8, maxWidth);
+    const int spaceAdvance = static_cast<int>(GetTerminalGrotesqueGlyph(' ').advanceWidth);
     int currentY = originY;
     std::size_t index = 0;
 
     while (index < text.size()) {
-        // EN: Collect words greedily up to maxCharsPerLine
-        // ES: Agrupa palabras vorazmente hasta maxCharsPerLine
+        // EN: Collect words greedily up to safeMaxWidth using proportional glyph widths
+        // ES: Agrupa palabras vorazmente hasta safeMaxWidth usando anchos proporcionales
         std::string lineBuffer;
-        int lineGlyphCount = 0;
+        int lineWidth = 0;
 
         while (index < text.size()) {
             if (text[index] == '\n') {
@@ -399,21 +288,21 @@ int PixelCanvas::DrawWrappedText(const int originX, const int originY, const int
                 break;
             }
             std::size_t wordEnd = index;
-            int wordGlyphs = 0;
+            int wordWidth = 0;
             while (wordEnd < text.size() && text[wordEnd] != ' ' && text[wordEnd] != '\n') {
-                (void)DecodeNextUtf8(text, wordEnd);
-                ++wordGlyphs;
+                const std::uint32_t wordCodepoint = DecodeNextUtf8(text, wordEnd);
+                wordWidth += static_cast<int>(GetTerminalGrotesqueGlyph(wordCodepoint).advanceWidth);
             }
-            const int neededGlyphs = (lineGlyphCount == 0) ? wordGlyphs : (lineGlyphCount + 1 + wordGlyphs);
-            if (neededGlyphs > maxCharsPerLine && lineGlyphCount > 0) {
+            const int neededWidth = (lineWidth == 0) ? wordWidth : (lineWidth + spaceAdvance + wordWidth);
+            if (neededWidth > safeMaxWidth && lineWidth > 0) {
                 break;
             }
-            if (lineGlyphCount > 0) {
+            if (lineWidth > 0) {
                 lineBuffer.push_back(' ');
-                ++lineGlyphCount;
+                lineWidth += spaceAdvance;
             }
             lineBuffer.append(text.substr(index, wordEnd - index));
-            lineGlyphCount += wordGlyphs;
+            lineWidth += wordWidth;
             index = wordEnd;
             while (index < text.size() && text[index] == ' ') {
                 ++index;
@@ -422,7 +311,7 @@ int PixelCanvas::DrawWrappedText(const int originX, const int originY, const int
         }
 
         DrawText(originX, currentY, lineBuffer, textColor, 1);
-        currentY += kGlyphHeight + lineSpacing;
+        currentY += kGlyphLineHeight + lineSpacing;
     }
 
     return currentY - originY;
@@ -430,31 +319,32 @@ int PixelCanvas::DrawWrappedText(const int originX, const int originY, const int
 
 int PixelCanvas::MeasureWrappedHeight(const int maxWidth, const std::string_view text,
                                       const int lineSpacing) const {
-    const int maxCharsPerLine = std::max(1, maxWidth / kGlyphAdvance);
+    const int safeMaxWidth = std::max(8, maxWidth);
+    const int spaceAdvance = static_cast<int>(GetTerminalGrotesqueGlyph(' ').advanceWidth);
     int lineCount = 0;
     std::size_t index = 0;
 
     while (index < text.size()) {
-        int lineGlyphCount = 0;
+        int lineWidth = 0;
         while (index < text.size()) {
             if (text[index] == '\n') {
                 ++index;
                 break;
             }
             std::size_t wordEnd = index;
-            int wordGlyphs = 0;
+            int wordWidth = 0;
             while (wordEnd < text.size() && text[wordEnd] != ' ' && text[wordEnd] != '\n') {
-                (void)DecodeNextUtf8(text, wordEnd);
-                ++wordGlyphs;
+                const std::uint32_t wordCodepoint = DecodeNextUtf8(text, wordEnd);
+                wordWidth += static_cast<int>(GetTerminalGrotesqueGlyph(wordCodepoint).advanceWidth);
             }
-            const int neededGlyphs = (lineGlyphCount == 0) ? wordGlyphs : (lineGlyphCount + 1 + wordGlyphs);
-            if (neededGlyphs > maxCharsPerLine && lineGlyphCount > 0) {
+            const int neededWidth = (lineWidth == 0) ? wordWidth : (lineWidth + spaceAdvance + wordWidth);
+            if (neededWidth > safeMaxWidth && lineWidth > 0) {
                 break;
             }
-            if (lineGlyphCount > 0) {
-                ++lineGlyphCount;
+            if (lineWidth > 0) {
+                lineWidth += spaceAdvance;
             }
-            lineGlyphCount += wordGlyphs;
+            lineWidth += wordWidth;
             index = wordEnd;
             while (index < text.size() && text[index] == ' ') {
                 ++index;
@@ -464,7 +354,7 @@ int PixelCanvas::MeasureWrappedHeight(const int maxWidth, const std::string_view
         ++lineCount;
     }
 
-    return std::max(1, lineCount) * (kGlyphHeight + lineSpacing) - lineSpacing;
+    return std::max(1, lineCount) * (kGlyphLineHeight + lineSpacing) - lineSpacing;
 }
 
 const std::uint8_t* PixelCanvas::GetRawRgbaData() const noexcept {

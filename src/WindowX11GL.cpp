@@ -79,6 +79,11 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
         CWColormap | CWEventMask, &setAttribs);
 
     XStoreName(native_->display, native_->window, windowTitle);
+    XSizeHints sizeHints{};
+    sizeHints.flags = PMinSize;
+    sizeHints.min_width = kCanvasWidth / 2;
+    sizeHints.min_height = kCanvasHeight / 2;
+    XSetWMNormalHints(native_->display, native_->window, &sizeHints);
     native_->wmDeleteAtom = XInternAtom(native_->display, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(native_->display, native_->window, &native_->wmDeleteAtom, 1);
     XMapWindow(native_->display, native_->window);
@@ -95,10 +100,13 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
 
     glXMakeCurrent(native_->display, native_->window, native_->glContext);
     glEnable(GL_TEXTURE_2D);
+    glClearColor(0.055F, 0.075F, 0.12F, 1.0F);
     glGenTextures(1, &native_->textureId);
     glBindTexture(GL_TEXTURE_2D, native_->textureId);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kCanvasWidth, kCanvasHeight, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 }
@@ -119,11 +127,24 @@ WindowX11GL::~WindowX11GL() {
     }
 }
 
+namespace {
+
+// EN: Compute full-window viewport so there are never pillarbox or letterbox bars on resize
+// ES: Calcula el viewport a ventana completa sin franjas laterales ni superiores al redimensionar
+[[nodiscard]] RectInt ComputeResponsiveViewport(const int windowWidth, const int windowHeight) noexcept {
+    return RectInt{0, 0, std::max(1, windowWidth), std::max(1, windowHeight)};
+}
+
+} // namespace
+
 PointInt WindowX11GL::MapWindowToCanvas(const int windowX, const int windowY) const noexcept {
-    const int safeWidth = std::max(1, currentWidth_);
-    const int safeHeight = std::max(1, currentHeight_);
-    const int canvasX = std::clamp((windowX * kCanvasWidth) / safeWidth, 0, kCanvasWidth - 1);
-    const int canvasY = std::clamp((windowY * kCanvasHeight) / safeHeight, 0, kCanvasHeight - 1);
+    const RectInt viewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
+    const int safeWidth = std::max(1, viewport.width);
+    const int safeHeight = std::max(1, viewport.height);
+    const int localX = windowX - viewport.posX;
+    const int localY = windowY - viewport.posY;
+    const int canvasX = std::clamp((localX * kCanvasWidth) / safeWidth, 0, kCanvasWidth - 1);
+    const int canvasY = std::clamp((localY * kCanvasHeight) / safeHeight, 0, kCanvasHeight - 1);
     return PointInt{canvasX, canvasY};
 }
 
@@ -154,6 +175,9 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 if (xEvent.xbutton.button == Button1) {
                     events.push_back(InputEvent{
                         InputEvent::Kind::MouseClick, mouseCanvasPos_, 0, KeyCode::Unknown});
+                } else if (xEvent.xbutton.button == Button3) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::MouseRightClick, mouseCanvasPos_, 0, KeyCode::Unknown});
                 } else if (xEvent.xbutton.button == Button4) {
                     events.push_back(InputEvent{
                         InputEvent::Kind::MouseWheel, mouseCanvasPos_, -14, KeyCode::Unknown});
@@ -187,8 +211,14 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
 }
 
 void WindowX11GL::Present(const PixelCanvas& canvas) {
-    glViewport(0, 0, currentWidth_, currentHeight_);
+    // EN: Clear full window including letterbox margins, then blit native buffer responsively
+    // ES: Limpia toda la ventana y proyecta el lienzo nativo de forma responsiva con GL_NEAREST
+    glViewport(0, 0, std::max(1, currentWidth_), std::max(1, currentHeight_));
     glClear(GL_COLOR_BUFFER_BIT);
+
+    const RectInt responsiveViewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
+    glViewport(responsiveViewport.posX, responsiveViewport.posY,
+               responsiveViewport.width, responsiveViewport.height);
 
     glBindTexture(GL_TEXTURE_2D, native_->textureId);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.GetWidth(), canvas.GetHeight(),
@@ -204,6 +234,38 @@ void WindowX11GL::Present(const PixelCanvas& canvas) {
     glEnd();
 
     glXSwapBuffers(native_->display, native_->window);
+}
+
+void WindowX11GL::SetFullscreen(const bool enabled) {
+    if (!native_ || native_->display == nullptr || native_->window == 0) {
+        return;
+    }
+    const Atom wmState = XInternAtom(native_->display, "_NET_WM_STATE", False);
+    const Atom fullscreenAtom = XInternAtom(native_->display, "_NET_WM_STATE_FULLSCREEN", False);
+    XEvent xev{};
+    xev.type = ClientMessage;
+    xev.xclient.window = native_->window;
+    xev.xclient.message_type = wmState;
+    xev.xclient.format = 32;
+    xev.xclient.data.l[0] = enabled ? 1L : 0L;
+    xev.xclient.data.l[1] = static_cast<long>(fullscreenAtom);
+    xev.xclient.data.l[2] = 0L;
+    xev.xclient.data.l[3] = 1L;
+    XSendEvent(native_->display, DefaultRootWindow(native_->display), False,
+               SubstructureRedirectMask | SubstructureNotifyMask, &xev);
+    XFlush(native_->display);
+}
+
+void WindowX11GL::SetWindowSize(const int windowWidth, const int windowHeight) {
+    if (!native_ || native_->display == nullptr || native_->window == 0) {
+        return;
+    }
+    const int safeW = std::max(kCanvasWidth / 2, windowWidth);
+    const int safeH = std::max(kCanvasHeight / 2, windowHeight);
+    XResizeWindow(native_->display, native_->window,
+                  static_cast<unsigned int>(safeW),
+                  static_cast<unsigned int>(safeH));
+    XFlush(native_->display);
 }
 
 } // namespace PixelDesk

@@ -162,6 +162,15 @@ int main() {
         SupportGame game(42U);
         GameRenderer renderer;
 
+        assert(game.GetScreenState() == GameScreenState::PressAnyKey);
+        const auto splashHits = renderer.Render(canvas, game, PointInt{320, 200});
+        assert(splashHits.size() == 1);
+        game.DismissPressAnyKey();
+        assert(game.GetScreenState() == GameScreenState::LanguageSelect);
+        const auto langHits = renderer.Render(canvas, game, PointInt{260, 220});
+        assert(langHits.size() == 2);
+        game.SelectLanguage(GameLanguage::English);
+        assert(game.GetLanguage() == GameLanguage::English);
         assert(game.GetScreenState() == GameScreenState::TitleScreen);
         const auto titleHits = renderer.Render(canvas, game, PointInt{220, 190});
         assert(titleHits.size() == 5);
@@ -182,7 +191,13 @@ int main() {
         game.OpenOptionsMenu();
         assert(game.GetScreenState() == GameScreenState::OptionsMenu);
         const auto optionsHits = renderer.Render(canvas, game, PointInt{200, 150});
-        assert(optionsHits.size() == 3);
+        assert(optionsHits.size() >= 6);
+        game.SetOptionsTab(1);
+        game.CycleSystemOption(SystemOptionKind::DifficultyMode);
+        assert(game.GetDifficultyLevel() == 2);
+        game.SetOptionsTab(2);
+        game.CycleSystemOption(SystemOptionKind::ReduceMotion);
+        assert(game.IsReduceMotion());
 
         game.OpenFreeModeSetup();
         assert(game.GetScreenState() == GameScreenState::FreeModeSetup);
@@ -394,19 +409,84 @@ int main() {
         game.InteractWithHomeObject(static_cast<int>(HomeItemKind::WovenRug));
         assert(!game.GetHomeInteractionNote().empty());
 
-        // EN: Home Edit Mode lets player pick up, move with cursor, and place objects
-        // ES: Modo Edición de Casa permite agarrar, mover con el cursor y colocar objetos
+        // EN: Home Edit Mode snaps objects strictly to the 8x8 isometric floor tiles
+        // ES: Modo Edición acopla objetos estrictamente a las baldosas isométricas 8x8
         game.ToggleHomeEditMode();
         assert(game.IsHomeEditMode());
         game.InteractWithHomeObject(static_cast<int>(HomeItemKind::ProDeskPc));
         assert(game.GetSelectedEditObject() == static_cast<int>(HomeItemKind::ProDeskPc));
-        game.UpdateHomeEditCursor(140, 150);
+        game.UpdateHomeEditCursor(140, 180);
         const HomeObjectPlacement movedDesk = game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc);
-        assert(movedDesk.offsetX != 114 || movedDesk.offsetY != 86);
-        game.PlaceHeldHomeObject(140, 150);
+        const HomeFootprint deskFoot = GetHomeObjectFootprint(
+            static_cast<int>(HomeItemKind::ProDeskPc), movedDesk.rotationStep);
+        assert(movedDesk.tileU >= 0 && movedDesk.tileU <= (kHomeGridTiles - deskFoot.spanU));
+        assert(movedDesk.tileV >= 0 && movedDesk.tileV <= (kHomeGridTiles - deskFoot.spanV));
+        assert(movedDesk.tileU != 1 || movedDesk.tileV != 1);
+        game.PlaceHeldHomeObject(140, 180);
         assert(game.GetSelectedEditObject() == -1);
+        const PointInt deskTileAfterMove{
+            game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).tileU,
+            game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).tileV
+        };
+        game.InteractWithHomeObject(kHomePlacementLaptop);
+        game.UpdateHomeEditCursor(100, 160);
+        game.PlaceHeldHomeObject(100, 160);
+        assert(game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).tileU == deskTileAfterMove.posX);
+        assert(game.GetHomePlacementByIndex(kHomePlacementLaptop).tileU != 1 ||
+               game.GetHomePlacementByIndex(kHomePlacementLaptop).tileV != 2);
+        game.RotateHeldHomeObject();
+        assert(game.GetHomePlacementByIndex(kHomePlacementLaptop).rotationStep == 1);
         game.ResetHomePlacements();
-        assert(game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).offsetX == 114);
+        assert(game.GetHomePlacementByIndex(kHomePlacementLaptop).rotationStep == 0);
+        assert(game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).tileU == 1);
+
+        // EN: Verify Painter's Algorithm back-to-front depth sorting (depth = tileU + tileV)
+        // ES: Verifica el ordenamiento de profundidad de atrás hacia adelante (depth = tileU + tileV)
+        {
+            GameRenderer depthRenderer;
+            auto indexOfKind = [](const std::vector<int>& order, const int targetKind) -> std::size_t {
+                for (std::size_t idx = 0; idx < order.size(); ++idx) {
+                    if (order[idx] == targetKind) {
+                        return idx;
+                    }
+                }
+                return order.size();
+            };
+
+            // Default: Desk(1,1 depth=2), Laptop(1,1 depth=2, subLayer=3), Chair(2,2 depth=4)
+            const std::vector<int> defaultOrder = depthRenderer.GetSortedVisibleHomeObjects(game);
+            assert(indexOfKind(defaultOrder, static_cast<int>(HomeItemKind::ProDeskPc)) <
+                   indexOfKind(defaultOrder, kHomePlacementLaptop));
+            assert(indexOfKind(defaultOrder, static_cast<int>(HomeItemKind::ProDeskPc)) <
+                   indexOfKind(defaultOrder, kHomePlacementChair));
+
+            // Move Chair behind Desk (near top corner 0,0 -> depth=0 < Desk depth=2)
+            game.InteractWithHomeObject(kHomePlacementChair);
+            const PointInt backCorner = IsoTileToRoomCenter(0, 0);
+            game.PlaceHeldHomeObject(backCorner.posX, backCorner.posY);
+            const std::vector<int> chairBehindOrder = depthRenderer.GetSortedVisibleHomeObjects(game);
+            assert(indexOfKind(chairBehindOrder, kHomePlacementChair) <
+                   indexOfKind(chairBehindOrder, static_cast<int>(HomeItemKind::ProDeskPc)));
+            game.ResetHomePlacements();
+
+            // Per-pixel sprite picking hits exact opaque pixels and ignores empty corner pixels
+            assert(depthRenderer.PickHomeObjectAtPixel(game, 5, 5) == -1);
+            const HomeObjectPlacement chairPos = game.GetHomePlacementByIndex(kHomePlacementChair);
+            const PointInt chairCenter = IsoTileToRoomCenter(chairPos.tileU, chairPos.tileV);
+            assert(depthRenderer.PickHomeObjectAtPixel(game, chairCenter.posX, chairCenter.posY - 14) ==
+                   kHomePlacementChair);
+
+            // Layer priority adjustment ("Adelante / Atrás") shifts multi-tile objects in draw order
+            game.InteractWithHomeObject(static_cast<int>(HomeItemKind::ProDeskPc));
+            game.AdjustHeldHomeObjectLayer(2);
+            assert(game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).layerOffset == 2);
+            const std::vector<int> deskForwardOrder = depthRenderer.GetSortedVisibleHomeObjects(game);
+            assert(indexOfKind(deskForwardOrder, kHomePlacementChair) <
+                   indexOfKind(deskForwardOrder, static_cast<int>(HomeItemKind::ProDeskPc)));
+            game.ResetHomePlacements();
+            assert(game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc).layerOffset == 0);
+        }
+
         game.ToggleHomeEditMode();
         assert(!game.IsHomeEditMode());
 
@@ -419,16 +499,92 @@ int main() {
 
         SupportGame logGame(43U);
         logGame.SetAudioEnabled(false);
+
+        // EN: Test Free Mode character creator (gender, body shape, hair, outfit, add to home)
+        // ES: Prueba el creador de personajes en Modo Libre y su inclusión en la casa
+        logGame.OpenFreeModeSetup();
+        assert(logGame.GetScreenState() == GameScreenState::FreeModeSetup);
+        logGame.CycleFreeGender();
+        logGame.CycleFreeBodyShape();
+        logGame.CycleFreeSkinTone();
+        logGame.CycleFreeHairStyle();
+        logGame.CycleFreeHairColor();
+        logGame.CycleFreeOutfitStyle();
+        logGame.CycleFreeOutfitColor();
+        logGame.CycleFreePantsColor();
+        assert(logGame.GetFreeSettings().characterAppearance.gender == 1);
+        assert(logGame.GetFreeSettings().characterAppearance.bodyShape == 1);
+        assert(logGame.GetFreeSettings().characterAppearance.hairStyle == 1);
+        logGame.ToggleFreeAddCharacterToHome();
+        assert(!logGame.GetFreeSettings().addCharacterToHome);
+        logGame.ToggleFreeAddCharacterToHome();
+        assert(logGame.GetFreeSettings().addCharacterToHome);
+        const auto freeHits = renderer.Render(canvas, logGame, PointInt{100, 100});
+        assert(freeHits.size() >= 14);
+        logGame.StartFreeModeGame();
+        assert(logGame.IsCharacterInHome());
+
         logGame.OpenPlayerHome();
         assert(logGame.GetScreenState() == GameScreenState::PlayerHome);
         logGame.InteractWithHomeObject(static_cast<int>(HomeItemKind::ProDeskPc));
         assert(logGame.GetScreenState() == GameScreenState::PcDesktop);
         const auto desktopHits = renderer.Render(canvas, logGame, PointInt{60, 60});
-        assert(desktopHits.size() == 3);
+        assert(desktopHits.size() >= 4);
+
+        // EN: Test Desktop Side Dock mini-apps: Calendar + Events, Notes, Calculator
+        // ES: Prueba las miniaplicaciones del dock lateral: Calendario + Eventos, Notas, Calculadora
+        logGame.ToggleDesktopApp(DesktopAppKind::Calendar);
+        assert(logGame.GetOpenDesktopApp() == DesktopAppKind::Calendar);
+        logGame.NavigateCalendarYear(-2); // 2024 (leap year)
+        logGame.NavigateCalendarMonth(2 - logGame.GetCalendarMonth()); // February 2024
+        logGame.SelectCalendarDay(29);
+        assert(logGame.GetCalendarSelectedDay() == 29);
+        logGame.AddCalendarEvent("Turno Extra");
+        assert(logGame.GetCalendarEvents().size() == 1);
+        logGame.DeleteCalendarEvent(0);
+        assert(logGame.GetCalendarEvents().empty());
+
+        logGame.ToggleDesktopApp(DesktopAppKind::Notes);
+        logGame.AddDesktopNote("Revisar SLA");
+        assert(logGame.GetDesktopNotes().size() == 1);
+        logGame.DeleteDesktopNote(0);
+        assert(logGame.GetDesktopNotes().empty());
+
+        logGame.ToggleDesktopApp(DesktopAppKind::Calculator);
+        logGame.PressCalculatorButton('7');
+        logGame.PressCalculatorButton('*');
+        logGame.PressCalculatorButton('6');
+        logGame.PressCalculatorButton('=');
+        assert(logGame.GetCalculatorDisplay() == "42");
+        logGame.PressCalculatorButton('C');
+        assert(logGame.GetCalculatorDisplay() == "0");
+        logGame.CloseDesktopApp();
+        assert(logGame.GetOpenDesktopApp() == DesktopAppKind::None);
+        assert(logGame.GetDesktopWallpaperIndex() == 0);
+        logGame.CycleDesktopWallpaper();
+        assert(logGame.GetDesktopWallpaperIndex() == 1);
+        logGame.CycleDesktopWallpaper();
+        assert(logGame.GetDesktopWallpaperIndex() == 0);
         logGame.OpenSuperSupportFromDesktop();
         assert(logGame.GetScreenState() == GameScreenState::PcDesktop);
         logGame.OpenLoGFromHome();
         assert(logGame.GetScreenState() == GameScreenState::LoGClockIn);
+        for (const char ch : logGame.GetExpectedUsername()) {
+            logGame.AppendLoGCharacter(ch);
+        }
+        logGame.SetLoGFocusedField(1);
+        for (const char ch : logGame.GetExpectedPin()) {
+            logGame.AppendLoGCharacter(ch);
+        }
+        assert(logGame.SubmitLoGLogin());
+        assert(logGame.GetScreenState() == GameScreenState::LoGDashboard);
+        assert(!logGame.IsClockedInToday());
+        const auto dashHits = renderer.Render(canvas, logGame, PointInt{200, 120});
+        assert(dashHits.size() >= 5);
+        logGame.ToggleLoGClockPunch();
+        assert(logGame.IsClockedInToday());
+        logGame.CloseLoGToHome();
+        assert(logGame.GetScreenState() == GameScreenState::PcDesktop);
     }
 
     // EN: Test 10 - Independent save slots and full snapshots for Story Mode and Free Mode
@@ -489,6 +645,29 @@ int main() {
         assert(readerGame.GetSaveSlotSummaries()[1].isOccupied);
 
         std::filesystem::remove_all(testSaveDir, fsErr);
+    }
+
+    // EN: Verify CustomerAI English intent recognition and English fallback dialogue
+    // ES: Verifica el reconocimiento de intención en inglés y respuestas fallback en inglés
+    {
+        assert(CustomerAI::AnalyzePlayerIntent("Hello, happy to help you today.") == PlayerMessageIntent::Greeting);
+        assert(CustomerAI::AnalyzePlayerIntent("Sorry for the inconvenience") == PlayerMessageIntent::EmpathyApology);
+        assert(CustomerAI::AnalyzePlayerIntent("Please hold on a second") == PlayerMessageIntent::HoldWait);
+        assert(CustomerAI::AnalyzePlayerIntent("Where is your location?") == PlayerMessageIntent::InfoQuestion);
+        assert(CustomerAI::AnalyzePlayerIntent("I fixed your GPS pin now") == PlayerMessageIntent::ActionConfirmation);
+        assert(CustomerAI::AnalyzePlayerIntent("Thank you for calling, goodbye") == PlayerMessageIntent::FarewellClosing);
+        assert(CustomerAI::AnalyzePlayerIntent("Shut up, not my problem") == PlayerMessageIntent::RudeDismissive);
+
+        CustomerProfileContext enCtx{};
+        enCtx.language = GameLanguage::English;
+        enCtx.customerName = "Edwin";
+        enCtx.orderCode = "#6217";
+        enCtx.locationName = "Reforma Ave";
+        enCtx.problemSummary = "GPS pin mismatch";
+        enCtx.expectedSolutionHint = "Fix GPS Pin";
+        const auto enReply = CustomerAI::ParseStructuredJson("", enCtx, "Hello!");
+        assert(enReply.dialogueText.find("Hello") != std::string::npos);
+        assert(enReply.dialogueText.find("Hola") == std::string::npos);
     }
 
     std::cout << "All Pixel Support Desk 2D tests passed!\n";

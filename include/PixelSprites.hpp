@@ -59,4 +59,10 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
 void DrawStarterLaptop(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                        float animationClockSeconds);
 
+// EN: Draw a Hi-Bit customizable character sprite anchored at (footCenterX, footCenterY)
+// ES: Dibuja un personaje Hi-Bit personalizable anclado en (footCenterX, footCenterY)
+void DrawCustomCharacter(PixelCanvas& canvas, int footCenterX, int footCenterY,
+                         const CharacterAppearance& appearance, int scale,
+                         float animationClockSeconds);
+
 } // namespace PixelDesk::PixelSprites

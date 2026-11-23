@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <utility>
 
 namespace PixelDesk {
@@ -82,8 +84,25 @@ void SupportGame::AdvanceToNextDay() {
 
     isSupportOnline_ = false;
     spawnCountdownSeconds_ = 2.0F;
-    SetFeedback("Día " + std::to_string(currentDayIndex_) + "/" +
-                std::to_string(activeWorkDays_) + " (Fuera de línea) - Ponte En línea!", true);
+    SetFeedback(std::string(PickLangText(language_, "Día ", "Day ")) +
+                std::to_string(currentDayIndex_) + "/" +
+                std::to_string(activeWorkDays_) +
+                std::string(PickLangText(language_, " (Fuera de línea) - Ponte En línea!", " (Offline) - Go Online!")), true);
+}
+
+void SupportGame::DismissPressAnyKey() {
+    if (screenState_ == GameScreenState::PressAnyKey) {
+        screenState_ = GameScreenState::LanguageSelect;
+    }
+}
+
+void SupportGame::SelectLanguage(const GameLanguage language) {
+    // EN: Apply chosen language and advance from language screen into the main menu
+    // ES: Aplica el idioma elegido y avanza desde la pantalla de idioma al menú principal
+    language_ = language;
+    if (screenState_ == GameScreenState::LanguageSelect) {
+        screenState_ = GameScreenState::TitleScreen;
+    }
 }
 
 void SupportGame::Update(const float deltaSeconds) {
@@ -175,7 +194,9 @@ void SupportGame::Update(const float deltaSeconds) {
         if (it->hasAppliedAction) {
             it->wrapUpElapsedSeconds += deltaSeconds;
         }
-        it->slaRemainingSeconds = std::max(0.0F, it->slaRemainingSeconds - deltaSeconds);
+        const float slaDecayScale = (difficultyLevel_ == 0) ? 0.80F
+                                  : ((difficultyLevel_ == 2) ? 1.25F : 1.00F);
+        it->slaRemainingSeconds = std::max(0.0F, it->slaRemainingSeconds - deltaSeconds * slaDecayScale);
 
         if (it->slaRemainingSeconds <= 0.0F) {
             it->status = TicketStatus::Expired;
@@ -275,7 +296,7 @@ void SupportGame::SpawnTicketIfRoom() {
     if (static_cast<int>(activeTickets_.size()) >= activeMaxConcurrentTickets_) {
         return;
     }
-    SupportTicket newTicket = caseGenerator_.CreateNextTicket(activeVertical_, nextTicketId_++);
+    SupportTicket newTicket = caseGenerator_.CreateNextTicket(activeVertical_, nextTicketId_++, language_);
     newTicket.slaTotalSeconds = activeTicketSlaSeconds_;
     newTicket.slaRemainingSeconds = activeTicketSlaSeconds_;
     activeTickets_.push_back(std::move(newTicket));
@@ -320,7 +341,7 @@ void SupportGame::SendQuickReply(const QuickReplyKind replyKind) {
     }
 
     SupportTicket& ticket = activeTickets_[static_cast<std::size_t>(selectedTicketIndex_)];
-    const std::string replyBody = CaseGenerator::BuildQuickReplyText(replyKind, ticket);
+    const std::string replyBody = CaseGenerator::BuildQuickReplyText(replyKind, ticket, language_);
 
     ticket.messages.push_back(ChatMessage{
         MessageSender::Agent,
@@ -445,6 +466,7 @@ CustomerProfileContext SupportGame::BuildCustomerProfileContext(
     const bool isPhoneCall,
     const bool isCallPickup) const {
     CustomerProfileContext profileContext{};
+    profileContext.language = language_;
     profileContext.ticketIdentifier = ticket.ticketId;
     profileContext.agentName = activeAgentName_;
     profileContext.customerName = ticket.callerName;
@@ -616,29 +638,38 @@ void SupportGame::ApplySupportAction(const SupportActionKind actionKind) {
     ticket.appliedAction = actionKind;
     ticket.status = TicketStatus::ActionApplied;
 
-    const std::string actionLabel(CaseGenerator::GetActionButtonLabel(actionKind, activeVertical_));
-    ticket.activityLog.push_back("Acción: " + actionLabel);
+    const std::string actionLabel(CaseGenerator::GetActionButtonLabel(actionKind, activeVertical_, language_));
+    ticket.activityLog.push_back(std::string(PickLangText(language_, "Acción: ", "Action: ")) + actionLabel);
     ticket.messages.push_back(ChatMessage{
         MessageSender::System,
-        "Sistema",
-        "Operación ejecutada: " + actionLabel + " (" + ticket.orderCode + ")",
-        "Ahora"
+        std::string(PickLangText(language_, "Sistema", "System")),
+        std::string(PickLangText(language_, "Operación ejecutada: ", "Action executed: ")) + actionLabel + " (" + ticket.orderCode + ")",
+        std::string(PickLangText(language_, "Ahora", "Now"))
     });
 
     if (actionKind == SupportActionKind::FixGpsPin && ticket.gpsDesynced) {
         ticket.gpsDesynced = false;
         ticket.unitGridX = (ticket.unitGridX + ticket.targetGridX) / 2;
         ticket.unitGridY = (ticket.unitGridY + ticket.targetGridY) / 2;
-        SetFeedback("Pin GPS sincronizado en mapa!", true);
+        SetFeedback(std::string(PickLangText(language_, "Pin GPS sincronizado en mapa!", "GPS pin synced on map!")), true);
     } else if (actionKind == SupportActionKind::ContactCustomer) {
         StartPhoneCall();
     } else {
-        SetFeedback("Acción aplicada: " + actionLabel, true);
+        SetFeedback(std::string(PickLangText(language_, "Acción aplicada: ", "Action applied: ")) + actionLabel, true);
     }
 }
 
 void SupportGame::CloseSelectedTicket() {
     if (screenState_ != GameScreenState::PlayingShift || activeTickets_.empty()) {
+        return;
+    }
+
+    const SupportTicket& previewTicket = activeTickets_[static_cast<std::size_t>(selectedTicketIndex_)];
+    if (requireActionToClose_ && !previewTicket.hasAppliedAction) {
+        SetFeedback(std::string(PickLangText(language_,
+                                             "Aplica una acción antes de cerrar el ticket.",
+                                             "Apply an action before closing the ticket.")),
+                    false);
         return;
     }
 
@@ -701,9 +732,9 @@ void SupportGame::CloseSelectedTicket() {
         score_ = std::max(0, score_ - kWrongActionPenalty);
         csatPercent_ = std::clamp(csatPercent_ - kCsatLossWrong, 0, 100);
         const std::string expectedLabel(
-            CaseGenerator::GetActionButtonLabel(ticket.requiredAction, activeVertical_));
-        ticket.activityLog.push_back("Cierre incorrecto. Requería: " + expectedLabel);
-        SetFeedback("Protocolo incorrecto! Requería: " + expectedLabel, false);
+            CaseGenerator::GetActionButtonLabel(ticket.requiredAction, activeVertical_, language_));
+        ticket.activityLog.push_back(std::string(PickLangText(language_, "Cierre incorrecto. Requería: ", "Wrong close. Required: ")) + expectedLabel);
+        SetFeedback(std::string(PickLangText(language_, "Protocolo incorrecto! Requería: ", "Wrong protocol! Required: ")) + expectedLabel, false);
     }
 
     archivedTickets_.push_back(std::move(ticket));
@@ -762,13 +793,16 @@ void SupportGame::ResetHomePlacements() {
 
 void SupportGame::UpdateHomeEditCursor(const int roomOffsetX, const int roomOffsetY) {
     if (!isHomeEditMode_ || selectedEditObject_ < 0 ||
-        static_cast<std::size_t>(selectedEditObject_) >= kHomeItemCount) {
+        static_cast<std::size_t>(selectedEditObject_) >= kHomePlacementCount) {
         return;
     }
-    homePlacements_[static_cast<std::size_t>(selectedEditObject_)].offsetX =
-        std::clamp(roomOffsetX - 28, 14, 206);
-    homePlacements_[static_cast<std::size_t>(selectedEditObject_)].offsetY =
-        std::clamp(roomOffsetY - 24, 34, 212);
+    HomeObjectPlacement& placement = homePlacements_[static_cast<std::size_t>(selectedEditObject_)];
+    const HomeFootprint footprint = GetHomeObjectFootprint(selectedEditObject_, placement.rotationStep);
+    const PointInt cursorTile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY);
+    const int centeredU = cursorTile.posX - (footprint.spanU - 1) / 2;
+    const int centeredV = cursorTile.posY - (footprint.spanV - 1) / 2;
+    placement.tileU = std::clamp(centeredU, 0, kHomeGridTiles - footprint.spanU);
+    placement.tileV = std::clamp(centeredV, 0, kHomeGridTiles - footprint.spanV);
 }
 
 void SupportGame::PlaceHeldHomeObject(const int roomOffsetX, const int roomOffsetY) {
@@ -776,16 +810,51 @@ void SupportGame::PlaceHeldHomeObject(const int roomOffsetX, const int roomOffse
         return;
     }
     UpdateHomeEditCursor(roomOffsetX, roomOffsetY);
+    lastEditedObject_ = selectedEditObject_;
     selectedEditObject_ = -1;
-    SetFeedback("Objeto colocado! Elige otro o presiona Listo.", true);
+    SetFeedback("Objeto colocado! Presiona R para rotar o elige otro.", true);
+}
+
+void SupportGame::RotateHeldHomeObject() {
+    if (!isHomeEditMode_) {
+        return;
+    }
+    const int targetIdx = (selectedEditObject_ >= 0) ? selectedEditObject_ : lastEditedObject_;
+    if (targetIdx < 0 || static_cast<std::size_t>(targetIdx) >= kHomePlacementCount) {
+        return;
+    }
+    HomeObjectPlacement& placement = homePlacements_[static_cast<std::size_t>(targetIdx)];
+    placement.rotationStep = (placement.rotationStep + 1) % 4;
+    const HomeFootprint footprint = GetHomeObjectFootprint(targetIdx, placement.rotationStep);
+    placement.tileU = std::clamp(placement.tileU, 0, kHomeGridTiles - footprint.spanU);
+    placement.tileV = std::clamp(placement.tileV, 0, kHomeGridTiles - footprint.spanV);
+    SetFeedback("Objeto rotado (" + std::to_string(placement.rotationStep * 90) + "°)!", true);
+}
+
+void SupportGame::AdjustHeldHomeObjectLayer(const int deltaLayer) {
+    if (!isHomeEditMode_) {
+        return;
+    }
+    const int targetIdx = (selectedEditObject_ >= 0) ? selectedEditObject_ : lastEditedObject_;
+    if (targetIdx < 0 || static_cast<std::size_t>(targetIdx) >= kHomePlacementCount) {
+        return;
+    }
+    int& layerRef = homePlacements_[static_cast<std::size_t>(targetIdx)].layerOffset;
+    layerRef = std::clamp(layerRef + deltaLayer, -4, 4);
+    SetFeedback((deltaLayer > 0 ? "Capa adelante (" : "Capa atrás (") +
+                    std::to_string(layerRef) + ").",
+                true);
+}
+
+HomeObjectPlacement SupportGame::GetHomePlacementByIndex(const int placementIndex) const noexcept {
+    if (placementIndex < 0 || static_cast<std::size_t>(placementIndex) >= kHomePlacementCount) {
+        return HomeObjectPlacement{1, 1, 0};
+    }
+    return homePlacements_[static_cast<std::size_t>(placementIndex)];
 }
 
 HomeObjectPlacement SupportGame::GetHomeObjectPlacement(const HomeItemKind itemKind) const noexcept {
-    const std::size_t itemIndex = static_cast<std::size_t>(itemKind);
-    if (itemIndex >= kHomeItemCount) {
-        return HomeObjectPlacement{114, 86};
-    }
-    return homePlacements_[itemIndex];
+    return GetHomePlacementByIndex(static_cast<int>(itemKind));
 }
 
 void SupportGame::OpenHomeShop() {
@@ -857,7 +926,69 @@ void SupportGame::ToggleAudioEnabled() {
     if (!nextState) {
         phoneAudio_.StopAllAudio();
     }
-    SetFeedback(nextState ? "Audio y voz activados!" : "Audio silenciado.", true);
+    SetFeedback(std::string(nextState
+        ? PickLangText(language_, "Audio y voz activados!", "Audio & voice enabled!")
+        : PickLangText(language_, "Audio silenciado.", "Audio muted.")), true);
+}
+
+void SupportGame::SetOptionsTab(const int tabIndex) noexcept {
+    optionsTab_ = std::clamp(tabIndex, 0, 3);
+}
+
+void SupportGame::CycleSystemOption(const SystemOptionKind optionKind) {
+    // EN: Cycle or toggle the selected categorized system option and show feedback
+    // ES: Alterna o rota la opción de sistema seleccionada por categoría y muestra aviso
+    switch (optionKind) {
+        case SystemOptionKind::FullscreenMode:
+            fullscreenEnabled_ = !fullscreenEnabled_;
+            SetFeedback(std::string(fullscreenEnabled_
+                ? PickLangText(language_, "Pantalla completa activada", "Fullscreen enabled")
+                : PickLangText(language_, "Modo ventana activado", "Windowed mode enabled")), true);
+            break;
+        case SystemOptionKind::WindowScale:
+            windowScaleMultiplier_ = (windowScaleMultiplier_ % 3) + 1;
+            SetFeedback(std::string(PickLangText(language_, "Escala de ventana: ", "Window scale: ")) +
+                        std::to_string(windowScaleMultiplier_) + "x", true);
+            break;
+        case SystemOptionKind::TargetFps:
+            if (targetFps_ == 30) {
+                targetFps_ = 60;
+            } else if (targetFps_ == 60) {
+                targetFps_ = 120;
+            } else {
+                targetFps_ = 30;
+            }
+            SetFeedback(std::to_string(targetFps_) + " FPS", true);
+            break;
+        case SystemOptionKind::DifficultyMode:
+            difficultyLevel_ = (difficultyLevel_ + 1) % 3;
+            SetFeedback(std::string(PickLangText(language_, "Dificultad actualizada", "Difficulty updated")), true);
+            break;
+        case SystemOptionKind::AutoSaveEnabled:
+            autoSaveEnabled_ = !autoSaveEnabled_;
+            break;
+        case SystemOptionKind::ConfirmTicketClose:
+            requireActionToClose_ = !requireActionToClose_;
+            break;
+        case SystemOptionKind::LanguageSetting:
+            language_ = (language_ == GameLanguage::Spanish) ? GameLanguage::English : GameLanguage::Spanish;
+            break;
+        case SystemOptionKind::AudioTtsEnabled:
+            ToggleAudioEnabled();
+            break;
+        case SystemOptionKind::ReduceMotion:
+            reduceMotion_ = !reduceMotion_;
+            break;
+        case SystemOptionKind::HighContrastUi:
+            highContrastUi_ = !highContrastUi_;
+            break;
+        case SystemOptionKind::ShowHudKpis:
+            compactHud_ = !compactHud_;
+            break;
+        case SystemOptionKind::ShowToastAlerts:
+            showToastAlerts_ = !showToastAlerts_;
+            break;
+    }
 }
 
 void SupportGame::CycleCreationVertical() {
@@ -902,19 +1033,32 @@ void SupportGame::LaunchCreationScenario() {
 void SupportGame::InteractWithHomeObject(const int objectKind) {
     if (isHomeEditMode_) {
         const int normalizedKind = (objectKind < 0)
-            ? static_cast<int>(HomeItemKind::ProDeskPc)
+            ? kHomePlacementLaptop
             : objectKind;
         if (selectedEditObject_ == normalizedKind) {
             selectedEditObject_ = -1;
             SetFeedback("Objeto colocado!", true);
             return;
         }
-        selectedEditObject_ = std::clamp(normalizedKind, 0, static_cast<int>(kHomeItemCount) - 1);
-        SetFeedback("Mueve el cursor por la habitación y haz clic para colocarlo.", true);
+        selectedEditObject_ = std::clamp(normalizedKind, 0, static_cast<int>(kHomePlacementCount) - 1);
+        lastEditedObject_ = selectedEditObject_;
+        SetFeedback("Mueve con el mouse, presiona R para rotar y clic para colocar.", true);
         return;
     }
-    if (objectKind < 0 || objectKind == static_cast<int>(HomeItemKind::ProDeskPc)) {
+    if (objectKind < 0 ||
+        objectKind == static_cast<int>(HomeItemKind::ProDeskPc) ||
+        objectKind == kHomePlacementLaptop) {
         OpenPcDesktop();
+        return;
+    }
+    if (objectKind == kHomePlacementChair) {
+        homeInteractionNote_ = "Te sientas en tu silla ergonómica de oficina.";
+        SetFeedback(homeInteractionNote_, true);
+        return;
+    }
+    if (objectKind == kHomePlacementCharacter) {
+        homeInteractionNote_ = "¡Hola! Soy " + activeAgentName_ + ", listo para el turno.";
+        SetFeedback(homeInteractionNote_, true);
         return;
     }
     switch (static_cast<HomeItemKind>(objectKind)) {
@@ -1072,6 +1216,42 @@ void SupportGame::CycleFreeAvatar() {
     freeSettings_.avatarVariant = (freeSettings_.avatarVariant + 1) % 6;
 }
 
+void SupportGame::CycleFreeGender() {
+    freeSettings_.characterAppearance.gender = (freeSettings_.characterAppearance.gender + 1) % 3;
+}
+
+void SupportGame::CycleFreeBodyShape() {
+    freeSettings_.characterAppearance.bodyShape = (freeSettings_.characterAppearance.bodyShape + 1) % 3;
+}
+
+void SupportGame::CycleFreeSkinTone() {
+    freeSettings_.characterAppearance.skinTone = (freeSettings_.characterAppearance.skinTone + 1) % 5;
+}
+
+void SupportGame::CycleFreeHairStyle() {
+    freeSettings_.characterAppearance.hairStyle = (freeSettings_.characterAppearance.hairStyle + 1) % 5;
+}
+
+void SupportGame::CycleFreeHairColor() {
+    freeSettings_.characterAppearance.hairColor = (freeSettings_.characterAppearance.hairColor + 1) % 6;
+}
+
+void SupportGame::CycleFreeOutfitStyle() {
+    freeSettings_.characterAppearance.outfitStyle = (freeSettings_.characterAppearance.outfitStyle + 1) % 4;
+}
+
+void SupportGame::CycleFreeOutfitColor() {
+    freeSettings_.characterAppearance.outfitColor = (freeSettings_.characterAppearance.outfitColor + 1) % 6;
+}
+
+void SupportGame::CycleFreePantsColor() {
+    freeSettings_.characterAppearance.pantsColor = (freeSettings_.characterAppearance.pantsColor + 1) % 5;
+}
+
+void SupportGame::ToggleFreeAddCharacterToHome() {
+    freeSettings_.addCharacterToHome = !freeSettings_.addCharacterToHome;
+}
+
 void SupportGame::SetFreeVertical(const ServiceVertical vertical) {
     freeSettings_.vertical = vertical;
 }
@@ -1169,7 +1349,8 @@ void SupportGame::OpenLoGFromHome() {
 }
 
 void SupportGame::CloseLoGToHome() {
-    if (screenState_ == GameScreenState::LoGClockIn) {
+    if (screenState_ == GameScreenState::LoGClockIn ||
+        screenState_ == GameScreenState::LoGDashboard) {
         screenState_ = GameScreenState::PcDesktop;
     }
 }
@@ -1229,6 +1410,278 @@ bool SupportGame::SubmitLoGClockIn() {
 
     SetFeedback("Usuario o PIN incorrecto!", false);
     return false;
+}
+
+bool SupportGame::SubmitLoGLogin() {
+    if (screenState_ != GameScreenState::LoGClockIn) {
+        return false;
+    }
+    std::string lowerEntered;
+    lowerEntered.reserve(logUsernameInput_.size());
+    for (const char ch : logUsernameInput_) {
+        lowerEntered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+
+    if (lowerEntered == expectedUsername_ && logPinInput_ == expectedPin_) {
+        logDashboardTab_ = 0;
+        screenState_ = GameScreenState::LoGDashboard;
+        SetFeedback("Bienvenido al Dashboard LoG, " + activeAgentName_ + ".", true);
+        return true;
+    }
+
+    SetFeedback("Usuario o contraseña incorrectos.", false);
+    return false;
+}
+
+void SupportGame::ShowLoGForgotPassword() {
+    SetFeedback("Credenciales: Usuario \"" + expectedUsername_ + "\" | PIN \"" + expectedPin_ + "\"", true);
+}
+
+void SupportGame::ToggleLoGClockPunch() {
+    if (screenState_ != GameScreenState::LoGDashboard) {
+        return;
+    }
+    isClockedInToday_ = !isClockedInToday_;
+    SetFeedback(isClockedInToday_
+        ? "Marcaje de Ingreso registrado! Ya puedes abrir SuperSupport."
+        : "Marcaje de Salida registrado! Turno cerrado correctamente.", true);
+}
+
+void SupportGame::SetLoGDashboardTab(const int tabIndex) {
+    logDashboardTab_ = std::clamp(tabIndex, 0, 2);
+}
+
+namespace {
+
+[[nodiscard]] int DaysInCalendarMonth(const int year, const int month) noexcept {
+    static constexpr std::array<int, 12> kMonthDays = {
+        31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+    };
+    const int idx = std::clamp(month, 1, 12) - 1;
+    if (idx == 1) {
+        const bool isLeap = ((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0);
+        return isLeap ? 29 : 28;
+    }
+    return kMonthDays[static_cast<std::size_t>(idx)];
+}
+
+[[nodiscard]] std::string FormatCalculatorNumber(const double value) {
+    if (!std::isfinite(value)) {
+        return "Error";
+    }
+    char buffer[32]{};
+    std::snprintf(buffer, sizeof(buffer), "%.8g", value);
+    return std::string(buffer);
+}
+
+} // namespace
+
+void SupportGame::ToggleDesktopApp(const DesktopAppKind appKind) {
+    desktopMenuOpen_ = false;
+    openDesktopApp_ = (openDesktopApp_ == appKind) ? DesktopAppKind::None : appKind;
+}
+
+void SupportGame::CycleDesktopWallpaper() {
+    SetDesktopWallpaper((desktopWallpaperIndex_ + 1) % 2);
+}
+
+void SupportGame::ToggleDesktopMenuAt(const PointInt clickPos) {
+    desktopMenuPos_ = clickPos;
+    desktopMenuOpen_ = !desktopMenuOpen_;
+}
+
+void SupportGame::CloseDesktopMenu() noexcept {
+    desktopMenuOpen_ = false;
+}
+
+void SupportGame::SetDesktopWallpaper(const int wallpaperIndex) {
+    desktopWallpaperIndex_ = std::clamp(wallpaperIndex, 0, 1);
+    desktopMenuOpen_ = false;
+    SetFeedback(std::string(desktopWallpaperIndex_ == 0
+        ? PickLangText(language_, "Fondo: Ola Azul-Rosa", "Wallpaper: Blue-Pink Wave")
+        : PickLangText(language_, "Fondo: Dunas Neon", "Wallpaper: Neon Dunes")), true);
+}
+
+void SupportGame::CloseDesktopApp() {
+    openDesktopApp_ = DesktopAppKind::None;
+}
+
+void SupportGame::NavigateCalendarMonth(const int deltaMonths) {
+    int totalMonths = calYear_ * 12 + (calMonth_ - 1) + deltaMonths;
+    totalMonths = std::clamp(totalMonths, 1970 * 12, 2100 * 12 + 11);
+    calYear_ = totalMonths / 12;
+    calMonth_ = (totalMonths % 12) + 1;
+    calSelectedDay_ = std::clamp(calSelectedDay_, 1, DaysInCalendarMonth(calYear_, calMonth_));
+}
+
+void SupportGame::NavigateCalendarYear(const int deltaYears) {
+    calYear_ = std::clamp(calYear_ + deltaYears, 1970, 2100);
+    calSelectedDay_ = std::clamp(calSelectedDay_, 1, DaysInCalendarMonth(calYear_, calMonth_));
+}
+
+void SupportGame::SelectCalendarDay(const int day) {
+    calSelectedDay_ = std::clamp(day, 1, DaysInCalendarMonth(calYear_, calMonth_));
+}
+
+void SupportGame::AddCalendarEvent(const std::string_view title) {
+    if (title.empty()) {
+        return;
+    }
+    calEvents_.push_back(DesktopCalendarEvent{
+        calYear_, calMonth_, calSelectedDay_, std::string(title)
+    });
+    calEventDraft_.clear();
+}
+
+void SupportGame::DeleteCalendarEvent(const std::size_t eventIndex) {
+    if (eventIndex < calEvents_.size()) {
+        calEvents_.erase(calEvents_.begin() + static_cast<std::ptrdiff_t>(eventIndex));
+    }
+}
+
+void SupportGame::AddDesktopNote(const std::string_view noteText) {
+    if (noteText.empty()) {
+        return;
+    }
+    desktopNotes_.push_back(std::string(noteText));
+    desktopNoteDraft_.clear();
+}
+
+void SupportGame::DeleteDesktopNote(const std::size_t noteIndex) {
+    if (noteIndex < desktopNotes_.size()) {
+        desktopNotes_.erase(desktopNotes_.begin() + static_cast<std::ptrdiff_t>(noteIndex));
+    }
+}
+
+void SupportGame::PressCalculatorButton(const char keyChar) {
+    if (keyChar == 'C') {
+        calcDisplay_ = "0";
+        calcStoredValue_ = 0.0;
+        calcPendingOp_ = '\0';
+        calcResetOnNextDigit_ = false;
+        return;
+    }
+    if (keyChar == 'B') {
+        if (calcResetOnNextDigit_ || calcDisplay_ == "Error") {
+            calcDisplay_ = "0";
+            calcResetOnNextDigit_ = false;
+            return;
+        }
+        if (calcDisplay_.size() > 1) {
+            calcDisplay_.pop_back();
+        } else {
+            calcDisplay_ = "0";
+        }
+        return;
+    }
+    if (keyChar >= '0' && keyChar <= '9') {
+        if (calcResetOnNextDigit_ || calcDisplay_ == "0" || calcDisplay_ == "Error") {
+            calcDisplay_ = std::string(1, keyChar);
+            calcResetOnNextDigit_ = false;
+        } else if (calcDisplay_.size() < 14) {
+            calcDisplay_.push_back(keyChar);
+        }
+        return;
+    }
+    if (keyChar == '.') {
+        if (calcResetOnNextDigit_ || calcDisplay_ == "Error") {
+            calcDisplay_ = "0.";
+            calcResetOnNextDigit_ = false;
+        } else if (calcDisplay_.find('.') == std::string::npos && calcDisplay_.size() < 14) {
+            calcDisplay_.push_back('.');
+        }
+        return;
+    }
+
+    const double currentValue = (calcDisplay_ == "Error") ? 0.0 : std::atof(calcDisplay_.c_str());
+    auto applyOp = [](const double lhs, const double rhs, const char opChar, bool& divZero) -> double {
+        divZero = false;
+        switch (opChar) {
+            case '+': return lhs + rhs;
+            case '-': return lhs - rhs;
+            case '*': return lhs * rhs;
+            case '/':
+                if (std::abs(rhs) < 1e-12) {
+                    divZero = true;
+                    return 0.0;
+                }
+                return lhs / rhs;
+            default:
+                return rhs;
+        }
+    };
+
+    if (keyChar == '+' || keyChar == '-' || keyChar == '*' || keyChar == '/') {
+        if (calcPendingOp_ != '\0' && !calcResetOnNextDigit_) {
+            bool divZero = false;
+            const double resultVal = applyOp(calcStoredValue_, currentValue, calcPendingOp_, divZero);
+            calcStoredValue_ = resultVal;
+            calcDisplay_ = divZero ? "Error" : FormatCalculatorNumber(resultVal);
+        } else {
+            calcStoredValue_ = currentValue;
+        }
+        calcPendingOp_ = keyChar;
+        calcResetOnNextDigit_ = true;
+        return;
+    }
+
+    if (keyChar == '=' && calcPendingOp_ != '\0') {
+        bool divZero = false;
+        const double resultVal = applyOp(calcStoredValue_, currentValue, calcPendingOp_, divZero);
+        calcDisplay_ = divZero ? "Error" : FormatCalculatorNumber(resultVal);
+        calcStoredValue_ = resultVal;
+        calcPendingOp_ = '\0';
+        calcResetOnNextDigit_ = true;
+    }
+}
+
+void SupportGame::AppendDesktopTextChar(const char typedChar) {
+    if (screenState_ != GameScreenState::PcDesktop) {
+        return;
+    }
+    if (openDesktopApp_ == DesktopAppKind::Calendar) {
+        if (calEventDraft_.size() < 28) {
+            calEventDraft_.push_back(typedChar);
+        }
+    } else if (openDesktopApp_ == DesktopAppKind::Notes) {
+        if (desktopNoteDraft_.size() < 34) {
+            desktopNoteDraft_.push_back(typedChar);
+        }
+    } else if (openDesktopApp_ == DesktopAppKind::Calculator) {
+        if ((typedChar >= '0' && typedChar <= '9') ||
+            typedChar == '.' || typedChar == '+' || typedChar == '-' ||
+            typedChar == '*' || typedChar == '/' || typedChar == '=') {
+            PressCalculatorButton(typedChar);
+        } else if (typedChar == 'c' || typedChar == 'C') {
+            PressCalculatorButton('C');
+        }
+    }
+}
+
+void SupportGame::BackspaceDesktopTextChar() {
+    if (screenState_ != GameScreenState::PcDesktop) {
+        return;
+    }
+    if (openDesktopApp_ == DesktopAppKind::Calendar && !calEventDraft_.empty()) {
+        calEventDraft_.pop_back();
+    } else if (openDesktopApp_ == DesktopAppKind::Notes && !desktopNoteDraft_.empty()) {
+        desktopNoteDraft_.pop_back();
+    } else if (openDesktopApp_ == DesktopAppKind::Calculator) {
+        PressCalculatorButton('B');
+    }
+}
+
+void SupportGame::SubmitDesktopTextEntry() {
+    if (screenState_ != GameScreenState::PcDesktop) {
+        return;
+    }
+    if (openDesktopApp_ == DesktopAppKind::Calendar) {
+        AddCalendarEvent(calEventDraft_);
+    } else if (openDesktopApp_ == DesktopAppKind::Notes) {
+        AddDesktopNote(desktopNoteDraft_);
+    } else if (openDesktopApp_ == DesktopAppKind::Calculator) {
+        PressCalculatorButton('=');
+    }
 }
 
 void SupportGame::TogglePause() {
@@ -1446,26 +1899,28 @@ bool SupportGame::SaveCurrentGameToSlot(const int slotIndex, const std::string_v
     }
     const GameSnapshot snapshot = CaptureSnapshot(customSaveName);
     if (!SaveSystem::WriteSnapshotToSlot(slotIndex, snapshot, saveDirectory_)) {
-        SetFeedback("Error al guardar snapshot!", false);
+        SetFeedback(std::string(PickLangText(language_, "Error al guardar partida!", "Error saving game!")), false);
         return false;
     }
     activeSaveSlot_ = slotIndex;
     hasActiveSession_ = true;
     RefreshSaveSlotSummaries();
-    SetFeedback("Snapshot guardado en Ranura " + std::to_string(slotIndex + 1) + "!", true);
+    SetFeedback(std::string(PickLangText(language_, "Partida guardada en Ranura ", "Game saved to Slot ")) +
+                std::to_string(slotIndex + 1) + "!", true);
     return true;
 }
 
 bool SupportGame::LoadGameFromSlot(const int slotIndex) {
     GameSnapshot loadedSnapshot{};
     if (!SaveSystem::ReadSnapshotFromSlot(slotIndex, loadedSnapshot, saveDirectory_)) {
-        SetFeedback("Ranura vacía o archivo inválido", false);
+        SetFeedback(std::string(PickLangText(language_, "Ranura vacía o archivo inválido", "Empty slot or invalid file")), false);
         return false;
     }
     activeSaveSlot_ = slotIndex;
     RestoreSnapshot(loadedSnapshot);
     RefreshSaveSlotSummaries();
-    SetFeedback("Partida cargada (Ranura " + std::to_string(slotIndex + 1) + ")!", true);
+    SetFeedback(std::string(PickLangText(language_, "Partida cargada (Ranura ", "Game loaded (Slot ")) +
+                std::to_string(slotIndex + 1) + ")!", true);
     return true;
 }
 
@@ -1474,7 +1929,9 @@ bool SupportGame::DeleteSaveSlot(const int slotIndex) {
         return false;
     }
     RefreshSaveSlotSummaries();
-    SetFeedback("Ranura " + std::to_string(slotIndex + 1) + " eliminada.", true);
+    SetFeedback(std::string(PickLangText(language_, "Ranura ", "Slot ")) +
+                std::to_string(slotIndex + 1) +
+                std::string(PickLangText(language_, " eliminada.", " deleted.")), true);
     return true;
 }
 
@@ -1503,6 +1960,9 @@ bool SupportGame::SaveQuickSnapshot() {
 }
 
 void SupportGame::SetFeedback(std::string message, const bool isPositive) {
+    if (!showToastAlerts_ && isPositive) {
+        return;
+    }
     feedbackBanner_ = std::move(message);
     feedbackPositive_ = isPositive;
     feedbackTimerSeconds_ = kFeedbackDurationSeconds;

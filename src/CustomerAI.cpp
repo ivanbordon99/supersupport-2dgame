@@ -91,7 +91,29 @@ namespace {
 
 // EN: Return concise guidance describing how the customer should react to the detected intent
 // ES: Retorna una guía breve de cómo debe reaccionar el cliente ante la intención detectada
-[[nodiscard]] std::string_view IntentGuidanceText(const PlayerMessageIntent detectedIntent) noexcept {
+[[nodiscard]] std::string_view IntentGuidanceText(const PlayerMessageIntent detectedIntent,
+                                                  const GameLanguage language) noexcept {
+    if (language == GameLanguage::English) {
+        switch (detectedIntent) {
+            case PlayerMessageIntent::Greeting:
+                return "The agent greeted you; greet back and briefly summarize your urgent issue.";
+            case PlayerMessageIntent::EmpathyApology:
+                return "The agent showed empathy or apologized; thank them and ask for concrete progress.";
+            case PlayerMessageIntent::InfoQuestion:
+                return "The agent asked for details; reply with your exact order, location, or info.";
+            case PlayerMessageIntent::HoldWait:
+                return "The agent asked you to wait; express whether you can wait based on your anger.";
+            case PlayerMessageIntent::ActionConfirmation:
+                return "The agent says they applied or will apply a fix; validate against SYSTEM STATE.";
+            case PlayerMessageIntent::FarewellClosing:
+                return "The agent is closing or saying goodbye; confirm if resolved or what is still missing.";
+            case PlayerMessageIntent::RudeDismissive:
+                return "The agent was rude or evasive; react upset and demand a real solution.";
+            case PlayerMessageIntent::GeneralUpdate:
+            default:
+                return "Reply directly to the agent's latest message while staying on topic.";
+        }
+    }
     switch (detectedIntent) {
         case PlayerMessageIntent::Greeting:
             return "El agente te saludo; responde el saludo y resume brevemente tu urgencia.";
@@ -373,28 +395,39 @@ void CustomerAI::WorkerLoop() {
 PlayerMessageIntent CustomerAI::AnalyzePlayerIntent(const std::string_view playerMessage) {
     const std::string lowerInput = ToLowerAscii(playerMessage);
 
-    static constexpr std::array<std::string_view, 7> kRudeKeywords = {
-        "tonto", "idiota", "culpa tuya", "no puedo", "molest", "calla", "problema tuyo"
+    // EN: Bilingual (Spanish + English) keyword tables for intent classification
+    // ES: Tablas bilingües (Español + Inglés) para clasificar la intención del mensaje
+    static constexpr std::array<std::string_view, 14> kRudeKeywords = {
+        "tonto", "idiota", "culpa tuya", "no puedo", "molest", "calla", "problema tuyo",
+        "stupid", "idiot", "your fault", "not my problem", "shut up", "annoying", "useless"
     };
-    static constexpr std::array<std::string_view, 6> kFarewellKeywords = {
-        "gracias por", "adios", "hasta luego", "nos vemos", "buen provecho", "cerrar el caso"
+    static constexpr std::array<std::string_view, 12> kFarewellKeywords = {
+        "gracias por", "adios", "hasta luego", "nos vemos", "buen provecho", "cerrar el caso",
+        "thank you for", "thanks for", "goodbye", "bye", "see you", "close the ticket"
     };
-    static constexpr std::array<std::string_view, 15> kActionKeywords = {
+    static constexpr std::array<std::string_view, 29> kActionKeywords = {
         "gps", "pin", "ruta", "reembols", "patrulla", "ambulancia", "reasign",
-        "listo", "arregl", "actualiz", "solucion", "envie", "mande", "despach", "cancel"
+        "listo", "arregl", "actualiz", "solucion", "envie", "mande", "despach", "cancel",
+        "route", "refund", "patrol", "ambulance", "reassign", "fixed", "updated",
+        "solved", "sent", "dispatch", "escalat", "applied", "done", "triangulat"
     };
-    static constexpr std::array<std::string_view, 12> kQuestionKeywords = {
+    static constexpr std::array<std::string_view, 24> kQuestionKeywords = {
         "?", "cual", "donde", "ubicacion", "direccion", "orden", "codigo",
-        "confirma", "dime", "puedes", "numero", "que paso"
+        "confirma", "dime", "puedes", "numero", "que paso",
+        "which", "where", "location", "address", "order", "code",
+        "confirm", "tell me", "can you", "could you", "number", "what happened"
     };
-    static constexpr std::array<std::string_view, 7> kHoldKeywords = {
-        "espera", "momento", "segundo", "revisando", "verificando", "checando", "enseguida"
+    static constexpr std::array<std::string_view, 14> kHoldKeywords = {
+        "espera", "momento", "segundo", "revisando", "verificando", "checando", "enseguida",
+        "wait", "hold on", "moment", "second", "checking", "reviewing", "right away"
     };
-    static constexpr std::array<std::string_view, 7> kEmpathyKeywords = {
-        "perdon", "perdón", "lamento", "disculp", "entiendo", "comprendo", "siento mucho"
+    static constexpr std::array<std::string_view, 14> kEmpathyKeywords = {
+        "perdon", "perdón", "lamento", "disculp", "entiendo", "comprendo", "siento mucho",
+        "sorry", "apolog", "understand", "i see", "my bad", "forgive", "inconvenience"
     };
-    static constexpr std::array<std::string_view, 6> kGreetingKeywords = {
-        "hola", "buen dia", "buenos dias", "buenas", "saludos", "que tal"
+    static constexpr std::array<std::string_view, 12> kGreetingKeywords = {
+        "hola", "buen dia", "buenos dias", "buenas", "saludos", "que tal",
+        "hello", "hi ", "hey", "good morning", "good afternoon", "good evening"
     };
 
     if (ContainsAnyKeyword(lowerInput, kRudeKeywords)) {
@@ -425,6 +458,79 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
                                           const PlayerMessageIntent detectedIntent) {
     std::string promptText;
     promptText.reserve(1280);
+    if (profileContext.language == GameLanguage::English) {
+        promptText.append("MANDATORY ROLE: You are NOT an assistant or support agent. You are ");
+        promptText.append(profileContext.customerName);
+        promptText.append(" (");
+        promptText.append(profileContext.customerRole);
+        promptText.append("), the affected person who NEEDS URGENT HELP. The user is the support operator");
+        if (!profileContext.agentName.empty()) {
+            promptText.append(" (");
+            promptText.append(profileContext.agentName);
+            promptText.append(")");
+        }
+        promptText.append(". FORBIDDEN to say 'how can I help you' or offer assistance. "
+                          "Speak in first person asking for or replying about your case. Personality: ");
+        promptText.append(profileContext.personalityTrait);
+        if (!profileContext.serviceCategory.empty()) {
+            promptText.append(". Service: ");
+            promptText.append(profileContext.serviceCategory);
+        }
+        if (!profileContext.orderCode.empty()) {
+            promptText.append(" | Order/Case: ");
+            promptText.append(profileContext.orderCode);
+        }
+        if (!profileContext.locationName.empty()) {
+            promptText.append(" | Location: ");
+            promptText.append(profileContext.locationName);
+        }
+        if (!profileContext.unitIdentifier.empty()) {
+            promptText.append(" | Unit: ");
+            promptText.append(profileContext.unitIdentifier);
+        }
+        promptText.append(". Your problem: ");
+        promptText.append(profileContext.problemSummary);
+        promptText.append(". Solution you need: ");
+        promptText.append(profileContext.expectedSolutionHint);
+
+        if (profileContext.actionAlreadyApplied && profileContext.actionMatchedRequired) {
+            promptText.append(". SYSTEM STATE: The operator ALREADY applied the right fix (");
+            promptText.append(profileContext.appliedActionLabel);
+            promptText.append(").");
+        } else if (profileContext.actionAlreadyApplied) {
+            promptText.append(". SYSTEM STATE: The operator applied (");
+            promptText.append(profileContext.appliedActionLabel);
+            promptText.append("), but your problem is still not solved.");
+        } else {
+            promptText.append(". SYSTEM STATE: The operator has not solved your problem yet.");
+        }
+
+        if (profileContext.gpsDesynced) {
+            promptText.append(" Your GPS is still out of sync.");
+        }
+
+        if (profileContext.isPhoneCall) {
+            if (profileContext.isCallPickup) {
+                promptText.append(" PHONE CALL MODE: You just picked up the operator's incoming call. "
+                                  "Answer naturally ('Hello?', 'Yes, hi?') and quickly explain your urgency.");
+            } else {
+                promptText.append(" LIVE PHONE CALL MODE: You are speaking by phone with the operator. "
+                                  "Reply in natural spoken English ('Yes, I hear you', 'Look...') about your case.");
+            }
+        }
+
+        promptText.append(" Anger (0-100): ");
+        promptText.append(std::to_string(profileContext.angerLevel));
+        promptText.append(", patience: ");
+        promptText.append(std::to_string(profileContext.patienceTolerance));
+        promptText.append(". Guide: ");
+        promptText.append(IntentGuidanceText(detectedIntent, GameLanguage::English));
+        promptText.append(" Reply directly to the operator's latest message in natural English (1-2 short sentences, no repetition) "
+                          "and return ONLY valid JSON: "
+                          "\"dialogo\" (string), \"delta_paciencia\" (int -20..20), \"resuelto\" (bool).");
+        return promptText;
+    }
+
     promptText.append("ROL OBLIGATORIO: NO eres un asistente ni das soporte. Eres ");
     promptText.append(profileContext.customerName);
     promptText.append(" (");
@@ -492,7 +598,7 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
     promptText.append(", tolerancia: ");
     promptText.append(std::to_string(profileContext.patienceTolerance));
     promptText.append(". Guia: ");
-    promptText.append(IntentGuidanceText(detectedIntent));
+    promptText.append(IntentGuidanceText(detectedIntent, GameLanguage::Spanish));
     promptText.append(" Responde directo al ultimo mensaje del operador en espanol (1-2 frases cortas, sin repetir) "
                       "y devuelve SOLO JSON valido: "
                       "\"dialogo\" (string), \"delta_paciencia\" (int -20..20), \"resuelto\" (bool).");
@@ -723,11 +829,12 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
     const std::deque<ConversationTurn>& recentHistory) {
     const PlayerMessageIntent detectedIntent = AnalyzePlayerIntent(playerMessage);
     const std::string lowerInput = ToLowerAscii(playerMessage);
+    const bool useEnglish = (profileContext.language == GameLanguage::English);
     const std::string orderTag = profileContext.orderCode.empty()
-        ? "mi caso"
-        : ("el caso " + profileContext.orderCode);
+        ? (useEnglish ? "my case" : "mi caso")
+        : ((useEnglish ? "case " : "el caso ") + profileContext.orderCode);
     const std::string locationTag = profileContext.locationName.empty()
-        ? "mi ubicacion"
+        ? (useEnglish ? "my location" : "mi ubicacion")
         : profileContext.locationName;
 
     int assistantTurns = 0;
@@ -745,35 +852,48 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
     // EN: Natural spoken phone pickup line when the player dials the caller
     // ES: Respuesta hablada natural al contestar la llamada telefónica del jugador
     if (profileContext.isPhoneCall && profileContext.isCallPickup) {
-        response.dialogueText = "Alo? Si, hablo de " + orderTag + "! Que bueno que me llaman, sigo en " +
-                                locationTag + " con este problema: " + profileContext.problemSummary;
+        response.dialogueText = useEnglish
+            ? ("Hello? Yes, calling about " + orderTag + "! Glad you called, I'm still at " +
+               locationTag + " with this issue: " + profileContext.problemSummary)
+            : ("Alo? Si, hablo de " + orderTag + "! Que bueno que me llaman, sigo en " +
+               locationTag + " con este problema: " + profileContext.problemSummary);
         response.patienceDelta = 6;
         response.isResolved = false;
         return response;
     }
 
-    // EN: Topic-specific recognition so replies react directly to what the player wrote
-    // ES: Reconocimiento por tema para responder directo a lo que escribió el jugador
-    static constexpr std::array<std::string_view, 6> kIdentityKeywords = {
-        "como te llamas", "tu nombre", "quien eres", "cual es tu nombre", "quien habla", "eres tu"
+    // EN: Topic-specific recognition (Spanish + English) so replies react directly to what the player wrote
+    // ES: Reconocimiento por tema (Español + Inglés) para responder directo a lo que escribió el jugador
+    static constexpr std::array<std::string_view, 11> kIdentityKeywords = {
+        "como te llamas", "tu nombre", "quien eres", "cual es tu nombre", "quien habla", "eres tu",
+        "your name", "who are you", "who is this", "who's calling", "what is your name"
     };
-    static constexpr std::array<std::string_view, 6> kCasualKeywords = {
-        "comer", "hambre", "almuerzo", "cena", "como estas", "todo bien"
+    static constexpr std::array<std::string_view, 11> kCasualKeywords = {
+        "comer", "hambre", "almuerzo", "cena", "como estas", "todo bien",
+        "how are you", "hungry", "lunch", "dinner", "all good"
     };
-    static constexpr std::array<std::string_view, 4> kCountKeywords = {
-        "cuantos", "cuántos", "cuantas", "cuántas"
+    static constexpr std::array<std::string_view, 6> kCountKeywords = {
+        "cuantos", "cuántos", "cuantas", "cuántas", "how many", "how much"
     };
-    static constexpr std::array<std::string_view, 6> kVehicleKeywords = {
-        "auto", "carro", "coche", "moto", "vehiculo", "vehículo"
+    static constexpr std::array<std::string_view, 12> kVehicleKeywords = {
+        "auto", "carro", "coche", "moto", "vehiculo", "vehículo",
+        "car", "vehicle", "bike", "motorcycle", "driver", "rider"
     };
-    static constexpr std::array<std::string_view, 5> kAckKeywords = {
-        "ok", "vale", "voy", "entendido", "claro"
+    static constexpr std::array<std::string_view, 10> kAckKeywords = {
+        "ok", "vale", "voy", "entendido", "claro",
+        "okay", "got it", "sure", "on it", "alright"
     };
 
     if (detectedIntent == PlayerMessageIntent::RudeDismissive) {
-        response.dialogueText = alternateVariant
-            ? ("Por favor no me ignores, necesito ayuda real con " + orderTag + " en " + locationTag + "!")
-            : ("Oye, necesito una solucion real para " + orderTag + ", no excusas. Por favor revisalo ya.");
+        if (useEnglish) {
+            response.dialogueText = alternateVariant
+                ? ("Please don't ignore me, I need real help with " + orderTag + " at " + locationTag + "!")
+                : ("Hey, I need a real fix for " + orderTag + ", not excuses. Please check it now.");
+        } else {
+            response.dialogueText = alternateVariant
+                ? ("Por favor no me ignores, necesito ayuda real con " + orderTag + " en " + locationTag + "!")
+                : ("Oye, necesito una solucion real para " + orderTag + ", no excusas. Por favor revisalo ya.");
+        }
         response.patienceDelta = -12;
         response.isResolved = false;
         return response;
@@ -781,35 +901,44 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
 
     if (detectedIntent == PlayerMessageIntent::ActionConfirmation) {
         if (profileContext.actionAlreadyApplied && !profileContext.actionMatchedRequired) {
-            response.dialogueText = "Veo que aplicaste " + profileContext.appliedActionLabel +
-                                    ", pero el problema sigue en " + locationTag +
-                                    ". Necesito: " + profileContext.expectedSolutionHint + ".";
+            response.dialogueText = useEnglish
+                ? ("I see you applied " + profileContext.appliedActionLabel +
+                   ", but the issue persists at " + locationTag + ". I need: " + profileContext.expectedSolutionHint + ".")
+                : ("Veo que aplicaste " + profileContext.appliedActionLabel +
+                   ", pero el problema sigue en " + locationTag + ". Necesito: " + profileContext.expectedSolutionHint + ".");
             response.patienceDelta = -2;
             response.isResolved = false;
             return response;
         }
-        response.dialogueText = "Perfecto! Ya veo la actualizacion en " + orderTag +
-                                ". Muchas gracias" +
-                                (profileContext.agentName.empty() ? "!" : (", " + profileContext.agentName + "!"));
+        response.dialogueText = useEnglish
+            ? ("Perfect! I see the update on " + orderTag + ". Thank you so much" +
+               (profileContext.agentName.empty() ? "!" : (", " + profileContext.agentName + "!")))
+            : ("Perfecto! Ya veo la actualizacion en " + orderTag + ". Muchas gracias" +
+               (profileContext.agentName.empty() ? "!" : (", " + profileContext.agentName + "!")));
         response.patienceDelta = 15;
         response.isResolved = true;
         return response;
     }
 
     if (ContainsAnyKeyword(lowerInput, kIdentityKeywords)) {
-        response.dialogueText = "Soy " + profileContext.customerName + " (" +
-                                profileContext.customerRole + "), estoy con " + orderTag +
-                                (profileContext.locationName.empty() ? "" : (" en " + locationTag)) +
-                                ". Por favor ayudame!";
+        response.dialogueText = useEnglish
+            ? ("I'm " + profileContext.customerName + " (" + profileContext.customerRole +
+               "), calling about " + orderTag + (profileContext.locationName.empty() ? "" : (" at " + locationTag)) +
+               ". Please help me!")
+            : ("Soy " + profileContext.customerName + " (" + profileContext.customerRole +
+               "), estoy con " + orderTag + (profileContext.locationName.empty() ? "" : (" en " + locationTag)) +
+               ". Por favor ayudame!");
         response.patienceDelta = 3;
         response.isResolved = false;
         return response;
     }
 
     if (ContainsAnyKeyword(lowerInput, kCasualKeywords)) {
-        response.dialogueText = "Ahora mismo no puedo pensar en eso, estoy con " + orderTag +
-                                " en " + locationTag + ". Puedes ayudarme con " +
-                                profileContext.expectedSolutionHint + "?";
+        response.dialogueText = useEnglish
+            ? ("I can't focus on that right now, I'm dealing with " + orderTag + " at " + locationTag +
+               ". Can you help me with " + profileContext.expectedSolutionHint + "?")
+            : ("Ahora mismo no puedo pensar en eso, estoy con " + orderTag + " en " + locationTag +
+               ". Puedes ayudarme con " + profileContext.expectedSolutionHint + "?");
         response.patienceDelta = -1;
         response.isResolved = false;
         return response;
@@ -819,11 +948,13 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
         if (profileContext.serviceCategory == "Burglary" ||
             profileContext.serviceCategory == "Medical" ||
             profileContext.serviceCategory == "Traffic") {
-            response.dialogueText = "Por ahora solo veo a una persona cerca de " + locationTag +
-                                    ", pero estoy nervioso. Puedes enviar ayuda ya?";
+            response.dialogueText = useEnglish
+                ? ("Right now I only see one person near " + locationTag + ", but I'm nervous. Can you send help now?")
+                : ("Por ahora solo veo a una persona cerca de " + locationTag + ", pero estoy nervioso. Puedes enviar ayuda ya?");
         } else {
-            response.dialogueText = "Es un solo pedido (" + orderTag + ") para " + locationTag +
-                                    ", pero sigue con el problema: " + profileContext.problemSummary;
+            response.dialogueText = useEnglish
+                ? ("It's a single order (" + orderTag + ") for " + locationTag + ", still with this issue: " + profileContext.problemSummary)
+                : ("Es un solo pedido (" + orderTag + ") para " + locationTag + ", pero sigue con el problema: " + profileContext.problemSummary);
         }
         response.patienceDelta = 3;
         response.isResolved = false;
@@ -834,12 +965,17 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
         if (profileContext.serviceCategory == "Burglary" ||
             profileContext.serviceCategory == "Medical" ||
             profileContext.serviceCategory == "Traffic") {
-            response.dialogueText = "No necesito un auto cualquiera, necesito que despaches una unidad oficial a " +
-                                    locationTag + " para " + orderTag + "!";
+            response.dialogueText = useEnglish
+                ? ("I don't need a random car, I need you to dispatch an official unit to " + locationTag + " for " + orderTag + "!")
+                : ("No necesito un auto cualquiera, necesito que despaches una unidad oficial a " + locationTag + " para " + orderTag + "!");
         } else {
-            response.dialogueText = "El vehiculo asignado a " + orderTag +
-                                    (profileContext.unitIdentifier.empty() ? "" : (" (" + profileContext.unitIdentifier + ")")) +
-                                    " sigue sin avanzar hacia " + locationTag + ".";
+            response.dialogueText = useEnglish
+                ? ("The vehicle assigned to " + orderTag +
+                   (profileContext.unitIdentifier.empty() ? "" : (" (" + profileContext.unitIdentifier + ")")) +
+                   " is still not moving toward " + locationTag + ".")
+                : ("El vehiculo asignado a " + orderTag +
+                   (profileContext.unitIdentifier.empty() ? "" : (" (" + profileContext.unitIdentifier + ")")) +
+                   " sigue sin avanzar hacia " + locationTag + ".");
         }
         response.patienceDelta = 2;
         response.isResolved = false;
@@ -847,38 +983,54 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
     }
 
     if (detectedIntent == PlayerMessageIntent::InfoQuestion) {
-        response.dialogueText = alternateVariant
-            ? ("Te confirmo los datos de " + orderTag + ": estoy en " + locationTag +
-               " y necesito " + profileContext.expectedSolutionHint + ".")
-            : ("Es " + orderTag + " en " + locationTag +
-               (profileContext.unitIdentifier.empty() ? "" : (" (unidad " + profileContext.unitIdentifier + ")")) +
-               ". El detalle es: " + profileContext.problemSummary);
+        if (useEnglish) {
+            response.dialogueText = alternateVariant
+                ? ("Confirming details for " + orderTag + ": I'm at " + locationTag + " and need " + profileContext.expectedSolutionHint + ".")
+                : ("It's " + orderTag + " at " + locationTag +
+                   (profileContext.unitIdentifier.empty() ? "" : (" (unit " + profileContext.unitIdentifier + ")")) +
+                   ". Detail: " + profileContext.problemSummary);
+        } else {
+            response.dialogueText = alternateVariant
+                ? ("Te confirmo los datos de " + orderTag + ": estoy en " + locationTag + " y necesito " + profileContext.expectedSolutionHint + ".")
+                : ("Es " + orderTag + " en " + locationTag +
+                   (profileContext.unitIdentifier.empty() ? "" : (" (unidad " + profileContext.unitIdentifier + ")")) +
+                   ". El detalle es: " + profileContext.problemSummary);
+        }
         response.patienceDelta = 4;
         response.isResolved = false;
         return response;
     }
 
     if (detectedIntent == PlayerMessageIntent::HoldWait) {
-        response.dialogueText = (profileContext.angerLevel >= 60)
-            ? "Esta bien, pero llevo rato esperando en " + locationTag + ". Apurate por favor."
-            : "Claro, aqui espero atento mientras revisas " + orderTag + ".";
+        if (useEnglish) {
+            response.dialogueText = (profileContext.angerLevel >= 60)
+                ? ("Okay, but I've been waiting a while at " + locationTag + ". Please hurry.")
+                : ("Sure, I'll wait right here while you check " + orderTag + ".");
+        } else {
+            response.dialogueText = (profileContext.angerLevel >= 60)
+                ? ("Esta bien, pero llevo rato esperando en " + locationTag + ". Apurate por favor.")
+                : ("Claro, aqui espero atento mientras revisas " + orderTag + ".");
+        }
         response.patienceDelta = (profileContext.angerLevel >= 60) ? -4 : 3;
         response.isResolved = false;
         return response;
     }
 
     if (detectedIntent == PlayerMessageIntent::EmpathyApology) {
-        response.dialogueText = "Gracias por entender! Por favor ayudame con " + orderTag +
-                                " en " + locationTag + ".";
+        response.dialogueText = useEnglish
+            ? ("Thank you for understanding! Please help me with " + orderTag + " at " + locationTag + ".")
+            : ("Gracias por entender! Por favor ayudame con " + orderTag + " en " + locationTag + ".");
         response.patienceDelta = 8;
         response.isResolved = false;
         return response;
     }
 
     if (detectedIntent == PlayerMessageIntent::Greeting) {
-        response.dialogueText = "Hola" +
-                                (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
-                                "! Necesito tu ayuda urgente con " + orderTag + ": " + profileContext.problemSummary;
+        response.dialogueText = useEnglish
+            ? ("Hello" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
+               "! I need urgent help with " + orderTag + ": " + profileContext.problemSummary)
+            : ("Hola" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
+               "! Necesito tu ayuda urgente con " + orderTag + ": " + profileContext.problemSummary);
         response.patienceDelta = 6;
         response.isResolved = false;
         return response;
@@ -886,12 +1038,15 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
 
     if (detectedIntent == PlayerMessageIntent::FarewellClosing) {
         if (profileContext.actionAlreadyApplied && profileContext.actionMatchedRequired) {
-            response.dialogueText = "Todo quedo excelente! Gracias por tu ayuda, hasta luego.";
+            response.dialogueText = useEnglish
+                ? "Everything looks great! Thanks for your help, goodbye."
+                : "Todo quedo excelente! Gracias por tu ayuda, hasta luego.";
             response.patienceDelta = 10;
             response.isResolved = true;
         } else {
-            response.dialogueText = "Espera, antes de cerrar todavia necesito que resuelvas " + orderTag +
-                                    ": " + profileContext.problemSummary;
+            response.dialogueText = useEnglish
+                ? ("Wait, before closing I still need you to resolve " + orderTag + ": " + profileContext.problemSummary)
+                : ("Espera, antes de cerrar todavia necesito que resuelvas " + orderTag + ": " + profileContext.problemSummary);
             response.patienceDelta = -3;
             response.isResolved = false;
         }
@@ -899,25 +1054,34 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
     }
 
     if (profileContext.actionAlreadyApplied && profileContext.actionMatchedRequired) {
-        response.dialogueText = "Si, ya quedo resuelto " + orderTag + ". Gracias!";
+        response.dialogueText = useEnglish
+            ? ("Yes, " + orderTag + " is all resolved now. Thank you!")
+            : ("Si, ya quedo resuelto " + orderTag + ". Gracias!");
         response.patienceDelta = 12;
         response.isResolved = true;
         return response;
     }
 
     if (ContainsAnyKeyword(lowerInput, kAckKeywords)) {
-        response.dialogueText = "Gracias! Avisame por favor cuando hayas ejecutado la solucion para " +
-                                orderTag + " en " + locationTag + ".";
+        response.dialogueText = useEnglish
+            ? ("Thanks! Please let me know once you've applied the fix for " + orderTag + " at " + locationTag + ".")
+            : ("Gracias! Avisame por favor cuando hayas ejecutado la solucion para " + orderTag + " en " + locationTag + ".");
         response.patienceDelta = 4;
         response.isResolved = false;
         return response;
     }
 
-    response.dialogueText = alternateVariant
-        ? ("Sigo aqui en " + locationTag + " esperando ayuda con " + orderTag +
-           ". Puedes aplicar " + profileContext.expectedSolutionHint + "?")
-        : ("Por favor ayudame con " + orderTag + " en " + locationTag +
-           ": " + profileContext.problemSummary);
+    if (useEnglish) {
+        response.dialogueText = alternateVariant
+            ? ("I'm still here at " + locationTag + " waiting for help with " + orderTag +
+               ". Can you apply " + profileContext.expectedSolutionHint + "?")
+            : ("Please help me with " + orderTag + " at " + locationTag + ": " + profileContext.problemSummary);
+    } else {
+        response.dialogueText = alternateVariant
+            ? ("Sigo aqui en " + locationTag + " esperando ayuda con " + orderTag +
+               ". Puedes aplicar " + profileContext.expectedSolutionHint + "?")
+            : ("Por favor ayudame con " + orderTag + " en " + locationTag + ": " + profileContext.problemSummary);
+    }
     response.patienceDelta = 2;
     response.isResolved = false;
     return response;

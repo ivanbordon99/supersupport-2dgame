@@ -276,9 +276,11 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
     for (std::size_t floorIdx = 0; floorIdx < kFloorStyleCount; ++floorIdx) {
         outStream << "OWNED_FLOOR_" << floorIdx << "=" << (snapshot.ownedFloors[floorIdx] ? 1 : 0) << "\n";
     }
-    for (std::size_t posIdx = 0; posIdx < kHomeItemCount; ++posIdx) {
-        outStream << "HOME_POS_" << posIdx << "_X=" << snapshot.homePlacements[posIdx].offsetX << "\n";
-        outStream << "HOME_POS_" << posIdx << "_Y=" << snapshot.homePlacements[posIdx].offsetY << "\n";
+    for (std::size_t posIdx = 0; posIdx < kHomePlacementCount; ++posIdx) {
+        outStream << "HOME_POS_" << posIdx << "_U=" << snapshot.homePlacements[posIdx].tileU << "\n";
+        outStream << "HOME_POS_" << posIdx << "_V=" << snapshot.homePlacements[posIdx].tileV << "\n";
+        outStream << "HOME_POS_" << posIdx << "_R=" << snapshot.homePlacements[posIdx].rotationStep << "\n";
+        outStream << "HOME_POS_" << posIdx << "_L=" << snapshot.homePlacements[posIdx].layerOffset << "\n";
     }
 
     outStream << "DEMAND=" << static_cast<int>(snapshot.currentDemandLevel) << "\n";
@@ -396,12 +398,20 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
             const std::size_t sep = tail.find('_');
             if (sep != std::string_view::npos) {
                 const int posIdx = ParseIntSafe(tail.substr(0, sep), -1);
-                if (posIdx >= 0 && static_cast<std::size_t>(posIdx) < kHomeItemCount) {
+                if (posIdx >= 0 && static_cast<std::size_t>(posIdx) < kHomePlacementCount) {
                     const std::string_view axis = tail.substr(sep + 1);
-                    if (axis == "X") {
-                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].offsetX = ParseIntSafe(rawValue, 0);
-                    } else if (axis == "Y") {
-                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].offsetY = ParseIntSafe(rawValue, 0);
+                    if (axis == "U") {
+                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].tileU =
+                            std::clamp(ParseIntSafe(rawValue, 0), 0, kHomeGridTiles - 1);
+                    } else if (axis == "V") {
+                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].tileV =
+                            std::clamp(ParseIntSafe(rawValue, 0), 0, kHomeGridTiles - 1);
+                    } else if (axis == "R") {
+                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].rotationStep =
+                            std::clamp(ParseIntSafe(rawValue, 0), 0, 3);
+                    } else if (axis == "L") {
+                        parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].layerOffset =
+                            std::clamp(ParseIntSafe(rawValue, 0), -4, 4);
                     }
                 }
             }

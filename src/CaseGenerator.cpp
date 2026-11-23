@@ -217,18 +217,220 @@ constexpr std::array<ScenarioTemplate, 5> kRideBoltScenarios = {{
     }
 }};
 
+constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
+    {
+        "Edwin Barillas", "Rider", "Restaurants", "Ending - 1 order",
+        "Rider near customer", "Android", "GPS",
+        "San Jorge Lot 19", "USD 12.00 (Cash)",
+        "The order is for San Jorge Lot 19, can you help me fix my GPS pin?",
+        "The map sends me 3 blocks back while the customer waits at the gate.",
+        "GPS pin mismatch on La Taqueria #6269 delivery.",
+        SupportActionKind::FixGpsPin, true, 52.0F
+    },
+    {
+        "Luis Ledesma", "Rider", "Market", "Waiting at door",
+        "No answer", "iOS", "Call",
+        "Reforma Ave 412", "USD 24.50 (Card)",
+        "I arrived at the building but the guard doesn't have the apartment number.",
+        "I rang the bell 3 times with no answer.",
+        "Rider held at gate; requires contacting the customer.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    },
+    {
+        "Wilme Rodas", "Rider", "Restaurants", "Incident",
+        "Damaged package", "Android", "Refund",
+        "Zone 10 Street 4", "USD 18.00 (Card)",
+        "The soup bag broke on a pothole, the customer is asking for a solution.",
+        "The rest of the order is fine but the main container spilled.",
+        "Damaged order in transit; apply adjustment/refund.",
+        SupportActionKind::AdjustOrRefund, false, 46.0F
+    },
+    {
+        "Carlos Mendez", "Rider", "Pharmacy", "Delayed",
+        "Store closed", "Android", "Cancel",
+        "Central Pharmacy #12", "USD 42.00 (Cash)",
+        "I got to the store and they already closed the shutters 10 minutes ago.",
+        "The owner confirms they cannot prepare the prescription today.",
+        "Merchant closed; requires rejecting/cancelling the order.",
+        SupportActionKind::RejectOrFlag, false, 45.0F
+    },
+    {
+        "Sofia Gomez", "Rider", "Express", "Stopped",
+        "Mechanical issue", "iOS", "Reassign",
+        "Proceres Blvd Km 5", "USD 14.00 (Card)",
+        "My motorbike rear tire punctured, I need to reassign this order to another rider.",
+        "I am safe on the sidewalk but cannot complete the route.",
+        "Unit mechanical failure; dispatch backup rider.",
+        SupportActionKind::DispatchBackupUnit, false, 50.0F
+    }
+}};
+
+constexpr std::array<ScenarioTemplate, 5> kAmbulanceScenariosEn = {{
+    {
+        "Dr. Elena Ruiz", "Paramedic", "Trauma", "En Route - ALS 04",
+        "Road blocked", "ALS-04", "GPS",
+        "Colon Ave & 9 de Julio", "Code Yellow",
+        "Full road closure on Colon Ave, we need a GPS detour toward Central Hospital!",
+        "We have a stable patient with a fracture, looking for the fastest route.",
+        "Ambulance ALS-04 blocked; recalculate GPS route to hospital.",
+        SupportActionKind::FixGpsPin, true, 44.0F
+    },
+    {
+        "Tech. Marcos Silva", "EMT", "Road Crash", "On Scene",
+        "Multiple injured", "BLS-11", "Backup",
+        "North Highway Km 14", "Code Red",
+        "Multi-car crash with 3 injured, we need a second ALS ambulance urgently.",
+        "One occupant is trapped, fire dept has arrived.",
+        "Multi-casualty scene; dispatch ALS backup unit.",
+        SupportActionKind::DispatchBackupUnit, false, 40.0F
+    },
+    {
+        "Lucia Pereyra", "Caller", "Cardiac", "Triage Pending",
+        "Chest pain", "GN-MED", "Critical",
+        "Mitre St 840", "Code Red",
+        "My father has severe chest pain and cold sweats, please help us!",
+        "He is conscious but breathing heavily, 68 years old.",
+        "Possible coronary syndrome; escalate to top priority.",
+        SupportActionKind::EscalatePriority, false, 38.0F
+    },
+    {
+        "Tech. Javier Paz", "EMT", "Home Care", "Arrived",
+        "Access blocked", "BLS-07", "Call",
+        "South Towers B", "Code Green",
+        "We are at the complex but the caller didn't list tower or floor.",
+        "Security won't let us in without phone confirmation.",
+        "Unit at gate without access; contact caller.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    },
+    {
+        "Rosa Aguilar", "Caller", "Transfer", "Cancelled",
+        "Own transport", "TR-02", "Cancel",
+        "Valle Clinic", "Non-Urgent",
+        "Sorry, we got a private car and are already heading to the ER.",
+        "You can release the ambulance for another patient.",
+        "Caller cancels transfer; close/cancel request.",
+        SupportActionKind::RejectOrFlag, false, 50.0F
+    }
+}};
+
+constexpr std::array<ScenarioTemplate, 5> k911ScenariosEn = {{
+    {
+        "Anonymous Neighbor", "Citizen", "Burglary", "Active Alert",
+        "Intruder in yard", "GN-POL", "Patrol",
+        "Los Pinos Ln 230", "High Priority",
+        "I hear noises in the backyard, someone jumped the fence a minute ago!",
+        "I'm locked in the bedroom, can't see if they are armed.",
+        "Active intrusion; dispatch immediate police patrol.",
+        SupportActionKind::DispatchBackupUnit, false, 40.0F
+    },
+    {
+        "Officer Torres", "Patrol", "Signal", "Lost Fix",
+        "Rural cell", "P-209", "GPS",
+        "Route 8 El Tala", "Med Priority",
+        "Dropped distress call on Route 8, we need to triangulate the GPS pin.",
+        "The tower marked two different locations on the map.",
+        "Imprecise signal; fix/triangulate GPS coordinates.",
+        SupportActionKind::FixGpsPin, true, 45.0F
+    },
+    {
+        "Sec. Hector Luna", "Security", "Fire", "Spreading",
+        "Dense smoke", "GN-BOM", "Critical",
+        "Industrial Park N4", "Code Red",
+        "Black smoke and sparks coming from the solvent warehouse, explosion risk!",
+        "We evacuated 12 workers to the west gate.",
+        "Industrial chemical fire; escalate priority to Fire Dept.",
+        SupportActionKind::EscalatePriority, false, 38.0F
+    },
+    {
+        "Unknown", "Caller", "Non-Emerg", "Suspicious",
+        "Possible prank", "GN-LOG", "Dismiss",
+        "Downtown Payphone", "Low",
+        "Haha hey, can I get a large pepperoni pizza? It was a dare sorry!",
+        "There is no emergency here, bye.",
+        "Prank call; flag/dismiss incident and free the line.",
+        SupportActionKind::RejectOrFlag, false, 46.0F
+    },
+    {
+        "Marta Quiroga", "Witness", "Hit & Run", "Follow-up",
+        "Plate number", "GN-TRA", "Call",
+        "Libertad Ave & Salta", "Med Priority",
+        "I saw the gray car that hit the cyclist, I wrote down the license plate!",
+        "Please call me to take my witness statement.",
+        "Key witness with plate info; contact for statement.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    }
+}};
+
+constexpr std::array<ScenarioTemplate, 5> kRideBoltScenariosEn = {{
+    {
+        "Diego Vargas", "Driver", "Vehicle Now Go", "Pickup Wait",
+        "Pin on one-way", "DRV-881", "GPS",
+        "Sarmiento St 510", "USD 6.50 (Card)",
+        "The passenger dropped the pin on the parallel street and I can't turn against traffic.",
+        "It shows 200m away but the app won't update the pickup point.",
+        "Pickup point mismatch; fix GPS pin.",
+        SupportActionKind::FixGpsPin, true, 48.0F
+    },
+    {
+        "Andrea Castro", "Passenger", "Vehicle Now Airport", "Fare Dispute",
+        "Duplicate toll", "PAX-402", "Fare",
+        "Airport Highway", "USD 28.00 (Card)",
+        "I was charged twice for the toll on my airport trip receipt.",
+        "I have the digital receipt in the app.",
+        "Duplicate toll charge; apply adjustment/refund.",
+        SupportActionKind::AdjustOrRefund, false, 50.0F
+    },
+    {
+        "Camila Sosa", "Passenger", "Vehicle Now Night", "SOS Alert",
+        "Route deviation", "SOS-99", "Critical",
+        "Puerto Madero Zone", "Safety Alert",
+        "The driver took a dark exit off the route and isn't answering me!",
+        "Please verify the trip in real time.",
+        "SOS safety alert; escalate priority immediately.",
+        SupportActionKind::EscalatePriority, false, 38.0F
+    },
+    {
+        "Lucas Benitez", "Passenger", "Vehicle Now Comfort", "Lost Item",
+        "Left phone", "PAX-119", "Call",
+        "Retiro Station", "USD 8.40 (Cash)",
+        "I got out 5 minutes ago and left my phone on the back seat!",
+        "I'm calling from a friend's phone.",
+        "Lost item in vehicle; contact driver/passenger.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    },
+    {
+        "Mateo Rios", "Driver", "Vehicle Now XL", "Breakdown",
+        "Overheated engine", "DRV-305", "Reassign",
+        "Santa Fe Ave 2100", "USD 11.20 (Card)",
+        "The temperature warning light came on, I need to reassign another car to the rider.",
+        "I'm parked safely on the corner with hazard lights.",
+        "Vehicle breakdown; dispatch replacement unit.",
+        SupportActionKind::DispatchBackupUnit, false, 50.0F
+    }
+}};
+
 } // namespace
 
 CaseGenerator::CaseGenerator(const std::uint32_t seed)
     : rng_(seed) {}
 
-SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, const int ticketId) {
-    const auto* poolPtr = &kDeliveryScenarios;
+SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, const int ticketId,
+                                          const GameLanguage language) {
+    const bool useEnglish = (language == GameLanguage::English);
+    const auto* poolPtr = useEnglish ? &kDeliveryScenariosEn : &kDeliveryScenarios;
     switch (vertical) {
-        case ServiceVertical::DeliveryCare:    poolPtr = &kDeliveryScenarios; break;
-        case ServiceVertical::AmbulanceEms:    poolPtr = &kAmbulanceScenarios; break;
-        case ServiceVertical::Emergency911:    poolPtr = &k911Scenarios; break;
-        case ServiceVertical::RideHailingBolt: poolPtr = &kRideBoltScenarios; break;
+        case ServiceVertical::DeliveryCare:
+            poolPtr = useEnglish ? &kDeliveryScenariosEn : &kDeliveryScenarios;
+            break;
+        case ServiceVertical::AmbulanceEms:
+            poolPtr = useEnglish ? &kAmbulanceScenariosEn : &kAmbulanceScenarios;
+            break;
+        case ServiceVertical::Emergency911:
+            poolPtr = useEnglish ? &k911ScenariosEn : &k911Scenarios;
+            break;
+        case ServiceVertical::RideHailingBolt:
+            poolPtr = useEnglish ? &kRideBoltScenariosEn : &kRideBoltScenarios;
+            break;
     }
 
     std::uniform_int_distribution<std::size_t> scenarioDist(0, poolPtr->size() - 1);
@@ -270,13 +472,33 @@ SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, co
         timeStr
     });
     ticket.followUpHints.push_back(std::string(chosen.followUpMessage));
-    ticket.activityLog.push_back("Ticket creado en cola (" + ticket.verticalCategory + ")");
+    ticket.activityLog.push_back(
+        std::string(PickLangText(language, "Ticket creado en cola (", "Ticket created in queue (")) +
+        ticket.verticalCategory + ")");
 
     return ticket;
 }
 
 std::string CaseGenerator::BuildQuickReplyText(const QuickReplyKind replyKind,
-                                               const SupportTicket& ticket) {
+                                               const SupportTicket& ticket,
+                                               const GameLanguage language) {
+    if (language == GameLanguage::English) {
+        switch (replyKind) {
+            case QuickReplyKind::Greeting:
+                return "Hello " + ticket.callerName + ". Happy to help you today, what do you need?";
+            case QuickReplyKind::NeedInfo:
+                return "Understood. Could you confirm one more detail about your location or case?";
+            case QuickReplyKind::HoldOn:
+                return "Please give me a moment to review your case in the system.";
+            case QuickReplyKind::VerifyLocation:
+                return "I am checking the GPS pin at " + ticket.locationName + " right now.";
+            case QuickReplyKind::Empathy:
+                return "Sorry for the inconvenience, we are prioritizing your request now.";
+            case QuickReplyKind::Closing:
+                return "Action applied. Can you confirm if everything is resolved to close the ticket?";
+        }
+        return "Received, reviewing case.";
+    }
     switch (replyKind) {
         case QuickReplyKind::Greeting:
             return "Buen día, " + ticket.callerName + ". Es un gusto atenderte, ¿en qué te apoyo?";
@@ -295,7 +517,33 @@ std::string CaseGenerator::BuildQuickReplyText(const QuickReplyKind replyKind,
 }
 
 std::string_view CaseGenerator::GetActionButtonLabel(const SupportActionKind actionKind,
-                                                     const ServiceVertical vertical) noexcept {
+                                                     const ServiceVertical vertical,
+                                                     const GameLanguage language) noexcept {
+    if (language == GameLanguage::English) {
+        switch (actionKind) {
+            case SupportActionKind::FixGpsPin:
+                return (vertical == ServiceVertical::Emergency911) ? "Triangulate GPS" : "Fix GPS Pin";
+            case SupportActionKind::DispatchBackupUnit:
+                switch (vertical) {
+                    case ServiceVertical::DeliveryCare:    return "Reassign Rider";
+                    case ServiceVertical::AmbulanceEms:    return "Dispatch ALS";
+                    case ServiceVertical::Emergency911:    return "Send Patrol";
+                    case ServiceVertical::RideHailingBolt: return "Reassign Car";
+                }
+                break;
+            case SupportActionKind::ContactCustomer:
+                return (vertical == ServiceVertical::RideHailingBolt) ? "Call User" : "Contact";
+            case SupportActionKind::EscalatePriority:
+                return "Escalate Crit";
+            case SupportActionKind::AdjustOrRefund:
+                return (vertical == ServiceVertical::DeliveryCare) ? "Refund" : "Adjust Fare";
+            case SupportActionKind::RejectOrFlag:
+                return (vertical == ServiceVertical::DeliveryCare) ? "Reject Order" : "Dismiss/Flag";
+            case SupportActionKind::CloseTicket:
+                return "Close Ticket";
+        }
+        return "Action";
+    }
     switch (actionKind) {
         case SupportActionKind::FixGpsPin:
             return (vertical == ServiceVertical::Emergency911) ? "Triangular GPS" : "Corregir GPS";

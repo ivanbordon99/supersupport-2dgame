@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Types.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -62,6 +64,7 @@ struct CustomerProfileContext {
     bool isCallPickup{false};
     int angerLevel{0};
     int patienceTolerance{75};
+    GameLanguage language{GameLanguage::Spanish};
 };
 
 // EN: Single turn inside the circular conversation history buffer

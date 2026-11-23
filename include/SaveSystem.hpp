@@ -60,7 +60,7 @@ struct GameSnapshot {
     FloorStyleKind equippedFloor{FloorStyleKind::DefaultGray};
     std::array<bool, kHomeItemCount> ownedHomeItems{};
     std::array<bool, kFloorStyleCount> ownedFloors{true, false, false, false, false, false};
-    std::array<HomeObjectPlacement, kHomeItemCount> homePlacements{GetDefaultHomePlacements()};
+    std::array<HomeObjectPlacement, kHomePlacementCount> homePlacements{GetDefaultHomePlacements()};
     DemandLevel currentDemandLevel{DemandLevel::Low};
     KpiMetrics dailyKpi{};
     KpiMetrics weeklyKpi{};

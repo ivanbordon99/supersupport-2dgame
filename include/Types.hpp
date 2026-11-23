@@ -47,6 +47,21 @@ enum class ServiceVertical : std::uint8_t {
     RideHailingBolt = 3
 };
 
+// EN: Supported UI and game text languages
+// ES: Idiomas soportados para la interfaz y textos del juego
+enum class GameLanguage : std::uint8_t {
+    Spanish = 0,
+    English = 1
+};
+
+// EN: Return localized Spanish or English text according to the active game language
+// ES: Devuelve texto localizado en español o inglés según el idioma activo del juego
+[[nodiscard]] constexpr std::string_view PickLangText(const GameLanguage language,
+                                                      const std::string_view spanishText,
+                                                      const std::string_view englishText) noexcept {
+    return (language == GameLanguage::English) ? englishText : spanishText;
+}
+
 // EN: High-level game flow states
 // ES: Estados principales del flujo de juego
 enum class GameScreenState : std::uint8_t {
@@ -64,7 +79,10 @@ enum class GameScreenState : std::uint8_t {
     NewGameMenu = 11,
     CreationMode = 12,
     OptionsMenu = 13,
-    PcDesktop = 14
+    PcDesktop = 14,
+    LoGDashboard = 15,
+    PressAnyKey = 16,
+    LanguageSelect = 17
 };
 
 // EN: Purchasable isometric home upgrade items
@@ -79,22 +97,62 @@ enum class HomeItemKind : std::uint8_t {
 };
 
 inline constexpr std::size_t kHomeItemCount = 6;
+inline constexpr std::size_t kHomePlacementCount = 9;
+inline constexpr int kHomePlacementLaptop = 6;
+inline constexpr int kHomePlacementChair = 7;
+inline constexpr int kHomePlacementCharacter = 8;
+inline constexpr int kHomeGridTiles = 9;
+inline constexpr int kHomeFloorCornerX = 140;
+inline constexpr int kHomeFloorCornerY = 114;
+inline constexpr double kHomeFloorHalfSpanX = 123.0;
+inline constexpr double kHomeFloorHalfSpanY = 71.5;
 
-// EN: Custom room-relative pixel coordinates for placing home objects
-// ES: Coordenadas personalizadas en píxeles dentro de la habitación para colocar objetos
+// EN: Custom isometric tile coordinates, rotation, and layer priority for home objects
+// ES: Coordenadas de baldosa isométrica, rotación y prioridad de capa para objetos en casa
 struct HomeObjectPlacement {
-    int offsetX{0};
-    int offsetY{0};
+    int tileU{0};
+    int tileV{0};
+    int rotationStep{0};
+    int layerOffset{0};
 };
 
-[[nodiscard]] constexpr std::array<HomeObjectPlacement, kHomeItemCount> GetDefaultHomePlacements() noexcept {
+// EN: Tile footprint dimensions (spanU x spanV) for multi-tile isometric home objects
+// ES: Dimensiones en baldosas (spanU x spanV) para objetos isométricos del hogar
+struct HomeFootprint {
+    int spanU{1};
+    int spanV{1};
+};
+
+// EN: Return tile footprint (spanU x spanV) for a home object and its rotation step (0..3)
+// ES: Retorna el tamaño en baldosas (spanU x spanV) según el objeto y su rotación
+[[nodiscard]] constexpr HomeFootprint GetHomeObjectFootprint(const int objectKind,
+                                                             const int rotationStep) noexcept {
+    const bool rotatedQuarter = ((rotationStep & 1) != 0);
+    switch (objectKind) {
+        case 0: // WovenRug
+            return HomeFootprint{3, 3};
+        case 1: // NightWindow
+        case 2: // Bookshelf
+            return rotatedQuarter ? HomeFootprint{2, 1} : HomeFootprint{1, 2};
+        case 3: // ProDeskPc
+        case 4: // CozyBed
+            return rotatedQuarter ? HomeFootprint{3, 2} : HomeFootprint{2, 3};
+        default: // PottedPlant, Laptop, OfficeChair
+            return HomeFootprint{1, 1};
+    }
+}
+
+[[nodiscard]] constexpr std::array<HomeObjectPlacement, kHomePlacementCount> GetDefaultHomePlacements() noexcept {
     return {{
-        {112, 148}, // WovenRug
-        {80,  56},  // NightWindow
-        {190, 68},  // Bookshelf
-        {114, 86},  // ProDeskPc (Desk + Laptop + Chair)
-        {42,  132}, // CozyBed
-        {198, 144}  // PottedPlant
+        {3, 3, 0}, // 0: WovenRug (3x3)
+        {0, 3, 0}, // 1: NightWindow (1x2)
+        {4, 0, 0}, // 2: Bookshelf (1x2)
+        {1, 1, 0}, // 3: ProDeskPc (2x3)
+        {1, 5, 0}, // 4: CozyBed (2x3)
+        {6, 2, 0}, // 5: PottedPlant (1x1)
+        {1, 2, 0}, // 6: Laptop (1x1, centered on desk)
+        {3, 2, 0}, // 7: OfficeChair (1x1, in front of desk)
+        {4, 3, 0}  // 8: Custom Character (1x1, standing in room)
     }};
 }
 
@@ -133,6 +191,19 @@ enum class StoryCharacter : std::uint8_t {
     Sergi = 2
 };
 
+// EN: Customizable Hi-Bit pixel character appearance for Free Mode & Player Home
+// ES: Apariencia personalizable del personaje pixel art para Modo Libre y Casa
+struct CharacterAppearance {
+    int gender{0};      // 0=Masculino, 1=Femenino, 2=Neutro
+    int bodyShape{0};   // 0=Estándar, 1=Atlético, 2=Robusto
+    int skinTone{1};    // 0..4
+    int hairStyle{0};   // 0=Corto, 1=Largo, 2=Rulos, 3=Cola, 4=Rapado
+    int hairColor{1};   // 0..5
+    int outfitStyle{0}; // 0=Camisa, 1=Hoodie, 2=Blazer, 3=Chaleco
+    int outfitColor{0}; // 0..5
+    int pantsColor{0};  // 0..4
+};
+
 // EN: Modifiable game configuration for Free Mode
 // ES: Configuración de juego modificable para el Modo Libre
 struct FreeModeSettings {
@@ -144,6 +215,8 @@ struct FreeModeSettings {
     int ticketSlaMinutes{3};
     int workDays{5};
     int demandMode{4}; // 0=Low, 1=Medium, 2=High, 3=Insane, 4=Dynamic
+    CharacterAppearance characterAppearance{};
+    bool addCharacterToHome{true};
 };
 
 // EN: Right-hand inspector panel sub-tabs matching the reference UI
@@ -213,6 +286,71 @@ struct PointInt {
     int posX{0};
     int posY{0};
 };
+
+// EN: Project a fractional isometric floor grid coordinate (0..9, 0..9) to room pixel offset
+// ES: Proyecta una coordenada fraccionaria de la cuadrícula del suelo (0..9, 0..9) a píxeles
+[[nodiscard]] constexpr PointInt IsoGridEdgeToRoomOffset(const double edgeU, const double edgeV) noexcept {
+    const double rawX = static_cast<double>(kHomeFloorCornerX) +
+                        ((edgeU - edgeV) * kHomeFloorHalfSpanX) / static_cast<double>(kHomeGridTiles);
+    const double rawY = static_cast<double>(kHomeFloorCornerY) +
+                        ((edgeU + edgeV) * kHomeFloorHalfSpanY) / static_cast<double>(kHomeGridTiles);
+    return PointInt{
+        static_cast<int>(rawX + (rawX >= 0.0 ? 0.5 : -0.5)),
+        static_cast<int>(rawY + (rawY >= 0.0 ? 0.5 : -0.5))
+    };
+}
+
+// EN: Project an isometric floor tile (0..8, 0..8) to its center pixel offset inside the room
+// ES: Proyecta una baldosa isométrica (0..8, 0..8) a su centro en píxeles en la habitación
+[[nodiscard]] constexpr PointInt IsoTileToRoomCenter(const int tileU, const int tileV) noexcept {
+    const int clampedU = (tileU < 0) ? 0 : ((tileU >= kHomeGridTiles) ? (kHomeGridTiles - 1) : tileU);
+    const int clampedV = (tileV < 0) ? 0 : ((tileV >= kHomeGridTiles) ? (kHomeGridTiles - 1) : tileV);
+    return IsoGridEdgeToRoomOffset(static_cast<double>(clampedU) + 0.5,
+                                   static_cast<double>(clampedV) + 0.5);
+}
+
+// EN: Project a multi-tile footprint (tileU, tileV, spanU x spanV) to its center pixel offset
+// ES: Proyecta una huella multi-baldosa al centro en píxeles dentro de la habitación
+[[nodiscard]] constexpr PointInt IsoFootprintToRoomCenter(const int tileU, const int tileV,
+                                                          const HomeFootprint footprint) noexcept {
+    const int maxU = kHomeGridTiles - footprint.spanU;
+    const int maxV = kHomeGridTiles - footprint.spanV;
+    const int clampedU = (tileU < 0) ? 0 : ((tileU > maxU) ? maxU : tileU);
+    const int clampedV = (tileV < 0) ? 0 : ((tileV > maxV) ? maxV : tileV);
+    return IsoGridEdgeToRoomOffset(
+        static_cast<double>(clampedU) + static_cast<double>(footprint.spanU) * 0.5,
+        static_cast<double>(clampedV) + static_cast<double>(footprint.spanV) * 0.5);
+}
+
+// EN: Project a multi-tile footprint to its bottom-most front floor corner in room pixels
+// ES: Proyecta la esquina frontal inferior de una huella multi-baldosa sobre el suelo
+[[nodiscard]] constexpr PointInt IsoFootprintToFrontCorner(const int tileU, const int tileV,
+                                                               const HomeFootprint footprint) noexcept {
+    const int maxU = kHomeGridTiles - footprint.spanU;
+    const int maxV = kHomeGridTiles - footprint.spanV;
+    const int clampedU = (tileU < 0) ? 0 : ((tileU > maxU) ? maxU : tileU);
+    const int clampedV = (tileV < 0) ? 0 : ((tileV > maxV) ? maxV : tileV);
+    return IsoGridEdgeToRoomOffset(
+        static_cast<double>(clampedU + footprint.spanU),
+        static_cast<double>(clampedV + footprint.spanV));
+}
+
+// EN: Convert a room-relative cursor position to the nearest isometric floor tile (0..8, 0..8)
+// ES: Convierte una posición del cursor en la habitación a la baldosa isométrica más cercana
+[[nodiscard]] constexpr PointInt RoomOffsetToIsoTile(const int roomOffsetX, const int roomOffsetY) noexcept {
+    const double deltaX = static_cast<double>(roomOffsetX - kHomeFloorCornerX);
+    const double deltaY = static_cast<double>(roomOffsetY - kHomeFloorCornerY);
+    const double normUminusV = (deltaX * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanX;
+    const double normUplusV = (deltaY * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanY;
+    const double floatU = 0.5 * (normUplusV + normUminusV);
+    const double floatV = 0.5 * (normUplusV - normUminusV);
+    const int rawU = (floatU >= 0.0) ? static_cast<int>(floatU) : 0;
+    const int rawV = (floatV >= 0.0) ? static_cast<int>(floatV) : 0;
+    return PointInt{
+        (rawU < 0) ? 0 : ((rawU >= kHomeGridTiles) ? (kHomeGridTiles - 1) : rawU),
+        (rawV < 0) ? 0 : ((rawV >= kHomeGridTiles) ? (kHomeGridTiles - 1) : rawV)
+    };
+}
 
 // EN: Integer axis-aligned bounding rectangle
 // ES: Rectángulo delimitador entero alineado a los ejes
@@ -391,7 +529,74 @@ enum class UiHitTargetKind : std::uint8_t {
     ToggleSupportOnlineBtn = 60,
     ToggleHomeEditBtn = 61,
     HomeEditPlaceAt = 62,
-    ResetHomeLayoutBtn = 63
+    ResetHomeLayoutBtn = 63,
+    RotateHeldHomeObject = 64,
+    BringHomeObjectForward = 65,
+    SendHomeObjectBackward = 66,
+    LoGSubmitLogin = 67,
+    LoGForgotPassword = 68,
+    LoGTogglePunch = 69,
+    LoGDashboardTab = 70,
+    DesktopOpenApp = 71,
+    DesktopCalNavMonth = 72,
+    DesktopCalNavYear = 73,
+    DesktopCalSelectDay = 74,
+    DesktopCalAddEvent = 75,
+    DesktopCalDeleteEvent = 76,
+    DesktopNoteAdd = 77,
+    DesktopNoteDelete = 78,
+    DesktopCalcButton = 79,
+    FreeCycleGender = 80,
+    FreeCycleBodyShape = 81,
+    FreeCycleSkinTone = 82,
+    FreeCycleHairStyle = 83,
+    FreeCycleHairColor = 84,
+    FreeCycleOutfitStyle = 85,
+    FreeCycleOutfitColor = 86,
+    FreeCyclePantsColor = 87,
+    FreeToggleAddToHome = 88,
+    DismissPressAnyKey = 89,
+    DesktopCycleWallpaper = 90,
+    SelectLanguageBtn = 91,
+    OptionsTabBtn = 92,
+    CycleSystemOption = 93,
+    DesktopWallpaperClick = 94,
+    DesktopSelectWallpaper = 95
+};
+
+// EN: Categorized system settings adjustable in the Options Menu
+// ES: Ajustes del sistema por categoría configurables en el Menú de Opciones
+enum class SystemOptionKind : std::uint8_t {
+    FullscreenMode = 0,
+    WindowScale = 1,
+    TargetFps = 2,
+    DifficultyMode = 3,
+    AutoSaveEnabled = 4,
+    ConfirmTicketClose = 5,
+    LanguageSetting = 6,
+    AudioTtsEnabled = 7,
+    ReduceMotion = 8,
+    HighContrastUi = 9,
+    ShowHudKpis = 10,
+    ShowToastAlerts = 11
+};
+
+// EN: Floating mini-applications available from the PcDesktop side dock
+// ES: Miniaplicaciones flotantes disponibles desde el dock lateral del escritorio PC
+enum class DesktopAppKind : std::uint8_t {
+    None = 0,
+    Calendar = 1,
+    Notes = 2,
+    Calculator = 3
+};
+
+// EN: Scheduled event entry on a specific calendar date (YYYY-MM-DD)
+// ES: Evento programado en una fecha específica del calendario (AAAA-MM-DD)
+struct DesktopCalendarEvent {
+    int year{2026};
+    int month{1};
+    int day{1};
+    std::string title;
 };
 
 struct UiHitBox {

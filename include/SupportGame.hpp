@@ -18,6 +18,14 @@ class SupportGame {
 public:
     explicit SupportGame(std::uint32_t randomSeed = 1337U);
 
+    // EN: Dismiss initial "Press Any Key" splash screen into the language selection screen
+    // ES: Avanza desde la pantalla inicial "Presione cualquier tecla" a la selección de idioma
+    void DismissPressAnyKey();
+
+    // EN: Select active UI language and advance to TitleScreen when on LanguageSelect
+    // ES: Selecciona el idioma activo y avanza al menú principal si está en LanguageSelect
+    void SelectLanguage(GameLanguage language);
+
     // EN: Start a fresh 5-day workweek for the chosen service vertical
     // ES: Inicia una semana laboral de 5 días para la vertical elegida
     void StartShift(ServiceVertical vertical);
@@ -90,9 +98,12 @@ public:
     void ResetHomePlacements();
     void UpdateHomeEditCursor(int roomOffsetX, int roomOffsetY);
     void PlaceHeldHomeObject(int roomOffsetX, int roomOffsetY);
+    void RotateHeldHomeObject();
+    void AdjustHeldHomeObjectLayer(int deltaLayer);
     [[nodiscard]] bool IsHomeEditMode() const noexcept { return isHomeEditMode_; }
     [[nodiscard]] int GetSelectedEditObject() const noexcept { return selectedEditObject_; }
     [[nodiscard]] HomeObjectPlacement GetHomeObjectPlacement(HomeItemKind itemKind) const noexcept;
+    [[nodiscard]] HomeObjectPlacement GetHomePlacementByIndex(int placementIndex) const noexcept;
     [[nodiscard]] bool BuyHomeItem(HomeItemKind itemKind);
     void SetHomeShopTab(int tabIndex);
     [[nodiscard]] bool BuyOrEquipFloor(FloorStyleKind floorStyle);
@@ -109,6 +120,43 @@ public:
     void AppendLoGCharacter(char typedChar);
     void BackspaceLoGCharacter();
     [[nodiscard]] bool SubmitLoGClockIn();
+    [[nodiscard]] bool SubmitLoGLogin();
+    void ShowLoGForgotPassword();
+    void ToggleLoGClockPunch();
+    void SetLoGDashboardTab(int tabIndex);
+    [[nodiscard]] int GetLoGDashboardTab() const noexcept { return logDashboardTab_; }
+
+    // EN: PcDesktop floating side dock apps (Calendar + Events, Notes, Calculator)
+    // ES: Miniaplicaciones del dock flotante de escritorio (Calendario, Notas, Calculadora)
+    void ToggleDesktopApp(DesktopAppKind appKind);
+    void CloseDesktopApp();
+    void NavigateCalendarMonth(int deltaMonths);
+    void NavigateCalendarYear(int deltaYears);
+    void SelectCalendarDay(int day);
+    void AddCalendarEvent(std::string_view title);
+    void DeleteCalendarEvent(std::size_t eventIndex);
+    void AddDesktopNote(std::string_view noteText);
+    void DeleteDesktopNote(std::size_t noteIndex);
+    void PressCalculatorButton(char keyChar);
+    void AppendDesktopTextChar(char typedChar);
+    void BackspaceDesktopTextChar();
+    void SubmitDesktopTextEntry();
+    void CycleDesktopWallpaper();
+    void ToggleDesktopMenuAt(PointInt clickPos);
+    void CloseDesktopMenu() noexcept;
+    void SetDesktopWallpaper(int wallpaperIndex);
+    [[nodiscard]] int GetDesktopWallpaperIndex() const noexcept { return desktopWallpaperIndex_; }
+    [[nodiscard]] bool IsDesktopMenuOpen() const noexcept { return desktopMenuOpen_; }
+    [[nodiscard]] PointInt GetDesktopMenuPos() const noexcept { return desktopMenuPos_; }
+    [[nodiscard]] DesktopAppKind GetOpenDesktopApp() const noexcept { return openDesktopApp_; }
+    [[nodiscard]] int GetCalendarYear() const noexcept { return calYear_; }
+    [[nodiscard]] int GetCalendarMonth() const noexcept { return calMonth_; }
+    [[nodiscard]] int GetCalendarSelectedDay() const noexcept { return calSelectedDay_; }
+    [[nodiscard]] const std::string& GetCalendarEventDraft() const noexcept { return calEventDraft_; }
+    [[nodiscard]] const std::vector<DesktopCalendarEvent>& GetCalendarEvents() const noexcept { return calEvents_; }
+    [[nodiscard]] const std::string& GetDesktopNoteDraft() const noexcept { return desktopNoteDraft_; }
+    [[nodiscard]] const std::vector<std::string>& GetDesktopNotes() const noexcept { return desktopNotes_; }
+    [[nodiscard]] const std::string& GetCalculatorDisplay() const noexcept { return calcDisplay_; }
 
     // EN: Independent save slots and full snapshot management (Story & Free Mode)
     // ES: Ranuras de guardado independientes y gestión completa de snapshots
@@ -132,6 +180,21 @@ public:
     // ES: Creador de personaje y opciones modificables del Modo Libre
     void CycleFreeName();
     void CycleFreeAvatar();
+    void CycleFreeGender();
+    void CycleFreeBodyShape();
+    void CycleFreeSkinTone();
+    void CycleFreeHairStyle();
+    void CycleFreeHairColor();
+    void CycleFreeOutfitStyle();
+    void CycleFreeOutfitColor();
+    void CycleFreePantsColor();
+    void ToggleFreeAddCharacterToHome();
+    [[nodiscard]] bool IsCharacterInHome() const noexcept {
+        return !isStoryModeActive_ && freeSettings_.addCharacterToHome;
+    }
+    [[nodiscard]] const CharacterAppearance& GetActiveCharacterAppearance() const noexcept {
+        return freeSettings_.characterAppearance;
+    }
     void SetFreeVertical(ServiceVertical vertical);
     void CycleFreeDemand();
     void CycleFreeMaxChats();
@@ -194,6 +257,7 @@ public:
     [[nodiscard]] int GetLoGFocusedField() const noexcept { return logFocusedField_; }
     [[nodiscard]] const std::string& GetHomeInteractionNote() const noexcept { return homeInteractionNote_; }
     [[nodiscard]] int GetActiveSaveSlot() const noexcept { return activeSaveSlot_; }
+    [[nodiscard]] GameScreenState GetSaveReturnState() const noexcept { return saveReturnState_; }
     [[nodiscard]] bool HasActiveSession() const noexcept { return hasActiveSession_; }
     [[nodiscard]] const std::array<SaveSlotSummary, kMaxSaveSlots>& GetSaveSlotSummaries() const noexcept {
         return saveSlotSummaries_;
@@ -213,11 +277,41 @@ public:
     [[nodiscard]] float GetPhoneCallSeconds() const noexcept { return phoneCallSeconds_; }
     [[nodiscard]] bool IsRecordingMic() const noexcept { return phoneAudio_.IsRecordingMic(); }
     void SetAudioEnabled(const bool enabled) noexcept { phoneAudio_.SetAudioEnabled(enabled); }
+    [[nodiscard]] GameLanguage GetLanguage() const noexcept { return language_; }
+
+    // EN: Categorized options menu tabs and system setting controls
+    // ES: Pestañas categorizadas del menú de opciones y controles del sistema
+    void SetOptionsTab(int tabIndex) noexcept;
+    void CycleSystemOption(SystemOptionKind optionKind);
+    [[nodiscard]] int GetOptionsTab() const noexcept { return optionsTab_; }
+    [[nodiscard]] bool IsFullscreenEnabled() const noexcept { return fullscreenEnabled_; }
+    [[nodiscard]] int GetWindowScaleMultiplier() const noexcept { return windowScaleMultiplier_; }
+    [[nodiscard]] int GetTargetFps() const noexcept { return targetFps_; }
+    [[nodiscard]] int GetDifficultyLevel() const noexcept { return difficultyLevel_; }
+    [[nodiscard]] bool IsAutoSaveEnabled() const noexcept { return autoSaveEnabled_; }
+    [[nodiscard]] bool IsRequireActionToClose() const noexcept { return requireActionToClose_; }
+    [[nodiscard]] bool IsReduceMotion() const noexcept { return reduceMotion_; }
+    [[nodiscard]] bool IsHighContrastUi() const noexcept { return highContrastUi_; }
+    [[nodiscard]] bool IsCompactHud() const noexcept { return compactHud_; }
+    [[nodiscard]] bool IsShowToastAlerts() const noexcept { return showToastAlerts_; }
+
     [[nodiscard]] char ComputeShiftGrade() const noexcept;
     [[nodiscard]] char ComputeWeeklyGrade() const noexcept;
 
 private:
-    GameScreenState screenState_{GameScreenState::TitleScreen};
+    GameScreenState screenState_{GameScreenState::PressAnyKey};
+    GameLanguage language_{GameLanguage::Spanish};
+    int optionsTab_{0};
+    bool fullscreenEnabled_{false};
+    int windowScaleMultiplier_{2};
+    int targetFps_{60};
+    int difficultyLevel_{1};
+    bool autoSaveEnabled_{true};
+    bool requireActionToClose_{false};
+    bool reduceMotion_{false};
+    bool highContrastUi_{false};
+    bool compactHud_{false};
+    bool showToastAlerts_{true};
     GameScreenState homeReturnState_{GameScreenState::TitleScreen};
     GameScreenState shopReturnState_{GameScreenState::TitleScreen};
     GameScreenState saveReturnState_{GameScreenState::TitleScreen};
@@ -253,9 +347,26 @@ private:
     FloorStyleKind equippedFloor_{FloorStyleKind::DefaultGray};
     std::array<bool, kHomeItemCount> ownedHomeItems_{};
     std::array<bool, kFloorStyleCount> ownedFloors_{true, false, false, false, false, false};
-    std::array<HomeObjectPlacement, kHomeItemCount> homePlacements_{GetDefaultHomePlacements()};
+    std::array<HomeObjectPlacement, kHomePlacementCount> homePlacements_{GetDefaultHomePlacements()};
     bool isHomeEditMode_{false};
     int selectedEditObject_{-1};
+    int lastEditedObject_{kHomePlacementLaptop};
+    int logDashboardTab_{0};
+    int desktopWallpaperIndex_{0};
+    bool desktopMenuOpen_{false};
+    PointInt desktopMenuPos_{200, 120};
+    DesktopAppKind openDesktopApp_{DesktopAppKind::None};
+    int calYear_{2026};
+    int calMonth_{11};
+    int calSelectedDay_{22};
+    std::string calEventDraft_;
+    std::vector<DesktopCalendarEvent> calEvents_;
+    std::string desktopNoteDraft_;
+    std::vector<std::string> desktopNotes_;
+    std::string calcDisplay_{"0"};
+    double calcStoredValue_{0.0};
+    char calcPendingOp_{'\0'};
+    bool calcResetOnNextDigit_{false};
     DemandLevel currentDemandLevel_{DemandLevel::Low};
     KpiMetrics dailyKpi_{};
     KpiMetrics weeklyKpi_{};

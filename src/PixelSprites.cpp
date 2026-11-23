@@ -1,5 +1,6 @@
 #include "PixelSprites.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string_view>
@@ -1180,15 +1181,13 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, const int roomOriginX, const int 
         return;
     }
 
-    // EN: Cover the 120x120 isometric floor diamond with 15x15 Hi-Bit patterned tiles
-    // ES: Cubre el rombo isométrico de 120x120 del suelo con baldosas Hi-Bit de 15x15
-    const int floorCornerX = roomOriginX + 140;
-    const int floorCornerY = roomOriginY + 114;
-    constexpr int kFloorSpan = 122;
-    constexpr int kTileSize = 15;
+    // EN: Cover the 9x9 isometric floor diamond matching room_empty.ppm (246x143)
+    // ES: Cubre el rombo isométrico 9x9 del suelo coincidiendo con room_empty.ppm
+    constexpr int kTileSize = 16;
+    constexpr int kFloorSpan = kHomeGridTiles * kTileSize; // 144
 
-    for (int gridV = 2; gridV < kFloorSpan; ++gridV) {
-        for (int gridU = 2; gridU < kFloorSpan; ++gridU) {
+    for (int gridV = 2; gridV < kFloorSpan - 1; ++gridV) {
+        for (int gridU = 2; gridU < kFloorSpan - 1; ++gridU) {
             const int tileU = gridU / kTileSize;
             const int tileV = gridV / kTileSize;
             const int localU = gridU % kTileSize;
@@ -1266,8 +1265,11 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, const int roomOriginX, const int 
                     break;
             }
 
-            const int pxX = floorCornerX + (gridU - gridV);
-            const int pxY = floorCornerY + (gridU + gridV) / 2;
+            const PointInt floorPt = IsoGridEdgeToRoomOffset(
+                static_cast<double>(gridU) / static_cast<double>(kTileSize),
+                static_cast<double>(gridV) / static_cast<double>(kTileSize));
+            const int pxX = roomOriginX + floorPt.posX;
+            const int pxY = roomOriginY + floorPt.posY;
             canvas.PutPixel(pxX, pxY, tileColor);
             canvas.PutPixel(pxX + 1, pxY, tileColor);
         }
@@ -1333,6 +1335,156 @@ void DrawStarterLaptop(PixelCanvas& canvas, const int roomOriginX, const int roo
                ColorRGBA{71, 85, 105, 255},
                screenColor,
                ColorRGBA{30, 41, 59, 255});
+}
+
+void DrawCustomCharacter(PixelCanvas& canvas, const int footCenterX, const int footCenterY,
+                         const CharacterAppearance& appearance, const int scale,
+                         const float animationClockSeconds) {
+    const int safeScale = std::max(1, scale);
+    const int bobOffset = (std::fmod(animationClockSeconds, 1.2F) < 0.6F) ? 0 : 1;
+
+    // EN: Color ramps for skin, hair, outfit, and pants
+    // ES: Rampas de color para piel, pelo, ropa y pantalón
+    static constexpr std::array<ColorRGBA, 5> kSkinPalette = {{
+        ColorRGBA{252, 222, 198, 255}, ColorRGBA{242, 196, 158, 255},
+        ColorRGBA{214, 156, 112, 255}, ColorRGBA{176, 116, 76, 255},
+        ColorRGBA{118, 72, 46, 255}
+    }};
+    static constexpr std::array<ColorRGBA, 6> kHairPalette = {{
+        ColorRGBA{28, 30, 38, 255},    ColorRGBA{102, 58, 34, 255},
+        ColorRGBA{234, 186, 76, 255},  ColorRGBA{194, 72, 44, 255},
+        ColorRGBA{44, 134, 214, 255},  ColorRGBA{228, 232, 240, 255}
+    }};
+    static constexpr std::array<ColorRGBA, 6> kOutfitPalette = {{
+        ColorRGBA{44, 118, 196, 255},  ColorRGBA{204, 58, 66, 255},
+        ColorRGBA{46, 156, 94, 255},   ColorRGBA{128, 78, 196, 255},
+        ColorRGBA{230, 126, 34, 255},  ColorRGBA{96, 108, 124, 255}
+    }};
+    static constexpr std::array<ColorRGBA, 5> kPantsPalette = {{
+        ColorRGBA{46, 78, 132, 255},   ColorRGBA{30, 34, 42, 255},
+        ColorRGBA{196, 174, 136, 255}, ColorRGBA{32, 52, 92, 255},
+        ColorRGBA{92, 98, 112, 255}
+    }};
+
+    const ColorRGBA skinBase = kSkinPalette[static_cast<std::size_t>(std::clamp(appearance.skinTone, 0, 4))];
+    const ColorRGBA skinShade{
+        static_cast<std::uint8_t>(skinBase.red * 4 / 5),
+        static_cast<std::uint8_t>(skinBase.green * 4 / 5),
+        static_cast<std::uint8_t>(skinBase.blue * 4 / 5), 255
+    };
+    const ColorRGBA hairBase = kHairPalette[static_cast<std::size_t>(std::clamp(appearance.hairColor, 0, 5))];
+    const ColorRGBA hairHi{
+        static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.red) + 28)),
+        static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.green) + 28)),
+        static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.blue) + 28)), 255
+    };
+    const ColorRGBA outfitBase = kOutfitPalette[static_cast<std::size_t>(std::clamp(appearance.outfitColor, 0, 5))];
+    const ColorRGBA outfitShade{
+        static_cast<std::uint8_t>(outfitBase.red * 3 / 4),
+        static_cast<std::uint8_t>(outfitBase.green * 3 / 4),
+        static_cast<std::uint8_t>(outfitBase.blue * 3 / 4), 255
+    };
+    const ColorRGBA pantsBase = kPantsPalette[static_cast<std::size_t>(std::clamp(appearance.pantsColor, 0, 4))];
+    const ColorRGBA shoeColor{28, 30, 36, 255};
+    const ColorRGBA eyeColor{22, 26, 38, 255};
+
+    auto plot = [&](const int localX, const int localY, const ColorRGBA col) {
+        canvas.FillRect(RectInt{
+            footCenterX + localX * safeScale,
+            footCenterY + localY * safeScale,
+            safeScale, safeScale
+        }, col);
+    };
+    auto rect = [&](const int localX, const int localY, const int w, const int h, const ColorRGBA col) {
+        canvas.FillRect(RectInt{
+            footCenterX + localX * safeScale,
+            footCenterY + localY * safeScale,
+            w * safeScale, h * safeScale
+        }, col);
+    };
+
+    // Soft ground shadow
+    rect(-6, -1, 12, 2, ColorRGBA{15, 23, 42, 95});
+
+    // Body width & shoulder silhouette by bodyShape and gender
+    const int shape = std::clamp(appearance.bodyShape, 0, 2);
+    const int gender = std::clamp(appearance.gender, 0, 2);
+    const int torsoHalfW = (shape == 2) ? 6 : ((shape == 1 && gender == 0) ? 5 : 4);
+    const int legOffset = (shape == 2) ? 3 : 2;
+
+    // Legs & shoes (grounded at localY = 0)
+    rect(-legOffset - 2, -8, 3, 7, pantsBase);
+    rect(legOffset - 1, -8, 3, 7, pantsBase);
+    rect(-legOffset - 2, -2, 3, 2, shoeColor);
+    rect(legOffset - 1, -2, 3, 2, shoeColor);
+
+    // Torso & outfit style (0=Camisa, 1=Hoodie, 2=Blazer, 3=Chaleco)
+    const int torsoTopY = -17 + bobOffset;
+    rect(-torsoHalfW, torsoTopY, torsoHalfW * 2, 9, outfitBase);
+    rect(-torsoHalfW, torsoTopY + 7, torsoHalfW * 2, 2, outfitShade);
+    if (gender == 1) {
+        // Tapered waist detail for feminine silhouette
+        plot(-torsoHalfW, torsoTopY + 4, ColorRGBA{0, 0, 0, 0});
+        rect(-torsoHalfW + 1, torsoTopY + 8, (torsoHalfW - 1) * 2, 1, outfitShade);
+    }
+    if (appearance.outfitStyle == 0) {
+        rect(-1, torsoTopY, 2, 2, ColorRGBA{248, 250, 252, 255}); // Shirt collar
+    } else if (appearance.outfitStyle == 1) {
+        rect(-torsoHalfW + 1, torsoTopY - 1, (torsoHalfW - 1) * 2, 2, outfitShade); // Hood rim
+        rect(-2, torsoTopY + 5, 4, 3, outfitShade); // Hoodie pocket
+    } else if (appearance.outfitStyle == 2) {
+        rect(-1, torsoTopY, 2, 8, ColorRGBA{241, 245, 249, 255}); // Blazer inner shirt
+        rect(-torsoHalfW, torsoTopY + 1, 2, 7, outfitShade); // Lapels
+        rect(torsoHalfW - 2, torsoTopY + 1, 2, 7, outfitShade);
+    } else {
+        rect(-torsoHalfW, torsoTopY, 1, 8, skinBase); // Sleeveless vest arms
+        rect(torsoHalfW - 1, torsoTopY, 1, 8, skinBase);
+    }
+
+    // Arms & hands
+    if (appearance.outfitStyle != 3) {
+        rect(-torsoHalfW - 2, torsoTopY + 1, 2, 6, outfitShade);
+        rect(torsoHalfW, torsoTopY + 1, 2, 6, outfitShade);
+    }
+    rect(-torsoHalfW - 2, torsoTopY + 7, 2, 2, skinBase);
+    rect(torsoHalfW, torsoTopY + 7, 2, 2, skinBase);
+
+    // Head & face
+    const int headTopY = -26 + bobOffset;
+    rect(-4, headTopY + 1, 8, 8, skinBase);
+    rect(-3, headTopY + 8, 6, 1, skinShade);
+    plot(-2, headTopY + 5, eyeColor);
+    plot(1, headTopY + 5, eyeColor);
+    if (gender == 1) {
+        plot(-3, headTopY + 6, ColorRGBA{244, 114, 140, 255}); // Subtle blush
+        plot(2, headTopY + 6, ColorRGBA{244, 114, 140, 255});
+    }
+
+    // Hairstyles: 0=Corto, 1=Largo, 2=Rulos, 3=Cola, 4=Rapado
+    const int hair = std::clamp(appearance.hairStyle, 0, 4);
+    if (hair == 0) {
+        rect(-4, headTopY, 8, 3, hairBase);
+        rect(-5, headTopY + 1, 1, 4, hairBase);
+        rect(4, headTopY + 1, 1, 4, hairBase);
+        rect(-3, headTopY, 5, 1, hairHi);
+    } else if (hair == 1) {
+        rect(-5, headTopY, 10, 3, hairBase);
+        rect(-5, headTopY + 2, 2, 9, hairBase);
+        rect(3, headTopY + 2, 2, 9, hairBase);
+        rect(-3, headTopY, 6, 1, hairHi);
+    } else if (hair == 2) {
+        rect(-5, headTopY - 1, 10, 4, hairBase);
+        rect(-6, headTopY + 1, 2, 5, hairBase);
+        rect(4, headTopY + 1, 2, 5, hairBase);
+        plot(-2, headTopY - 1, hairHi);
+        plot(2, headTopY, hairHi);
+    } else if (hair == 3) {
+        rect(-4, headTopY, 8, 3, hairBase);
+        rect(-2, headTopY - 3, 4, 3, hairBase);
+        rect(-1, headTopY - 3, 2, 1, hairHi);
+    } else {
+        rect(-4, headTopY + 1, 8, 1, hairBase); // Buzzed
+    }
 }
 
 } // namespace PixelDesk::PixelSprites

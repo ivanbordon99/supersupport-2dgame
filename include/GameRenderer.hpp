@@ -20,12 +20,29 @@ public:
                                                const SupportGame& game,
                                                PointInt mouseCanvasPos) const;
 
+    // EN: Return visible home object kinds sorted back-to-front by Painter's Algorithm (depth = tileU + tileV)
+    // ES: Retorna los objetos visibles ordenados de atrás hacia adelante por algoritmo del pintor
+    [[nodiscard]] std::vector<int> GetSortedVisibleHomeObjects(const SupportGame& game) const;
+
+    // EN: Pick the frontmost home object whose opaque sprite pixel covers (roomOffsetX, roomOffsetY)
+    // ES: Selecciona el objeto frontal cuyo píxel opaco cubre (roomOffsetX, roomOffsetY)
+    [[nodiscard]] int PickHomeObjectAtPixel(const SupportGame& game,
+                                              int roomOffsetX, int roomOffsetY) const;
+
 private:
     PixelImage logoImage_;
     PixelImage lauraImage_;
     PixelImage kevinImage_;
     PixelImage sergiImage_;
     PixelImage titleBgImage_;
+    PixelImage pressStartBgImage_;
+    PixelImage cleanLogoImage_;
+    PixelImage zCorpLogo24_;
+    PixelImage zCorpLogo48_;
+    std::array<PixelImage, 2> desktopWallpapers_;
+    std::array<PixelImage, 3> dockAppIcons_;
+    PixelImage logLogo36_;
+    PixelImage logLogo22_;
     PixelImage roomEmptyImage_;
     PixelImage logoFood20_;
     PixelImage logoHealth20_;
@@ -35,16 +52,29 @@ private:
     PixelImage logoHealth32_;
     PixelImage logoGuard32_;
     PixelImage logoVehicle32_;
-    PixelImage homeDeskImage_;
-    PixelImage homeLaptopImage_;
-    PixelImage homeChairImage_;
+    std::array<PixelImage, 4> homeDeskFrames_;
+    std::array<PixelImage, 4> homeLaptopFrames_;
+    std::array<PixelImage, 4> homeChairFrames_;
+    std::array<PixelImage, 6> cityCarSprites_;
+    mutable PixelCanvas scratchOutlineCanvas_;
 
-    void DrawRoomDeskSetup(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
-                           HomeObjectPlacement deskPlacement,
-                           bool isProDeskOwned, float animationClockSeconds) const;
+    void DrawSingleHomeObject(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                              const SupportGame& game, int objectKind) const;
+
+    void DrawSortedHomeObjects(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                               const SupportGame& game, int highlightedObjectKind) const;
+
+    void DrawSelectedObjectContour(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                                   const SupportGame& game, int objectKind) const;
 
     [[nodiscard]] const PixelImage& GetCompanyLogo20(ServiceVertical vertical) const noexcept;
     [[nodiscard]] const PixelImage& GetCompanyLogo32(ServiceVertical vertical) const noexcept;
+    void RenderPressAnyKey(PixelCanvas& canvas, const SupportGame& game,
+                           std::vector<UiHitBox>& hitBoxes) const;
+
+    void RenderLanguageSelect(PixelCanvas& canvas, const SupportGame& game,
+                              PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+
     void RenderTitleScreen(PixelCanvas& canvas, const SupportGame& game,
                            PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
@@ -71,6 +101,9 @@ private:
 
     void RenderLoGClockIn(PixelCanvas& canvas, const SupportGame& game,
                           PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+
+    void RenderLoGDashboard(PixelCanvas& canvas, const SupportGame& game,
+                            PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
     void RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& game,
                              PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;

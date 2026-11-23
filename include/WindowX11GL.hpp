@@ -34,7 +34,8 @@ struct InputEvent {
         MouseClick = 0,
         MouseWheel = 1,
         KeyPressed = 2,
-        TextInput = 3
+        TextInput = 3,
+        MouseRightClick = 4
     };
     Kind kind{Kind::MouseClick};
     PointInt canvasPos{};
@@ -60,6 +61,11 @@ public:
     // EN: Upload PixelCanvas RGBA data and swap OpenGL buffers
     // ES: Sube los datos RGBA de PixelCanvas e intercambia los buffers OpenGL
     void Present(const PixelCanvas& canvas);
+
+    // EN: Toggle EWMH fullscreen state or resize the X11 window dynamically
+    // ES: Alterna pantalla completa EWMH o redimensiona la ventana X11 dinámicamente
+    void SetFullscreen(bool enabled);
+    void SetWindowSize(int windowWidth, int windowHeight);
 
     [[nodiscard]] bool ShouldClose() const noexcept { return shouldClose_; }
     [[nodiscard]] PointInt GetMouseCanvasPos() const noexcept { return mouseCanvasPos_; }
