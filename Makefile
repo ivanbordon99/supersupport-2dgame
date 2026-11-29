@@ -1,7 +1,7 @@
 CXX := g++
 CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude
-LDFLAGS := -lX11 -lGL -lpthread
-TEST_LDFLAGS := -lpthread
+LDFLAGS := -lX11 -lGL -lpthread -lz
+TEST_LDFLAGS := -lGL -lpthread -lz
 
 WITH_LLAMA ?= 1
 
@@ -20,14 +20,18 @@ endif
 CORE_SRCS := \
 	src/PixelCanvas.cpp \
 	src/PixelSprites.cpp \
+	src/IsoSpriteBatch.cpp \
+	src/Camera2D.cpp \
+	src/MapEngine.cpp \
 	src/CaseGenerator.cpp \
 	src/CustomerAI.cpp \
+	src/DialogueEngine.cpp \
 	src/PhoneAudio.cpp \
 	src/SaveSystem.cpp \
 	src/SupportGame.cpp \
 	src/GameRenderer.cpp
 
-APP_SRCS := $(CORE_SRCS) src/WindowX11GL.cpp src/main.cpp
+APP_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/main.cpp
 TEST_SRCS := $(CORE_SRCS) tests/test_game.cpp
 
 .PHONY: all test clean

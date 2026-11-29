@@ -113,6 +113,55 @@ void PixelCanvas::FillRoundedRect(const RectInt rect, const ColorRGBA fillColor)
     FillRect(RectInt{rect.posX + 1, rect.posY + rect.height - 1, rect.width - 2, 1}, fillColor);
 }
 
+void PixelCanvas::DesaturateAndBlurRect(const RectInt rect) {
+    const int startX = std::max(1, std::max(rect.posX, clipRect_.posX));
+    const int startY = std::max(1, std::max(rect.posY, clipRect_.posY));
+    const int endX = std::min(width_ - 1, std::min(rect.posX + rect.width, clipRect_.posX + clipRect_.width));
+    const int endY = std::min(height_ - 1, std::min(rect.posY + rect.height, clipRect_.posY + clipRect_.height));
+    if (startX >= endX || startY >= endY) {
+        return;
+    }
+
+    const int regionW = endX - startX;
+    const int regionH = endY - startY;
+    std::vector<std::uint8_t> blurredGray(static_cast<std::size_t>(regionW) * regionH, 0U);
+
+    auto readLuma = [&](const int posX, const int posY) noexcept -> int {
+        const std::size_t off = (static_cast<std::size_t>(posY) * width_ + static_cast<std::size_t>(posX)) * 4U;
+        return (static_cast<int>(pixelBuffer_[off]) * 30 +
+                static_cast<int>(pixelBuffer_[off + 1U]) * 59 +
+                static_cast<int>(pixelBuffer_[off + 2U]) * 11) / 100;
+    };
+
+    for (int rowY = startY; rowY < endY; ++rowY) {
+        for (int colX = startX; colX < endX; ++colX) {
+            const int avgLuma = (readLuma(colX, rowY) * 2 +
+                                 readLuma(colX - 1, rowY) +
+                                 readLuma(colX + 1, rowY) +
+                                 readLuma(colX, rowY - 1) +
+                                 readLuma(colX, rowY + 1)) / 6;
+            // EN: Softly mute contrast into a faded gray tone for closed chats
+            // ES: Atenúa el contraste hacia un gris apagado para chats cerrados
+            const int mutedGray = (avgLuma + 190) / 2;
+            blurredGray[static_cast<std::size_t>(rowY - startY) * regionW +
+                        static_cast<std::size_t>(colX - startX)] =
+                static_cast<std::uint8_t>(std::clamp(mutedGray, 0, 255));
+        }
+    }
+
+    for (int rowY = startY; rowY < endY; ++rowY) {
+        for (int colX = startX; colX < endX; ++colX) {
+            const std::uint8_t gray = blurredGray[
+                static_cast<std::size_t>(rowY - startY) * regionW +
+                static_cast<std::size_t>(colX - startX)];
+            const std::size_t off = (static_cast<std::size_t>(rowY) * width_ + static_cast<std::size_t>(colX)) * 4U;
+            pixelBuffer_[off] = gray;
+            pixelBuffer_[off + 1U] = gray;
+            pixelBuffer_[off + 2U] = static_cast<std::uint8_t>(std::min(255, static_cast<int>(gray) + 4));
+        }
+    }
+}
+
 void PixelCanvas::DrawRoundedRect(const RectInt rect, const ColorRGBA borderColor) {
     if (rect.width < 4 || rect.height < 4) {
         DrawRect(rect, borderColor);
@@ -461,6 +510,24 @@ void PixelCanvas::BlitImage(const int originPosX, const int originPosY,
         for (int colIndex = 0; colIndex < sourceImage.imageWidth; ++colIndex) {
             PutPixel(originPosX + colIndex, originPosY + rowIndex,
                      sourceImage.pixelData[rowOffset + static_cast<std::size_t>(colIndex)]);
+        }
+    }
+}
+
+void PixelCanvas::BlitImageScaled(const int originPosX, const int originPosY,
+                                  const int destWidth, const int destHeight,
+                                  const PixelImage& sourceImage) {
+    if (!sourceImage.IsValid() || destWidth <= 0 || destHeight <= 0) {
+        return;
+    }
+    for (int destRow = 0; destRow < destHeight; ++destRow) {
+        const int srcRow = (destRow * sourceImage.imageHeight) / destHeight;
+        const std::size_t rowOffset = static_cast<std::size_t>(srcRow) *
+                                      static_cast<std::size_t>(sourceImage.imageWidth);
+        for (int destCol = 0; destCol < destWidth; ++destCol) {
+            const int srcCol = (destCol * sourceImage.imageWidth) / destWidth;
+            PutPixel(originPosX + destCol, originPosY + destRow,
+                     sourceImage.pixelData[rowOffset + static_cast<std::size_t>(srcCol)]);
         }
     }
 }

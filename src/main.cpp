@@ -30,11 +30,15 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
             case UiHitTargetKind::TitleOpenStoryMode:
                 game.OpenStoryMode();
                 return;
+            case UiHitTargetKind::TitleStartQuickMatch:
+                game.StartQuickMatch();
+                return;
             case UiHitTargetKind::BackToTitle:
                 game.ReturnToTitleScreen();
                 return;
             case UiHitTargetKind::StorySelectCharacter:
                 game.StartStoryCharacter(static_cast<StoryCharacter>(it->payloadValue));
+                game.StartStoryDialogue(DialogueSceneKind::OnboardingTeamLeader);
                 return;
             case UiHitTargetKind::FreeCycleName:
                 game.CycleFreeName();
@@ -96,6 +100,9 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
             case UiHitTargetKind::QueueTicket:
                 game.SelectTicketByIndex(it->payloadValue);
                 return;
+            case UiHitTargetKind::ArchivedTicket:
+                game.SelectArchivedTicket(it->payloadValue);
+                return;
             case UiHitTargetKind::QuickReply:
                 game.SendQuickReply(static_cast<QuickReplyKind>(it->payloadValue));
                 return;
@@ -108,6 +115,21 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
             case UiHitTargetKind::MapFixPinBtn:
                 game.ApplySupportAction(SupportActionKind::FixGpsPin);
                 return;
+            case UiHitTargetKind::MapToggleDebugBtn:
+                game.ToggleMapDebugOverlay();
+                return;
+            case UiHitTargetKind::MapCyclePaletteBtn:
+                game.CycleMapPalette();
+                return;
+            case UiHitTargetKind::MapZoomInBtn:
+                game.ZoomMapIn();
+                return;
+            case UiHitTargetKind::MapZoomOutBtn:
+                game.ZoomMapOut();
+                return;
+            case UiHitTargetKind::MapToggleRoutesBtn:
+                game.CycleMapRouteMode();
+                return;
             case UiHitTargetKind::CloseTicketBtn:
             case UiHitTargetKind::EndChatBtn:
                 game.CloseSelectedTicket();
@@ -119,7 +141,7 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
                 game.ReturnToMainMenu();
                 return;
             case UiHitTargetKind::RestartShiftBtn:
-                game.StartShift(game.GetActiveVertical());
+                game.StartNextWorkWeek();
                 return;
             case UiHitTargetKind::StartNextDayBtn:
                 game.AdvanceToNextDay();
@@ -242,7 +264,13 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
                 game.OpenSuperSupportFromDesktop();
                 return;
             case UiHitTargetKind::DesktopPowerOffPc:
-                game.PowerOffPcToHome();
+                game.RequestPowerOffPrompt();
+                return;
+            case UiHitTargetKind::DesktopConfirmPowerOff:
+                game.ConfirmPowerOffPc();
+                return;
+            case UiHitTargetKind::DesktopCancelPowerOff:
+                game.CancelPowerOffPrompt();
                 return;
             case UiHitTargetKind::ToggleSupportOnlineBtn:
                 game.ToggleSupportOnline();
@@ -250,12 +278,56 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
             case UiHitTargetKind::ToggleHomeEditBtn:
                 game.ToggleHomeEditMode();
                 return;
+            case UiHitTargetKind::ToggleHomeObjectsDrawer:
+                game.ToggleHomeObjectsDrawer();
+                return;
+            case UiHitTargetKind::HomeZoomInBtn:
+                game.AdjustHomeZoom(0.25F);
+                return;
+            case UiHitTargetKind::HomeZoomOutBtn:
+                game.AdjustHomeZoom(-0.25F);
+                return;
+            case UiHitTargetKind::ToggleHomeBuildBtn:
+                game.ToggleHomeBuildMode();
+                return;
+            case UiHitTargetKind::HomeBuildSelectCategory:
+                game.SelectHomeBuildCategory(static_cast<HomeBuildCategory>(it->payloadValue));
+                return;
+            case UiHitTargetKind::HomeBuildSelectTool:
+                game.SelectHomeBuildTool(it->payloadValue);
+                return;
+            case UiHitTargetKind::HomeBuildApplyAt: {
+                const PointInt roomPt = CanvasToHomeRoomOffset(
+                    clickPos.posX, clickPos.posY, game.GetHomeZoomLevel());
+                game.ApplyHomeBuildAt(roomPt.posX, roomPt.posY);
+                return;
+            }
+            case UiHitTargetKind::HomeBuildFillAll:
+                game.ApplyHomeBuildFillAll();
+                return;
+            case UiHitTargetKind::DialogueAdvanceBtn:
+                game.AdvanceOrSkipDialogue();
+                return;
+            case UiHitTargetKind::DialogueSkipAllBtn:
+                game.SkipEntireDialogue();
+                return;
+            case UiHitTargetKind::DialogueSelectChoice:
+                game.SelectDialogueChoice(it->payloadValue);
+                return;
+            case UiHitTargetKind::OpenStoryDialogueBtn:
+                game.StartStoryDialogue(game.GetCurrentWeekIndex() > 0
+                                            ? DialogueSceneKind::WeeklyReview
+                                            : DialogueSceneKind::WorkdayCheckIn);
+                return;
             case UiHitTargetKind::ResetHomeLayoutBtn:
                 game.ResetHomePlacements();
                 return;
-            case UiHitTargetKind::HomeEditPlaceAt:
-                game.PlaceHeldHomeObject(clickPos.posX - 28, clickPos.posY - 62);
+            case UiHitTargetKind::HomeEditPlaceAt: {
+                const PointInt roomPt = CanvasToHomeRoomOffset(
+                    clickPos.posX, clickPos.posY, game.GetHomeZoomLevel());
+                game.PlaceHeldHomeObject(roomPt.posX, roomPt.posY);
                 return;
+            }
             case UiHitTargetKind::RotateHeldHomeObject:
                 game.RotateHeldHomeObject();
                 return;
@@ -292,6 +364,15 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
             case UiHitTargetKind::DesktopCalcButton:
                 game.PressCalculatorButton(static_cast<char>(it->payloadValue));
                 return;
+            case UiHitTargetKind::EmailSelectMessage:
+                game.SelectEmailByIndex(it->payloadValue);
+                return;
+            case UiHitTargetKind::EmailClaimPayment:
+                game.ClaimSelectedEmailPayment();
+                return;
+            case UiHitTargetKind::BrowserSelectSite:
+                game.SelectBrowserSite(it->payloadValue);
+                return;
             case UiHitTargetKind::DismissPressAnyKey:
                 game.DismissPressAnyKey();
                 return;
@@ -322,28 +403,86 @@ void HandleMouseClick(SupportGame& game, const std::vector<UiHitBox>& hitBoxes,
 // EN: Handle keyboard shortcuts for rapid support desk operation
 // ES: Maneja atajos de teclado para operación rápida del centro de soporte
 void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
+    if (keyCode == KeyCode::ToggleCheatConsole) {
+        game.ToggleCheatConsole();
+        return;
+    }
+
+    if (game.IsCheatConsoleOpen()) {
+        if (keyCode == KeyCode::F3) {
+        game.ToggleMapDebugOverlay();
+        return;
+    }
+    if (keyCode == KeyCode::F4) {
+        game.CycleMapPalette();
+        return;
+    }
+
+    if (keyCode == KeyCode::Escape) {
+            game.ToggleCheatConsole();
+        } else if (keyCode == KeyCode::Backspace) {
+            game.BackspaceCheatConsoleChar();
+        } else if (keyCode == KeyCode::Enter) {
+            game.SubmitCheatCommand();
+        }
+        return;
+    }
+
     if (game.GetScreenState() == GameScreenState::PressAnyKey) {
         game.DismissPressAnyKey();
         return;
     }
 
+    if (game.GetScreenState() == GameScreenState::VisualDialogue) {
+        if (keyCode == KeyCode::Enter) {
+            game.AdvanceOrSkipDialogue();
+        } else if (keyCode == KeyCode::Escape) {
+            game.SkipEntireDialogue();
+        }
+        return;
+    }
+
     if (game.GetScreenState() == GameScreenState::PcDesktop) {
-        if (keyCode == KeyCode::Escape) {
-            if (game.GetOpenDesktopApp() != DesktopAppKind::None) {
+        if (keyCode == KeyCode::F3) {
+        game.ToggleMapDebugOverlay();
+        return;
+    }
+    if (keyCode == KeyCode::F4) {
+        game.CycleMapPalette();
+        return;
+    }
+
+    if (keyCode == KeyCode::Escape) {
+            if (game.IsPowerOffPromptOpen()) {
+                game.CancelPowerOffPrompt();
+            } else if (game.GetOpenDesktopApp() != DesktopAppKind::None) {
                 game.CloseDesktopApp();
             } else {
-                game.PowerOffPcToHome();
+                game.RequestPowerOffPrompt();
             }
         } else if (keyCode == KeyCode::Backspace) {
             game.BackspaceDesktopTextChar();
         } else if (keyCode == KeyCode::Enter) {
-            game.SubmitDesktopTextEntry();
+            if (game.IsPowerOffPromptOpen()) {
+                game.ConfirmPowerOffPc();
+            } else {
+                game.SubmitDesktopTextEntry();
+            }
         }
         return;
     }
 
     if (game.GetScreenState() == GameScreenState::LoGClockIn) {
-        if (keyCode == KeyCode::Escape) {
+        if (keyCode == KeyCode::F3) {
+        game.ToggleMapDebugOverlay();
+        return;
+    }
+    if (keyCode == KeyCode::F4) {
+        game.CycleMapPalette();
+        return;
+    }
+
+    if (keyCode == KeyCode::Escape) {
             game.CloseLoGToHome();
         } else if (keyCode == KeyCode::Tab) {
             game.SetLoGFocusedField(game.GetLoGFocusedField() == 0 ? 1 : 0);
@@ -356,9 +495,27 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
     }
 
     if (game.GetScreenState() == GameScreenState::LoGDashboard) {
-        if (keyCode == KeyCode::Escape) {
+        if (keyCode == KeyCode::F3) {
+        game.ToggleMapDebugOverlay();
+        return;
+    }
+    if (keyCode == KeyCode::F4) {
+        game.CycleMapPalette();
+        return;
+    }
+
+    if (keyCode == KeyCode::Escape) {
             game.CloseLoGToHome();
         }
+        return;
+    }
+
+    if (keyCode == KeyCode::F3) {
+        game.ToggleMapDebugOverlay();
+        return;
+    }
+    if (keyCode == KeyCode::F4) {
+        game.CycleMapPalette();
         return;
     }
 
@@ -413,6 +570,7 @@ int main() {
         PixelCanvas canvas(kCanvasWidth, kCanvasHeight);
         SupportGame game(20261120U);
         GameRenderer renderer;
+        renderer.SetGpuHomeComposite(true);
         std::vector<UiHitBox> activeHitBoxes;
 
         auto previousTime = std::chrono::steady_clock::now();
@@ -427,29 +585,65 @@ int main() {
             const std::vector<InputEvent> events = window.PollEvents();
             for (const InputEvent& event : events) {
                 if (event.kind == InputEvent::Kind::MouseClick) {
-                    const RectInt homeRoomPanel{16, 54, 304, 294};
+                    const RectInt homeRoomPanel{kHomeRoomPanelX, kHomeRoomPanelY, kHomeRoomPanelW, kHomeRoomPanelH};
+                    bool hitFloatingHomeUi = false;
+                    if (game.GetScreenState() == GameScreenState::PlayerHome) {
+                        for (auto it = activeHitBoxes.rbegin(); it != activeHitBoxes.rend(); ++it) {
+                            if (it->targetKind == UiHitTargetKind::HomeInteractObject ||
+                                it->targetKind == UiHitTargetKind::HomeBuildApplyAt ||
+                                it->targetKind == UiHitTargetKind::HomeEditPlaceAt) {
+                                continue;
+                            }
+                            if (it->bounds.Contains(event.canvasPos.posX, event.canvasPos.posY)) {
+                                hitFloatingHomeUi = true;
+                                break;
+                            }
+                        }
+                    }
                     if (game.GetScreenState() == GameScreenState::PlayerHome &&
+                        !hitFloatingHomeUi &&
+                        !game.IsHomeBuildMode() &&
                         !(game.IsHomeEditMode() && game.GetSelectedEditObject() >= 0) &&
                         homeRoomPanel.Contains(event.canvasPos.posX, event.canvasPos.posY)) {
+                        const PointInt roomPt = CanvasToHomeRoomOffset(
+                            event.canvasPos.posX, event.canvasPos.posY, game.GetHomeZoomLevel());
                         const int pickedKind = renderer.PickHomeObjectAtPixel(
-                            game, event.canvasPos.posX - 28, event.canvasPos.posY - 62);
+                            game, roomPt.posX, roomPt.posY);
                         if (pickedKind >= 0) {
                             game.InteractWithHomeObject(pickedKind);
+                        } else {
+                            HandleMouseClick(game, activeHitBoxes, event.canvasPos);
                         }
                     } else {
-                        HandleMouseClick(game, activeHitBoxes, event.canvasPos);
+                        if (!game.HandleMapMouseClick(event.canvasPos)) {
+                            HandleMouseClick(game, activeHitBoxes, event.canvasPos);
+                        }
                     }
                 } else if (event.kind == InputEvent::Kind::MouseRightClick) {
                     if (game.GetScreenState() == GameScreenState::PcDesktop) {
                         game.ToggleDesktopMenuAt(event.canvasPos);
                     }
+                } else if (event.kind == InputEvent::Kind::MouseMoved) {
+                    game.HandleMapMouseMove(event.canvasPos, event.leftButtonDown);
                 } else if (event.kind == InputEvent::Kind::MouseWheel) {
-                    game.ScrollChat(event.wheelDelta);
+                    if (game.GetScreenState() == GameScreenState::PlayerHome) {
+                        game.AdjustHomeZoom(event.wheelDelta > 0 ? 0.25F : -0.25F);
+                    } else if (!game.HandleMapMouseWheel(event.canvasPos, event.wheelDelta)) {
+                        game.ScrollChat(event.wheelDelta);
+                    }
                 } else if (event.kind == InputEvent::Kind::KeyPressed) {
                     HandleKeyPress(game, event.keyCode);
                 } else if (event.kind == InputEvent::Kind::TextInput) {
-                    if (game.GetScreenState() == GameScreenState::PressAnyKey) {
+                    if (game.IsCheatConsoleOpen()) {
+                        game.AppendCheatConsoleChar(event.typedChar);
+                    } else if (game.GetScreenState() == GameScreenState::PressAnyKey) {
                         game.DismissPressAnyKey();
+                    } else if (game.GetScreenState() == GameScreenState::VisualDialogue) {
+                        if (event.typedChar == ' ') {
+                            game.AdvanceOrSkipDialogue();
+                        } else if (event.typedChar >= '1' && event.typedChar <= '3') {
+                            game.SelectDialogueChoice(event.typedChar - '1');
+                        }
                     } else if (game.GetScreenState() == GameScreenState::PlayerHome &&
                         game.IsHomeEditMode() &&
                         (event.typedChar == 'r' || event.typedChar == 'R')) {
@@ -479,12 +673,24 @@ int main() {
             game.Update(std::min(deltaSeconds, 0.1F));
             const PointInt currentMousePos = window.GetMouseCanvasPos();
             if (game.GetScreenState() == GameScreenState::PlayerHome &&
+                game.IsHomeBuildMode()) {
+                const PointInt roomPt = CanvasToHomeRoomOffset(
+                    currentMousePos.posX, currentMousePos.posY, game.GetHomeZoomLevel());
+                game.UpdateHomeBuildCursor(roomPt.posX, roomPt.posY);
+            } else if (game.GetScreenState() == GameScreenState::PlayerHome &&
                 game.IsHomeEditMode() &&
                 game.GetSelectedEditObject() >= 0) {
-                game.UpdateHomeEditCursor(currentMousePos.posX - 28, currentMousePos.posY - 62);
+                const PointInt roomPt = CanvasToHomeRoomOffset(
+                    currentMousePos.posX, currentMousePos.posY, game.GetHomeZoomLevel());
+                game.UpdateHomeEditCursor(roomPt.posX, roomPt.posY);
             }
             activeHitBoxes = renderer.Render(canvas, game, currentMousePos);
-            window.Present(canvas);
+            const PixelCanvas* homeHiResPtr = (game.GetScreenState() == GameScreenState::PlayerHome)
+                ? &renderer.GetHomeRoomCanvas()
+                : nullptr;
+            window.Present(canvas, &game.GetMapEngine(), &game.GetMapCamera(),
+                           game.GetActiveMapPalette(), game.IsInspectorMapVisible(),
+                           homeHiResPtr, game.GetHomeZoomLevel());
 
             if (game.IsFullscreenEnabled() != appliedFullscreen) {
                 appliedFullscreen = game.IsFullscreenEnabled();

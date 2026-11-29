@@ -54,6 +54,18 @@ void DrawHomeFurnitureItem(PixelCanvas& canvas, int roomOriginX, int roomOriginY
 void DrawRoomFloorOverlay(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                           FloorStyleKind floorStyle);
 
+// EN: Draw per-cell customized isometric floor tiles over the 9x9 room grid
+// ES: Dibuja baldosas isométricas personalizadas por celda sobre la cuadrícula 9x9
+void DrawCustomTileFloorGrid(
+    PixelCanvas& canvas, int roomOriginX, int roomOriginY, FloorStyleKind globalFloor,
+    const std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles>& tileFloors);
+
+// EN: Draw a single isometric wall, window, door, archway, or half-wall with wallpaper
+// ES: Dibuja un segmento isométrico de pared, ventana, puerta, arco o media pared con papel tapiz
+void DrawIsoWallSegment(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
+                        bool isVerticalV, int edgeIndex, int spanIndex,
+                        const HomeWallSegment& segment, bool isHoveredPreview = false);
+
 // EN: Draw the starter isometric laptop table in the player's room to launch LoG
 // ES: Dibuja la mesa con laptop inicial en la habitación para abrir el sistema LoG
 void DrawStarterLaptop(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
@@ -64,5 +76,12 @@ void DrawStarterLaptop(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
 void DrawCustomCharacter(PixelCanvas& canvas, int footCenterX, int footCenterY,
                          const CharacterAppearance& appearance, int scale,
                          float animationClockSeconds);
+
+// EN: Draw a large Hi-Bit Visual Novel bust portrait for a dialogue speaker
+// ES: Dibuja un retrato busto Hi-Bit grande para un hablante en la novela visual
+void DrawDialoguePortrait(PixelCanvas& canvas, int centerX, int bottomY,
+                          bool isPlayer, const CharacterAppearance& playerAppearance,
+                          int teamLeaderIndex, DialogueSpeakerMood mood,
+                          bool isSpeaking, float animationClockSeconds);
 
 } // namespace PixelDesk::PixelSprites

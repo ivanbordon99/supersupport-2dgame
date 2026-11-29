@@ -1,4 +1,5 @@
 #include "WindowX11GL.hpp"
+#include "IsoSpriteBatch.hpp"
 
 #include <GL/gl.h>
 #include <GL/glx.h>
@@ -6,6 +7,7 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace PixelDesk {
@@ -27,6 +29,8 @@ namespace {
         case XK_4:      return KeyCode::Digit4;
         case XK_5:      return KeyCode::Digit5;
         case XK_6:      return KeyCode::Digit6;
+        case XK_F3:     return KeyCode::F3;
+        case XK_F4:     return KeyCode::F4;
         default:        return KeyCode::Unknown;
     }
 }
@@ -39,6 +43,8 @@ struct WindowX11GL::NativeState {
     GLXContext glContext{nullptr};
     Atom wmDeleteAtom{0};
     GLuint textureId{0};
+    PaletteShader paletteShader;
+    IsoSpriteBatchGl isoSpriteBatch;
 };
 
 WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const int windowHeight)
@@ -109,10 +115,14 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kCanvasWidth, kCanvasHeight, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    (void)native_->paletteShader.InitializeGl();
+    (void)native_->isoSpriteBatch.InitializeGl();
 }
 
 WindowX11GL::~WindowX11GL() {
     if (native_ && native_->display != nullptr) {
+        native_->isoSpriteBatch.ShutdownGl();
+        native_->paletteShader.ShutdownGl();
         if (native_->textureId != 0) {
             glDeleteTextures(1, &native_->textureId);
         }
@@ -166,9 +176,13 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 currentHeight_ = xEvent.xconfigure.height;
                 break;
 
-            case MotionNotify:
+            case MotionNotify: {
                 mouseCanvasPos_ = MapWindowToCanvas(xEvent.xmotion.x, xEvent.xmotion.y);
+                const bool leftDown = (xEvent.xmotion.state & Button1Mask) != 0;
+                events.push_back(InputEvent{
+                    InputEvent::Kind::MouseMoved, mouseCanvasPos_, 0, KeyCode::Unknown, 0, leftDown});
                 break;
+            }
 
             case ButtonPress:
                 mouseCanvasPos_ = MapWindowToCanvas(xEvent.xbutton.x, xEvent.xbutton.y);
@@ -192,10 +206,15 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 KeySym keySym = NoSymbol;
                 const int charCount = XLookupString(&xEvent.xkey, textBuffer,
                                                     sizeof(textBuffer), &keySym, nullptr);
+                const bool isControlHeld = (xEvent.xkey.state & ControlMask) != 0;
+                const KeyCode translatedCode = (isControlHeld && keySym == XK_F2)
+                    ? KeyCode::ToggleCheatConsole
+                    : TranslateKeySym(keySym);
                 events.push_back(InputEvent{
                     InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0,
-                    TranslateKeySym(keySym), 0});
-                if (charCount == 1 && textBuffer[0] >= 32 && textBuffer[0] <= 126) {
+                    translatedCode, 0});
+                if (translatedCode != KeyCode::ToggleCheatConsole &&
+                    charCount == 1 && textBuffer[0] >= 32 && textBuffer[0] <= 126) {
                     events.push_back(InputEvent{
                         InputEvent::Kind::TextInput, mouseCanvasPos_, 0,
                         KeyCode::Unknown, textBuffer[0]});
@@ -210,7 +229,13 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
     return events;
 }
 
-void WindowX11GL::Present(const PixelCanvas& canvas) {
+void WindowX11GL::Present(const PixelCanvas& canvas,
+                          const MapEngine* mapEngine,
+                          const Camera2D* mapCamera,
+                          const MapPaletteKind mapPalette,
+                          const bool renderMapViewport,
+                          const PixelCanvas* homeRoomHiRes,
+                          const float homeZoomLevel) {
     // EN: Clear full window including letterbox margins, then blit native buffer responsively
     // ES: Limpia toda la ventana y proyecta el lienzo nativo de forma responsiva con GL_NEAREST
     glViewport(0, 0, std::max(1, currentWidth_), std::max(1, currentHeight_));
@@ -219,6 +244,44 @@ void WindowX11GL::Present(const PixelCanvas& canvas) {
     const RectInt responsiveViewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
     glViewport(responsiveViewport.posX, responsiveViewport.posY,
                responsiveViewport.width, responsiveViewport.height);
+
+    const bool useGpuHome = (homeRoomHiRes != nullptr && native_->isoSpriteBatch.IsGlReady());
+    if (useGpuHome) {
+        // EN: Render void checkerboard background, then 560x560 Hi-Bit room via analytical AA shader
+        // ES: Renderiza el fondo ajedrezado y luego la casa 560x560 con shader analítico AA
+        glDisable(GL_TEXTURE_2D);
+        glBegin(GL_QUADS);
+        constexpr int kCellPx = 8;
+        for (int cellY = 0; cellY < kCanvasHeight; cellY += kCellPx) {
+            const int rowParity = (cellY / kCellPx) & 1;
+            const float ndcTop = 1.0F - (static_cast<float>(cellY) / static_cast<float>(kCanvasHeight)) * 2.0F;
+            const float ndcBot = 1.0F - (static_cast<float>(cellY + kCellPx) / static_cast<float>(kCanvasHeight)) * 2.0F;
+            for (int cellX = 0; cellX < kCanvasWidth; cellX += kCellPx) {
+                const int colParity = (cellX / kCellPx) & 1;
+                if ((rowParity ^ colParity) == 0) {
+                    glColor3f(0.0706F, 0.1098F, 0.2118F);
+                } else {
+                    glColor3f(0.0941F, 0.1412F, 0.2667F);
+                }
+                const float ndcL = (static_cast<float>(cellX) / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
+                const float ndcR = (static_cast<float>(cellX + kCellPx) / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
+                glVertex2f(ndcL, ndcBot);
+                glVertex2f(ndcR, ndcBot);
+                glVertex2f(ndcR, ndcTop);
+                glVertex2f(ndcL, ndcTop);
+            }
+        }
+        glEnd();
+        glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        glEnable(GL_TEXTURE_2D);
+
+        native_->isoSpriteBatch.RenderCanvasHiRes(
+            *homeRoomHiRes, responsiveViewport, homeZoomLevel,
+            kHomeRoomOriginX + 140, kHomeRoomOriginY + 140);
+
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
 
     glBindTexture(GL_TEXTURE_2D, native_->textureId);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.GetWidth(), canvas.GetHeight(),
@@ -232,6 +295,31 @@ void WindowX11GL::Present(const PixelCanvas& canvas) {
     glTexCoord2f(1.0F, 0.0F); glVertex2f( 1.0F,  1.0F);
     glTexCoord2f(0.0F, 0.0F); glVertex2f(-1.0F,  1.0F);
     glEnd();
+    if (useGpuHome) {
+        glDisable(GL_BLEND);
+    }
+
+    // EN: Render GPU palette-swapped urban map over the inspector map viewport when visible
+    // ES: Renderiza en GPU el mapa urbano con palette swap sobre el viewport del mapa cuando es visible
+    if (renderMapViewport && mapEngine != nullptr && mapCamera != nullptr &&
+        mapEngine->IsLoaded() && native_->paletteShader.IsGlReady()) {
+        native_->paletteShader.SyncFromMapEngine(*mapEngine);
+        const RectInt canvasMapRect = mapCamera->GetViewportRect();
+        const float scaleX = static_cast<float>(responsiveViewport.width) /
+                             static_cast<float>(kCanvasWidth);
+        const float scaleY = static_cast<float>(responsiveViewport.height) /
+                             static_cast<float>(kCanvasHeight);
+        const int glMapX = responsiveViewport.posX +
+                           static_cast<int>(std::lround(static_cast<float>(canvasMapRect.posX) * scaleX));
+        const int glMapW = std::max(1, static_cast<int>(std::lround(static_cast<float>(canvasMapRect.width) * scaleX)));
+        const int glMapH = std::max(1, static_cast<int>(std::lround(static_cast<float>(canvasMapRect.height) * scaleY)));
+        const int glMapY = responsiveViewport.posY + responsiveViewport.height -
+                           static_cast<int>(std::lround(static_cast<float>(canvasMapRect.posY + canvasMapRect.height) * scaleY));
+
+        native_->paletteShader.RenderMapQuad(
+            *mapCamera, *mapEngine, mapPalette,
+            RectInt{glMapX, glMapY, glMapW, glMapH});
+    }
 
     glXSwapBuffers(native_->display, native_->window);
 }

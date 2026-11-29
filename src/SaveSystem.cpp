@@ -266,6 +266,8 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
     outStream << "TICKET_SLA=" << snapshot.activeTicketSlaSeconds << "\n";
     outStream << "DYN_DEMAND=" << (snapshot.dynamicDemandEnabled ? 1 : 0) << "\n";
     outStream << "DAY_INDEX=" << snapshot.currentDayIndex << "\n";
+    outStream << "WEEK_INDEX=" << snapshot.currentWeekIndex << "\n";
+    outStream << "INGAME_MINUTES=" << snapshot.inGameMinutesOfDay << "\n";
     outStream << "WEEKLY_SCORE=" << snapshot.weeklyScore << "\n";
     outStream << "MONEY=" << snapshot.playerMoney << "\n";
     outStream << "EQUIPPED_FLOOR=" << static_cast<int>(snapshot.equippedFloor) << "\n";
@@ -282,6 +284,29 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
         outStream << "HOME_POS_" << posIdx << "_R=" << snapshot.homePlacements[posIdx].rotationStep << "\n";
         outStream << "HOME_POS_" << posIdx << "_L=" << snapshot.homePlacements[posIdx].layerOffset << "\n";
     }
+    outStream << "HOME_CUSTOM_BUILD=" << (snapshot.hasCustomConstruction ? 1 : 0) << "\n";
+    outStream << "HOME_TILE_FLOORS=";
+    for (int tileV = 0; tileV < kHomeGridTiles; ++tileV) {
+        for (int tileU = 0; tileU < kHomeGridTiles; ++tileU) {
+            outStream << static_cast<int>(
+                snapshot.homeTileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)]);
+        }
+    }
+    outStream << "\n";
+    auto writeWallRow = [&](const char* fieldKey,
+                            const std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines>& wallGrid) {
+        outStream << fieldKey << "=";
+        for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
+            for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+                const HomeWallSegment& seg =
+                    wallGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)];
+                outStream << static_cast<int>(seg.kind) << static_cast<int>(seg.wallpaper);
+            }
+        }
+        outStream << "\n";
+    };
+    writeWallRow("HOME_WALLS_U", snapshot.homeWallsU);
+    writeWallRow("HOME_WALLS_V", snapshot.homeWallsV);
 
     outStream << "DEMAND=" << static_cast<int>(snapshot.currentDemandLevel) << "\n";
     outStream << "DKPI_RES=" << snapshot.dailyKpi.resolvedCount << "\n";
@@ -380,6 +405,8 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
         else if (keyName == "TICKET_SLA") parsedSnapshot.activeTicketSlaSeconds = ParseFloatSafe(rawValue, 45.0F);
         else if (keyName == "DYN_DEMAND") parsedSnapshot.dynamicDemandEnabled = (ParseIntSafe(rawValue, 1) != 0);
         else if (keyName == "DAY_INDEX") parsedSnapshot.currentDayIndex = std::max(1, ParseIntSafe(rawValue, 1));
+        else if (keyName == "WEEK_INDEX") parsedSnapshot.currentWeekIndex = std::max(0, ParseIntSafe(rawValue, 0));
+        else if (keyName == "INGAME_MINUTES") parsedSnapshot.inGameMinutesOfDay = std::clamp(ParseFloatSafe(rawValue, kDefaultDayStartMinutes), 0.0F, kInGameMinutesPerDay - 0.01F);
         else if (keyName == "WEEKLY_SCORE") parsedSnapshot.weeklyScore = ParseIntSafe(rawValue, 0);
         else if (keyName == "MONEY") parsedSnapshot.playerMoney = ParseIntSafe(rawValue, 150);
         else if (keyName == "EQUIPPED_FLOOR") parsedSnapshot.equippedFloor = static_cast<FloorStyleKind>(ParseIntSafe(rawValue, 0));
@@ -413,6 +440,39 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
                         parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].layerOffset =
                             std::clamp(ParseIntSafe(rawValue, 0), -4, 4);
                     }
+                }
+            }
+        } else if (keyName == "HOME_CUSTOM_BUILD") {
+            parsedSnapshot.hasCustomConstruction = (ParseIntSafe(rawValue, 0) != 0);
+        } else if (keyName == "HOME_TILE_FLOORS") {
+            int charCursor = 0;
+            for (int tileV = 0; tileV < kHomeGridTiles; ++tileV) {
+                for (int tileU = 0; tileU < kHomeGridTiles; ++tileU) {
+                    if (charCursor < static_cast<int>(rawValue.size())) {
+                        const int floorDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor)] - '0',
+                                                          0, static_cast<int>(kTileFloorKindCount) - 1);
+                        parsedSnapshot.homeTileFloors[static_cast<std::size_t>(tileU)]
+                                                     [static_cast<std::size_t>(tileV)] =
+                            static_cast<TileFloorKind>(floorDigit);
+                    }
+                    ++charCursor;
+                }
+            }
+        } else if (keyName == "HOME_WALLS_U" || keyName == "HOME_WALLS_V") {
+            auto& targetGrid = (keyName == "HOME_WALLS_U") ? parsedSnapshot.homeWallsU : parsedSnapshot.homeWallsV;
+            int charCursor = 0;
+            for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
+                for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+                    if (charCursor + 1 < static_cast<int>(rawValue.size())) {
+                        const int kindDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor)] - '0',
+                                                         0, static_cast<int>(kWallSegmentKindCount) - 1);
+                        const int paperDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor + 1)] - '0',
+                                                          0, static_cast<int>(kWallpaperStyleCount) - 1);
+                        targetGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)] =
+                            HomeWallSegment{static_cast<WallSegmentKind>(kindDigit),
+                                            static_cast<WallpaperStyleKind>(paperDigit)};
+                    }
+                    charCursor += 2;
                 }
             }
         } else if (keyName == "DEMAND") parsedSnapshot.currentDemandLevel = static_cast<DemandLevel>(ParseIntSafe(rawValue, 0));

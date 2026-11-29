@@ -65,6 +65,11 @@ struct CustomerProfileContext {
     int angerLevel{0};
     int patienceTolerance{75};
     GameLanguage language{GameLanguage::Spanish};
+    ServiceVertical serviceVertical{ServiceVertical::DeliveryCare};
+    CustomerMood mood{CustomerMood::Worried};
+    ContactCondition condition{ContactCondition::Honest};
+    std::uint8_t spamSubKind{0};
+    bool realMode{false};
 };
 
 // EN: Single turn inside the circular conversation history buffer
@@ -120,6 +125,25 @@ public:
     // EN: Classify the player's message intent for context-aware replies
     // ES: Clasifica la intención del mensaje del jugador para respuestas con contexto
     [[nodiscard]] static PlayerMessageIntent AnalyzePlayerIntent(std::string_view playerMessage);
+
+    // EN: Compute dynamic mood transition from contact condition and player interaction
+    // ES: Calcula la transición dinámica de humor según la condición del contacto y la interacción
+    [[nodiscard]] static CustomerMood ComputeNextMoodFromInteraction(
+        ContactCondition condition,
+        CustomerMood currentMood,
+        PlayerMessageIntent playerIntent,
+        bool actionAlreadyApplied,
+        bool actionMatchedRequired) noexcept;
+
+    // EN: Evaluate whether a contact closes the chat (impatience, dissatisfaction, or accidental tap)
+    // ES: Evalúa si el contactador cierra el chat (impaciencia, insatisfacción o cierre sin querer)
+    [[nodiscard]] static ChatClosureReason EvaluateCallerChatClosure(
+        ContactCondition condition,
+        CustomerMood mood,
+        int patienceDelta,
+        float remainingSlaSeconds,
+        bool isResolved,
+        int randomRollPercent) noexcept;
 
     // EN: Build the ChatML system prompt injecting profile, ticket state, and message intent
     // ES: Construye el prompt de sistema ChatML inyectando perfil, estado e intención

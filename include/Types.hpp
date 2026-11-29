@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,9 +28,12 @@ inline constexpr int kTopBarHeight = 20;
 // EN: Gameplay timing and scoring constants
 // ES: Constantes de tiempo y puntuación del juego
 inline constexpr float kShiftDurationSeconds = 180.0F;
+inline constexpr float kInGameMinutesPerDay = 1440.0F;
+inline constexpr float kInGameMinutesPerRealSecond = 1.0F; // 24 real min = 24 in-game hours
+inline constexpr float kDefaultDayStartMinutes = 480.0F;   // 08:00
 inline constexpr int kWorkDaysPerWeek = 5;
-inline constexpr float kTicketSlaDurationSeconds = 180.0F;
-inline constexpr float kTicketRedAlertSeconds = 61.0F;
+inline constexpr float kTicketSlaDurationSeconds = 45.0F;
+inline constexpr float kTicketRedAlertSeconds = 15.0F;
 inline constexpr float kInitialSpawnDelaySeconds = 1.0F;
 inline constexpr float kDemandChangeIntervalSeconds = 25.0F;
 inline constexpr int kMaxConcurrentTickets = 3;
@@ -82,7 +86,26 @@ enum class GameScreenState : std::uint8_t {
     PcDesktop = 14,
     LoGDashboard = 15,
     PressAnyKey = 16,
-    LanguageSelect = 17
+    LanguageSelect = 17,
+    VisualDialogue = 18
+};
+
+// EN: Emotional expression of a character during a Visual Novel dialogue scene
+// ES: Expresión emocional de un personaje durante una escena de diálogo estilo novela visual
+enum class DialogueSpeakerMood : std::uint8_t {
+    Neutral = 0,
+    Friendly = 1,
+    Serious = 2,
+    Encouraging = 3,
+    Urgent = 4
+};
+
+// EN: Story and encounter scenes supported by the Visual Novel Dialogue Engine
+// ES: Escenas de historia y encuentros soportados por el Motor de Diálogos
+enum class DialogueSceneKind : std::uint8_t {
+    OnboardingTeamLeader = 0,
+    WorkdayCheckIn = 1,
+    WeeklyReview = 2
 };
 
 // EN: Purchasable isometric home upgrade items
@@ -102,6 +125,12 @@ inline constexpr int kHomePlacementLaptop = 6;
 inline constexpr int kHomePlacementChair = 7;
 inline constexpr int kHomePlacementCharacter = 8;
 inline constexpr int kHomeGridTiles = 9;
+inline constexpr int kHomeRoomPanelX = 0;
+inline constexpr int kHomeRoomPanelY = 0;
+inline constexpr int kHomeRoomPanelW = kCanvasWidth;
+inline constexpr int kHomeRoomPanelH = kCanvasHeight;
+inline constexpr int kHomeRoomOriginX = (kCanvasWidth - 280) / 2;
+inline constexpr int kHomeRoomOriginY = 56;
 inline constexpr int kHomeFloorCornerX = 140;
 inline constexpr int kHomeFloorCornerY = 114;
 inline constexpr double kHomeFloorHalfSpanX = 123.0;
@@ -159,8 +188,10 @@ struct HomeFootprint {
 struct HomeCatalogItem {
     HomeItemKind itemKind;
     std::string_view itemTitle;
+    std::string_view itemTitleEn;
     int priceDollars;
     std::string_view description;
+    std::string_view descriptionEn;
 };
 
 // EN: Purchasable isometric floor styles for the player's room
@@ -179,9 +210,140 @@ inline constexpr std::size_t kFloorStyleCount = 6;
 struct FloorCatalogItem {
     FloorStyleKind floorStyle;
     std::string_view floorTitle;
+    std::string_view floorTitleEn;
     int priceDollars;
     std::string_view description;
+    std::string_view descriptionEn;
 };
+
+// EN: Wall segment types buildable on isometric grid edges in House Build Mode
+// ES: Tipos de segmentos de pared construibles en los bordes de la cuadrícula en Modo Construcción
+enum class WallSegmentKind : std::uint8_t {
+    None = 0,
+    SolidWall = 1,
+    WindowWall = 2,
+    DoorWall = 3,
+    ArchWall = 4,
+    HalfWall = 5
+};
+
+inline constexpr std::size_t kWallSegmentKindCount = 6;
+
+// EN: Wallpaper styles applicable to any built wall segment
+// ES: Estilos de papel tapiz aplicables a cualquier segmento de pared construido
+enum class WallpaperStyleKind : std::uint8_t {
+    CreamPlaster = 0,
+    SkyStripes = 1,
+    SageBotanical = 2,
+    WarmBrick = 3,
+    WoodPanel = 4,
+    NightFloral = 5
+};
+
+inline constexpr std::size_t kWallpaperStyleCount = 6;
+
+// EN: Per-cell floor tile styles paintable in House Build Mode
+// ES: Estilos de baldosa por celda pintables en el Modo Construcción de Casa
+enum class TileFloorKind : std::uint8_t {
+    InheritGlobal = 0,
+    OakWood = 1,
+    MarbleTile = 2,
+    Terracotta = 3,
+    Azulejo = 4,
+    Cobblestone = 5,
+    PlushCarpet = 6
+};
+
+inline constexpr std::size_t kTileFloorKindCount = 7;
+
+// EN: Active tool category in House Build Mode
+// ES: Categoría de herramienta activa en el Modo Construcción de Casa
+enum class HomeBuildCategory : std::uint8_t {
+    Structure = 0,
+    Wallpaper = 1,
+    FloorTiles = 2
+};
+
+// EN: Stored state for one isometric wall segment (type + wallpaper)
+// ES: Estado guardado de un segmento de pared isométrica (tipo + papel tapiz)
+struct HomeWallSegment {
+    WallSegmentKind kind{WallSegmentKind::None};
+    WallpaperStyleKind wallpaper{WallpaperStyleKind::CreamPlaster};
+};
+
+// EN: Target isometric edge coordinate for building walls, doors, windows, or wallpaper
+// ES: Coordenada de borde isométrico objetivo para construir paredes, puertas, ventanas o tapiz
+struct HomeWallEdgeTarget {
+    bool isVerticalV{false};
+    int edgeIndex{0};
+    int spanIndex{0};
+    bool isValid{false};
+};
+
+inline constexpr int kHomeWallEdgeLines = kHomeGridTiles + 1;
+inline constexpr int kHomeWallHeightPx = 97;
+inline constexpr int kHomeHalfWallHeightPx = 34;
+
+// EN: Catalog entry for wall/window/door building tools
+// ES: Entrada de catálogo para herramientas de construcción de paredes/ventanas/puertas
+struct WallBuildCatalogItem {
+    WallSegmentKind wallKind;
+    std::string_view titleEs;
+    std::string_view titleEn;
+    int priceDollars;
+};
+
+// EN: Catalog entry for wallpaper styles
+// ES: Entrada de catálogo para estilos de papel tapiz
+struct WallpaperCatalogItem {
+    WallpaperStyleKind wallpaperKind;
+    std::string_view titleEs;
+    std::string_view titleEn;
+    int priceDollars;
+};
+
+// EN: Catalog entry for per-tile floor styles
+// ES: Entrada de catálogo para estilos de baldosas por celda
+struct TileFloorCatalogItem {
+    TileFloorKind tileKind;
+    std::string_view titleEs;
+    std::string_view titleEn;
+    int priceDollars;
+};
+
+[[nodiscard]] constexpr std::array<WallBuildCatalogItem, kWallSegmentKindCount> GetWallBuildCatalog() noexcept {
+    return {{
+        {WallSegmentKind::SolidWall,  "Pared",       "Wall",      15},
+        {WallSegmentKind::WindowWall, "Ventana",     "Window",    35},
+        {WallSegmentKind::DoorWall,   "Puerta",      "Door",      40},
+        {WallSegmentKind::ArchWall,   "Arco",        "Archway",   25},
+        {WallSegmentKind::HalfWall,   "Media Pared", "Half Wall", 12},
+        {WallSegmentKind::None,       "Demoler",     "Demolish",  0}
+    }};
+}
+
+[[nodiscard]] constexpr std::array<WallpaperCatalogItem, kWallpaperStyleCount> GetWallpaperCatalog() noexcept {
+    return {{
+        {WallpaperStyleKind::CreamPlaster,  "Yeso Crema",    "Cream",      10},
+        {WallpaperStyleKind::SkyStripes,    "Rayas Celeste", "Sky Stripes",14},
+        {WallpaperStyleKind::SageBotanical, "Verde Salvia",  "Sage Leaf",  16},
+        {WallpaperStyleKind::WarmBrick,     "Ladrillo",      "Brick",      18},
+        {WallpaperStyleKind::WoodPanel,     "Panel Madera",  "Wood Panel", 20},
+        {WallpaperStyleKind::NightFloral,   "Azul Noche",    "Midnight",   22}
+    }};
+}
+
+[[nodiscard]] constexpr std::array<TileFloorCatalogItem, kTileFloorKindCount> GetTileFloorCatalog() noexcept {
+    return {{
+        {TileFloorKind::OakWood,       "Madera Roble", "Oak Wood",   8},
+        {TileFloorKind::MarbleTile,    "Mármol",       "Marble",     12},
+        {TileFloorKind::Terracotta,    "Terracota",    "Terracotta", 9},
+        {TileFloorKind::Azulejo,       "Azulejo",      "Azulejo",    14},
+        {TileFloorKind::Cobblestone,   "Piedra",       "Stone",      11},
+        {TileFloorKind::PlushCarpet,   "Alfombra",     "Carpet",     10},
+        {TileFloorKind::InheritGlobal, "Base Gris",    "Base Floor", 0}
+    }};
+}
 
 // EN: Playable protagonists in Story Mode
 // ES: Protagonistas jugables en el Modo Historia
@@ -257,6 +419,104 @@ enum class QuickReplyKind : std::uint8_t {
     Closing = 5
 };
 
+// EN: Psychological mood / behavior state of a support contact
+// ES: Estado de humor o comportamiento de un contacto de soporte
+enum class CustomerMood : std::uint8_t {
+    Worried = 0,
+    Hurried = 1,
+    Nervous = 2,
+    Upset = 3,
+    Scared = 4,
+    Aggressive = 5,
+    Spam = 6
+};
+
+// EN: Return localized display label for a contact's mood
+// ES: Retorna la etiqueta localizada del estado de humor del contacto
+[[nodiscard]] constexpr std::string_view GetCustomerMoodLabel(const CustomerMood mood,
+                                                              const GameLanguage language = GameLanguage::Spanish) noexcept {
+    if (language == GameLanguage::English) {
+        switch (mood) {
+            case CustomerMood::Worried:    return "Worried";
+            case CustomerMood::Hurried:    return "Hurried";
+            case CustomerMood::Nervous:    return "Nervous";
+            case CustomerMood::Upset:      return "Upset";
+            case CustomerMood::Scared:     return "Scared";
+            case CustomerMood::Aggressive: return "Aggressive";
+            case CustomerMood::Spam:       return "Spam";
+        }
+        return "Worried";
+    }
+    switch (mood) {
+        case CustomerMood::Worried:    return "Preocupado";
+        case CustomerMood::Hurried:    return "Apurado";
+        case CustomerMood::Nervous:    return "Nervioso";
+        case CustomerMood::Upset:      return "Alterado";
+        case CustomerMood::Scared:     return "Asustado";
+        case CustomerMood::Aggressive: return "Agresivo";
+        case CustomerMood::Spam:       return "Spam";
+    }
+    return "Preocupado";
+}
+
+// EN: Behavioral personality condition of a support contact (shapes mood probabilities and reactions)
+// ES: Condición de personalidad de un contacto de soporte (condiciona probabilidades de humor y reacciones)
+enum class ContactCondition : std::uint8_t {
+    Docile      = 0,
+    Violent     = 1,
+    Intelligent = 2,
+    Foolish     = 3,
+    Grateful    = 4,
+    Ungrateful  = 5,
+    Liar        = 6,
+    Honest      = 7,
+    Pejorative  = 8,
+    Polite      = 9
+};
+
+// EN: Return localized display label for a contact's behavioral condition
+// ES: Retorna la etiqueta localizada de la condición de personalidad del contacto
+[[nodiscard]] constexpr std::string_view GetContactConditionLabel(const ContactCondition condition,
+                                                                     const GameLanguage language = GameLanguage::Spanish) noexcept {
+    if (language == GameLanguage::English) {
+        switch (condition) {
+            case ContactCondition::Docile:      return "Docile";
+            case ContactCondition::Violent:     return "Violent";
+            case ContactCondition::Intelligent: return "Intelligent";
+            case ContactCondition::Foolish:     return "Foolish";
+            case ContactCondition::Grateful:    return "Grateful";
+            case ContactCondition::Ungrateful:  return "Ungrateful";
+            case ContactCondition::Liar:        return "Liar";
+            case ContactCondition::Honest:      return "Honest";
+            case ContactCondition::Pejorative:  return "Pejorative";
+            case ContactCondition::Polite:      return "Polite";
+        }
+        return "Honest";
+    }
+    switch (condition) {
+        case ContactCondition::Docile:      return "Docil";
+        case ContactCondition::Violent:     return "Violento";
+        case ContactCondition::Intelligent: return "Inteligente";
+        case ContactCondition::Foolish:     return "Tonto";
+        case ContactCondition::Grateful:    return "Agradecido";
+        case ContactCondition::Ungrateful:  return "Malagradecido";
+        case ContactCondition::Liar:        return "Mentiroso";
+        case ContactCondition::Honest:      return "Honesto";
+        case ContactCondition::Pejorative:  return "Peyorativo";
+        case ContactCondition::Polite:      return "Educado";
+    }
+    return "Honesto";
+}
+
+// EN: Reason why a support contact closed the chat on their own
+// ES: Motivo por el cual un contactador cerró el chat por cuenta propia
+enum class ChatClosureReason : std::uint8_t {
+    None            = 0,
+    Impatience      = 1,
+    Dissatisfaction = 2,
+    Accidental      = 3
+};
+
 // EN: Operational actions available in the right-hand inspector
 // ES: Acciones operativas disponibles en el panel inspector derecho
 enum class SupportActionKind : std::uint8_t {
@@ -286,6 +546,22 @@ struct PointInt {
     int posX{0};
     int posY{0};
 };
+
+// EN: Convert canvas coordinates to 280x280 room-local coordinates accounting for home zoom
+// ES: Convierte coordenadas del lienzo a coordenadas locales 280x280 considerando el zoom
+[[nodiscard]] inline PointInt CanvasToHomeRoomOffset(const int canvasX, const int canvasY,
+                                                   const float homeZoomLevel) noexcept {
+    constexpr int kRoomHalf = 140;
+    const float safeZoom = (homeZoomLevel > 0.1F) ? homeZoomLevel : 1.0F;
+    const float localX = static_cast<float>(kRoomHalf) +
+                         static_cast<float>(canvasX - (kHomeRoomOriginX + kRoomHalf)) / safeZoom;
+    const float localY = static_cast<float>(kRoomHalf) +
+                         static_cast<float>(canvasY - (kHomeRoomOriginY + kRoomHalf)) / safeZoom;
+    return PointInt{
+        static_cast<int>(localX + (localX >= 0.0F ? 0.5F : -0.5F)),
+        static_cast<int>(localY + (localY >= 0.0F ? 0.5F : -0.5F))
+    };
+}
 
 // EN: Project a fractional isometric floor grid coordinate (0..9, 0..9) to room pixel offset
 // ES: Proyecta una coordenada fraccionaria de la cuadrícula del suelo (0..9, 0..9) a píxeles
@@ -418,6 +694,10 @@ struct SupportTicket {
     float wrapUpElapsedSeconds{0.0F};
     int unreadCount{1};
     int avatarVariant{0};
+    CustomerMood mood{CustomerMood::Worried};
+    ContactCondition condition{ContactCondition::Honest};
+    std::uint8_t spamSubKind{0};
+    bool isClosedByCaller{false};
 
     std::vector<ChatMessage> messages;
     std::vector<std::string> followUpHints;
@@ -561,7 +841,31 @@ enum class UiHitTargetKind : std::uint8_t {
     OptionsTabBtn = 92,
     CycleSystemOption = 93,
     DesktopWallpaperClick = 94,
-    DesktopSelectWallpaper = 95
+    DesktopSelectWallpaper = 95,
+    TitleStartQuickMatch = 96,
+    MapToggleDebugBtn = 97,
+    MapCyclePaletteBtn = 98,
+    MapZoomInBtn = 99,
+    MapZoomOutBtn = 100,
+    MapToggleRoutesBtn = 101,
+    ArchivedTicket = 102,
+    EmailSelectMessage = 103,
+    EmailClaimPayment = 104,
+    BrowserSelectSite = 105,
+    ToggleHomeBuildBtn = 106,
+    HomeBuildSelectCategory = 107,
+    HomeBuildSelectTool = 108,
+    HomeBuildApplyAt = 109,
+    HomeBuildFillAll = 110,
+    DialogueAdvanceBtn = 111,
+    DialogueSkipAllBtn = 112,
+    DialogueSelectChoice = 113,
+    OpenStoryDialogueBtn = 114,
+    DesktopConfirmPowerOff = 115,
+    DesktopCancelPowerOff = 116,
+    ToggleHomeObjectsDrawer = 117,
+    HomeZoomInBtn = 118,
+    HomeZoomOutBtn = 119
 };
 
 // EN: Categorized system settings adjustable in the Options Menu
@@ -587,8 +891,146 @@ enum class DesktopAppKind : std::uint8_t {
     None = 0,
     Calendar = 1,
     Notes = 2,
-    Calculator = 3
+    Calculator = 3,
+    Email = 4,
+    Browser = 5,
+    Terminal = 6
 };
+
+// EN: Static website entry accessible inside the Zbrowser desktop web browser
+// ES: Sitio web accesible dentro del navegador Zbrowser del escritorio
+struct BrowserSitePage {
+    int siteIndex{0};
+    std::string_view urlAddress;
+    std::string_view spanishTabLabel;
+    std::string_view englishTabLabel;
+    std::string_view spanishTitle;
+    std::string_view englishTitle;
+    std::string_view spanishBody;
+    std::string_view englishBody;
+    bool isCompanySite{true};
+};
+
+// EN: Return all city and Z-Corp company websites available in Zbrowser
+// ES: Retorna todos los sitios web de la ciudad y la empresa disponibles en Zbrowser
+[[nodiscard]] inline std::span<const BrowserSitePage> GetZbrowserSites() noexcept {
+    static constexpr std::array<BrowserSitePage, 5> kSites = {{
+        {0, "zcorp.int/portal",
+         "Z-Corp Manual", "Z-Corp Manual",
+         "Portal Z-Corp - Manual del Operador", "Z-Corp Portal - Operator Handbook",
+         "Bienvenido a Z-Corp. Metas KPI: ATT < 15s, ASAT >= 85%, AHT < 55s. "
+         "Recuerda: 15% de los tickets entrantes son Spam; usa Rechazar/Marcar para no perder tiempo.",
+         "Welcome to Z-Corp. KPI targets: ATT < 15s, ASAT >= 85%, AHT < 55s. "
+         "Remember: 15% of incoming tickets are Spam; use Reject/Flag to save time.",
+         true},
+        {1, "zcorp.int/leaders",
+         "Team Leaders", "Team Leaders",
+         "Estructura de Team Leaders Z-Corp", "Z-Corp Team Leader Directory",
+         "Cada empleado cuenta con un Team Leader asignado al ingresar: "
+         "FoodNow (4 lideres), VehicleNow (6 lideres), Healthere (4 lideres) y GuardNow (4 lideres). "
+         "Cada fin de semana laboral tu TL envia tu reporte de metricas y consejos en Z-Mail.",
+         "Every operator is assigned a Team Leader upon joining: "
+         "FoodNow (4 leaders), VehicleNow (6 leaders), Healthere (4 leaders), and GuardNow (4 leaders). "
+         "Every workweek end, your TL sends your KPI report and coaching tips in Z-Mail.",
+         true},
+        {2, "ciudad.gov/trafico",
+         "Trafico Vial", "City Traffic",
+         "Centro de Transito Urbano - Mapa 256x256", "Urban Traffic Center - 256x256 Map",
+         "Estado vial: Avenidas centrales despejadas (costo 1). Puentes sobre el rio habilitados "
+         "con flujo moderado. Evita desviar vehiculos por zonas de agua o edificios bloqueados.",
+         "Road status: Central avenues clear (cost 1). River bridges open with moderate flow. "
+         "Avoid routing vehicles through water or blocked building tiles.",
+         false},
+        {3, "ciudad.gov/noticias",
+         "Noticias Hoy", "City News",
+         "Diario Metropolitano - Boletin del Dia", "Metro Daily - Today's Bulletin",
+         "Ultima hora: Alta demanda de repartos FoodNow en zona centro y traslados VehicleNow "
+         "cerca de la terminal. Unidades Healthere y GuardNow mantienen prioridad maxima en emergencias.",
+         "Breaking: High FoodNow delivery demand downtown and VehicleNow pickups near the terminal. "
+         "Healthere and GuardNow units maintain top priority on emergencies.",
+         false},
+        {4, "zcorp.int/pagos",
+         "Pagos y Casa", "Pay & Home",
+         "Z-Corp Finanzas - Pagos y Beneficios", "Z-Corp Finance - Payouts & Perks",
+         "Tus liquidaciones por turno llegan a Z-Mail al finalizar cada dia. "
+         "Usa tus ganancias para decorar tu habitacion o cambiar pisos en la Tienda del Hogar.",
+         "Your shift payouts arrive in Z-Mail at the end of each day. "
+         "Spend earnings to furnish your room or upgrade floors in the Home Shop.",
+         true}
+    }};
+    return kSites;
+}
+
+// EN: Category of an email message in the Z-Mail desktop inbox
+// ES: Categoría de un correo electrónico en la bandeja Z-Mail del escritorio
+enum class EmailCategory : std::uint8_t {
+    Payment = 0,
+    Company = 1,
+    News    = 2
+};
+
+// EN: Single email message stored in the player's Z-Mail desktop inbox
+// ES: Mensaje de correo electrónico almacenado en la bandeja Z-Mail del jugador
+struct DesktopEmailMessage {
+    int emailId{0};
+    EmailCategory category{EmailCategory::Company};
+    std::string senderName;
+    std::string subjectLine;
+    std::string bodyText;
+    std::string dateLabel;
+    int paymentAmount{0};
+    bool isRead{false};
+    bool paymentClaimed{false};
+};
+
+// EN: Assigned Team Leader who trains, guides weekly, and sends KPI reports
+// ES: Team Leader asignado que entrena, guía semanalmente y envía reportes de métricas
+struct TeamLeaderProfile {
+    int leaderIndex{0};
+    std::string_view fullName;
+    std::string_view spanishSpecialty;
+    std::string_view englishSpecialty;
+};
+
+// EN: Return the roster of Team Leaders for each vertical (FoodNow=4, VehicleNow=6, Healthere=4, GuardNow=4)
+// ES: Retorna la lista de Team Leaders por vertical (FoodNow=4, VehicleNow=6, Healthere=4, GuardNow=4)
+[[nodiscard]] inline std::span<const TeamLeaderProfile> GetTeamLeadersForVertical(
+    const ServiceVertical vertical) noexcept {
+    static constexpr std::array<TeamLeaderProfile, 4> kFoodNowLeaders = {{
+        {0, "Valeria Rojas",   "Velocidad ATT y Saludo",  "ATT Speed & Greeting"},
+        {1, "Mateo Quiroga",   "Precision GPS y Rutas",   "GPS & Route Accuracy"},
+        {2, "Camila Navarro",  "Empatia y ASAT",          "Empathy & ASAT"},
+        {3, "Tomas Villalba",  "Gestion de Cola y Spam",  "Queue & Spam Control"}
+    }};
+    static constexpr std::array<TeamLeaderProfile, 6> kVehicleNowLeaders = {{
+        {0, "Lucia Benitez",   "Despacho y Rutas Rapidas", "Dispatch & Fast Routes"},
+        {1, "Diego Peralta",   "Rescate de Choferes",      "Driver Support & Recovery"},
+        {2, "Florencia Sosa",  "Calidad y ASAT",           "Quality & ASAT"},
+        {3, "Martin Acosta",   "Tarifas y Reembolsos",     "Fares & Refunds"},
+        {4, "Agustina Vera",   "Tiempos AHT/WUT",          "AHT & WUT Pacing"},
+        {5, "Nicolas Gimenez", "Control de Incidencias",   "Incident Control"}
+    }};
+    static constexpr std::array<TeamLeaderProfile, 4> kHealthereLeaders = {{
+        {0, "Dra. Sofia Mendez",  "Prioridad Medica",       "Medical Priority"},
+        {1, "Lic. Javier Ortega", "Despacho Ambulancias",   "Ambulance Dispatch"},
+        {2, "Enf. Paula Castro",  "Contencion en Crisis",   "Crisis De-escalation"},
+        {3, "Dr. Andres Paredes", "Protocolo Clinico",      "Clinical Protocol"}
+    }};
+    static constexpr std::array<TeamLeaderProfile, 4> kGuardNowLeaders = {{
+        {0, "Cmdte. Raul Torres",  "Respuesta 911 Critica", "Critical 911 Response"},
+        {1, "Sup. Elena Vargas",   "Triangulacion GPS",     "GPS Triangulation"},
+        {2, "Of. Marcos Herrera",  "Coordinacion Patrullas","Patrol Coordination"},
+        {3, "Sup. Natalia Silva",  "Filtro de Falsas",      "False Alarm Triage"}
+    }};
+
+    switch (vertical) {
+        case ServiceVertical::DeliveryCare:    return kFoodNowLeaders;
+        case ServiceVertical::RideHailingBolt: return kVehicleNowLeaders;
+        case ServiceVertical::AmbulanceEms:    return kHealthereLeaders;
+        case ServiceVertical::Emergency911:    return kGuardNowLeaders;
+    }
+    return kFoodNowLeaders;
+}
 
 // EN: Scheduled event entry on a specific calendar date (YYYY-MM-DD)
 // ES: Evento programado en una fecha específica del calendario (AAAA-MM-DD)
@@ -678,12 +1120,12 @@ enum class DemandLevel : std::uint8_t {
 // ES: Catálogo estático de muebles isométricos comprables para la habitación del jugador
 [[nodiscard]] constexpr std::array<HomeCatalogItem, kHomeItemCount> GetHomeCatalog() noexcept {
     return {{
-        {HomeItemKind::WovenRug,    "Alfombra Tejida",   80,  "Alfombra cálida para el centro"},
-        {HomeItemKind::NightWindow, "Ventana Nocturna",  110, "Vista estrellada en pared izq."},
-        {HomeItemKind::Bookshelf,   "Estantería Libros", 100, "Mueble de madera + lámpara"},
-        {HomeItemKind::ProDeskPc,   "Escritorio + PC",   120, "Setup doble monitor + silla"},
-        {HomeItemKind::CozyBed,     "Cama Acogedora",    150, "Cama de madera con colcha"},
-        {HomeItemKind::PottedPlant, "Planta Monstera",   60,  "Maceta terracota con hojas"}
+        {HomeItemKind::WovenRug,    "Alfombra Tejida",   "Woven Rug",       80,  "Alfombra cálida para el centro",   "Warm center room rug"},
+        {HomeItemKind::NightWindow, "Ventana Nocturna",  "Night Window",    110, "Vista estrellada en pared izq.",    "Starry view on left wall"},
+        {HomeItemKind::Bookshelf,   "Estantería Libros", "Bookshelf",       100, "Mueble de madera + lámpara",        "Wooden shelf + warm lamp"},
+        {HomeItemKind::ProDeskPc,   "Escritorio + PC",   "Pro Desk & PC",   120, "Setup doble monitor + silla",       "Dual monitor setup + chair"},
+        {HomeItemKind::CozyBed,     "Cama Acogedora",    "Cozy Bed",        150, "Cama de madera con colcha",         "Wooden bed with warm quilt"},
+        {HomeItemKind::PottedPlant, "Planta Monstera",   "Monstera Plant",  60,  "Maceta terracota con hojas",        "Terracotta pot with leaves"}
     }};
 }
 
@@ -691,12 +1133,12 @@ enum class DemandLevel : std::uint8_t {
 // ES: Catálogo estático de estilos de piso isométricos comprables
 [[nodiscard]] constexpr std::array<FloorCatalogItem, kFloorStyleCount> GetFloorCatalog() noexcept {
     return {{
-        {FloorStyleKind::DefaultGray,     "Piso Base",         0,   "Baldosa gris estándar"},
-        {FloorStyleKind::WarmWood,        "Madera Cálida",     70,  "Tablones de roble miel"},
-        {FloorStyleKind::CheckeredMarble, "Mármol Ajedrez",    90,  "Blanco y negro clásico"},
-        {FloorStyleKind::Terracotta,      "Terracota Rústica", 75,  "Arcilla cálida con juntas"},
-        {FloorStyleKind::OrnateAzulejo,   "Mosaico Azulejo",   130, "Cerámica azul y dorada"},
-        {FloorStyleKind::Cobblestone,     "Piedra Noble",      110, "Adoquín gris texturizado"}
+        {FloorStyleKind::DefaultGray,     "Piso Base",         "Base Floor",        0,   "Baldosa gris estándar",    "Standard gray tile"},
+        {FloorStyleKind::WarmWood,        "Madera Cálida",     "Warm Wood",         70,  "Tablones de roble miel",   "Honey oak planks"},
+        {FloorStyleKind::CheckeredMarble, "Mármol Ajedrez",    "Checkered Marble",  90,  "Blanco y negro clásico",   "Classic black and white"},
+        {FloorStyleKind::Terracotta,      "Terracota Rústica", "Rustic Terracotta", 75,  "Arcilla cálida con juntas","Warm clay with grout"},
+        {FloorStyleKind::OrnateAzulejo,   "Mosaico Azulejo",   "Ornate Azulejo",    130, "Cerámica azul y dorada",   "Blue and gold ceramic"},
+        {FloorStyleKind::Cobblestone,     "Piedra Noble",      "Cobblestone",       110, "Adoquín gris texturizado", "Textured gray stone"}
     }};
 }
 

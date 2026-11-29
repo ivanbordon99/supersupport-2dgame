@@ -135,6 +135,100 @@ namespace {
     }
 }
 
+// EN: Describe customer's current emotional mood from CustomerMood and angerLevel
+// ES: Describe el estado de humor actual del cliente según CustomerMood y su nivel de enojo
+[[nodiscard]] std::string_view DescribeCustomerMood(const CustomerMood mood,
+                                                    const int angerLevel,
+                                                    const GameLanguage language) noexcept {
+    switch (mood) {
+        case CustomerMood::Worried:
+            return (language == GameLanguage::English)
+                ? "WORRIED (concerned about the issue; polite, asks for reassurance and updates)"
+                : "PREOCUPADO (inquieto por el problema; educado, pide confirmacion y seguimiento)";
+        case CustomerMood::Hurried:
+            return (language == GameLanguage::English)
+                ? "HURRIED / RUSHED (in a big hurry; short urgent messages, pressures for fast resolution)"
+                : "APURADO (tiene mucha prisa; mensajes cortos y urgentes, presiona por rapidez)";
+        case CustomerMood::Nervous:
+            return (language == GameLanguage::English)
+                ? "NERVOUS / ANXIOUS (hesitant and jittery; asks repeated questions, needs calm guidance)"
+                : "NERVIOSO (ansioso e inseguro; duda, pregunta varias veces y necesita calma)";
+        case CustomerMood::Upset:
+            return (language == GameLanguage::English)
+                ? "UPSET / ALTERED (visibly irritated; complains about delays unless real progress happens)"
+                : "ALTERADO / MOLESTO (visiblemente irritado; reclama por la demora si no ve avance real)";
+        case CustomerMood::Scared:
+            return (language == GameLanguage::English)
+                ? "SCARED / FRIGHTENED (afraid of what might happen; speaks with fear and pleads for help)"
+                : "ASUSTADO (tiene miedo de lo que pase; habla con temor y suplica ayuda rapida)";
+        case CustomerMood::Aggressive:
+            return (language == GameLanguage::English)
+                ? "AGGRESSIVE / HOSTILE (confrontational and demanding; sharp tone, threatens complaints)"
+                : "AGRESIVO / HOSTIL (confrontativo y exigente; tono duro, amenaza con quejas)";
+        case CustomerMood::Spam:
+            return (language == GameLanguage::English)
+                ? "SPAM / NON-SERIOUS (no real support issue: either random off-topic chatter, silence '...', empty thanks, or quitting)"
+                : "SPAM / SIN CASO SERIO (no tiene incidente real: comentario random, silencio '...', agradecimiento sin mas o ya no quiere ayuda)";
+    }
+    if (angerLevel >= 70) {
+        return (language == GameLanguage::English)
+            ? "ANGRY / NEGATIVE"
+            : "ENOJADO / NEGATIVO";
+    }
+    return (language == GameLanguage::English)
+        ? "WORRIED"
+        : "PREOCUPADO";
+}
+
+// EN: Describe contact's permanent behavioral condition for LLM & tone shaping
+// ES: Describe la condición permanente de personalidad del contacto para el LLM y tono
+[[nodiscard]] std::string_view DescribeContactCondition(const ContactCondition condition,
+                                                          const GameLanguage language) noexcept {
+    switch (condition) {
+        case ContactCondition::Docile:
+            return (language == GameLanguage::English)
+                ? "DOCILE (submissive, mild-mannered, accepts instructions calmly)"
+                : "DOCIL (manso, tranquilo, acepta indicaciones sin pelear)";
+        case ContactCondition::Violent:
+            return (language == GameLanguage::English)
+                ? "VIOLENT (explosive temper, threatens and snaps easily if delayed or frustrated)"
+                : "VIOLENTO (temperamento explosivo, amenaza y estalla facil si lo hacen esperar)";
+        case ContactCondition::Intelligent:
+            return (language == GameLanguage::English)
+                ? "INTELLIGENT (analytical, gives clear details and expects logical solutions)"
+                : "INTELIGENTE (analitico, da detalles claros y espera soluciones logicas)";
+        case ContactCondition::Foolish:
+            return (language == GameLanguage::English)
+                ? "FOOLISH / CONFUSED (gets easily confused, misunderstands simple steps)"
+                : "TONTO / CONFUNDIDO (se confunde facil, no entiende pasos simples)";
+        case ContactCondition::Grateful:
+            return (language == GameLanguage::English)
+                ? "GRATEFUL (very appreciative, thanks warmly for any help)"
+                : "AGRADECIDO (muy agradecido, valora y da las gracias por cada ayuda)";
+        case ContactCondition::Ungrateful:
+            return (language == GameLanguage::English)
+                ? "UNGRATEFUL (demanding, never satisfied, complains even after help)"
+                : "MALAGRADECIDO (exigente, nunca queda conforme, se queja incluso si lo ayudan)";
+        case ContactCondition::Liar:
+            return (language == GameLanguage::English)
+                ? "LIAR (exaggerates or changes small details of the story when questioned)"
+                : "MENTIROSO (exagera o cambia detalles de su version cuando le preguntan)";
+        case ContactCondition::Honest:
+            return (language == GameLanguage::English)
+                ? "HONEST (straightforward, admits facts plainly without hiding anything)"
+                : "HONESTO (directo y sincero, dice la verdad tal como es)";
+        case ContactCondition::Pejorative:
+            return (language == GameLanguage::English)
+                ? "PEJORATIVE / CONDESCENDING (belittles the service, uses mocking or dismissive remarks)"
+                : "PEYORATIVO / DESPECTIVO (menosprecia el servicio, usa comentarios burlones o hirientes)";
+        case ContactCondition::Polite:
+            return (language == GameLanguage::English)
+                ? "POLITE (courteous, respectful, always says please and thank you)"
+                : "EDUCADO (cortes, respetuoso, siempre pide por favor y agradece)";
+    }
+    return (language == GameLanguage::English) ? "HONEST" : "HONESTO";
+}
+
 #ifndef PIXEL_DESK_HAS_NLOHMANN_JSON
 // EN: Lightweight strict JSON field extractor when nlohmann/json header is unavailable
 // ES: Extractor JSON estricto y ligero cuando nlohmann/json no está disponible
@@ -397,9 +491,14 @@ PlayerMessageIntent CustomerAI::AnalyzePlayerIntent(const std::string_view playe
 
     // EN: Bilingual (Spanish + English) keyword tables for intent classification
     // ES: Tablas bilingües (Español + Inglés) para clasificar la intención del mensaje
-    static constexpr std::array<std::string_view, 14> kRudeKeywords = {
+    static constexpr std::array<std::string_view, 50> kRudeKeywords = {
         "tonto", "idiota", "culpa tuya", "no puedo", "molest", "calla", "problema tuyo",
-        "stupid", "idiot", "your fault", "not my problem", "shut up", "annoying", "useless"
+        "no se puede", "imposible", "arreglatelas", "no hay solucion", "mierda", "carajo",
+        "joder", "puto", "puta", "pendejo", "imbecil", "estupido", "basura", "porqueria",
+        "vete a la", "chinga", "verga", "cabron", "gil", "pelotudo", "boludo", "maldito",
+        "inutil", "stupid", "idiot", "your fault", "not my problem", "shut up", "annoying",
+        "useless", "not possible", "can't help", "nothing i can do", "deal with it",
+        "fuck", "shit", "bitch", "asshole", "damn", "crap", "bastard", "trash", "stfu"
     };
     static constexpr std::array<std::string_view, 12> kFarewellKeywords = {
         "gracias por", "adios", "hasta luego", "nos vemos", "buen provecho", "cerrar el caso",
@@ -421,9 +520,11 @@ PlayerMessageIntent CustomerAI::AnalyzePlayerIntent(const std::string_view playe
         "espera", "momento", "segundo", "revisando", "verificando", "checando", "enseguida",
         "wait", "hold on", "moment", "second", "checking", "reviewing", "right away"
     };
-    static constexpr std::array<std::string_view, 14> kEmpathyKeywords = {
+    static constexpr std::array<std::string_view, 24> kEmpathyKeywords = {
         "perdon", "perdón", "lamento", "disculp", "entiendo", "comprendo", "siento mucho",
-        "sorry", "apolog", "understand", "i see", "my bad", "forgive", "inconvenience"
+        "tranquilo", "no te preocupes", "con gusto", "te ayudo", "ya lo veo",
+        "sorry", "apolog", "understand", "i see", "my bad", "forgive", "inconvenience",
+        "don't worry", "happy to help", "i got you", "no problem", "glad to help"
     };
     static constexpr std::array<std::string_view, 12> kGreetingKeywords = {
         "hola", "buen dia", "buenos dias", "buenas", "saludos", "que tal",
@@ -456,6 +557,27 @@ PlayerMessageIntent CustomerAI::AnalyzePlayerIntent(const std::string_view playe
 
 std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileContext,
                                           const PlayerMessageIntent detectedIntent) {
+    // EN: In realmode cheat, bypass all game/tone filters and let the AI reply like a real human
+    // ES: En el truco realmode, omite filtros y deja que la IA responda como un humano real
+    if (profileContext.realMode) {
+        if (profileContext.language == GameLanguage::English) {
+            return "Roleplay a real everyday human named " + profileContext.customerName +
+                   " (" + profileContext.customerRole + "). " +
+                   (profileContext.problemSummary.empty() ? "" : ("Your situation: " + profileContext.problemSummary + ". ")) +
+                   "Talk like a genuine person, never like a bot or polite assistant. "
+                   "React directly to what the user just wrote: if they are nice, be chill; "
+                   "if they are rude, dismissive, or annoying, snap back with raw, harsh, or ugly street language. "
+                   "Reply in 1-2 short natural sentences, only your message text.";
+        }
+        return "Actua como una persona humana real llamada " + profileContext.customerName +
+               " (" + profileContext.customerRole + "). " +
+               (profileContext.problemSummary.empty() ? "" : ("Tu situacion: " + profileContext.problemSummary + ". ")) +
+               "Habla 100% coloquial como persona comun, nunca como robot ni asistente educado. "
+               "Reacciona directo a lo que te acaba de escribir el usuario: si te trata bien, responde normal; "
+               "si te responde mal, te ignora o te provoca, contestale feo, crudo o con groserias de la calle. "
+               "Responde en 1-2 frases cortas naturales, escribe solo tu mensaje.";
+    }
+
     std::string promptText;
     promptText.reserve(1280);
     if (profileContext.language == GameLanguage::English) {
@@ -470,7 +592,17 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
             promptText.append(")");
         }
         promptText.append(". FORBIDDEN to say 'how can I help you' or offer assistance. "
-                          "Speak in first person asking for or replying about your case. Personality: ");
+                          "Speak in first person asking for or replying about your case. ");
+        if (profileContext.serviceVertical == ServiceVertical::DeliveryCare ||
+            profileContext.serviceVertical == ServiceVertical::RideHailingBolt) {
+            promptText.append("TONE: You are an everyday person (delivery rider/driver/passenger). "
+                              "Speak casually and naturally, never use stiff technical or corporate jargon; "
+                              "only use simple app words (the order, the app, the pin, the trip, the customer). ");
+        } else {
+            promptText.append("TONE: If you are field/medical/security personnel, speak like a calm operational "
+                              "professional and share precise system details (unit code, triage, sector, intersection). ");
+        }
+        promptText.append("Personality: ");
         promptText.append(profileContext.personalityTrait);
         if (!profileContext.serviceCategory.empty()) {
             promptText.append(". Service: ");
@@ -519,13 +651,20 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
             }
         }
 
-        promptText.append(" Anger (0-100): ");
+        promptText.append(" Mood: ");
+        promptText.append(DescribeCustomerMood(profileContext.mood, profileContext.angerLevel, GameLanguage::English));
+        promptText.append(" | Condition: ");
+        promptText.append(DescribeContactCondition(profileContext.condition, GameLanguage::English));
+        promptText.append(" | Anger (0-100): ");
         promptText.append(std::to_string(profileContext.angerLevel));
         promptText.append(", patience: ");
         promptText.append(std::to_string(profileContext.patienceTolerance));
         promptText.append(". Guide: ");
         promptText.append(IntentGuidanceText(detectedIntent, GameLanguage::English));
-        promptText.append(" Reply directly to the operator's latest message in natural English (1-2 short sentences, no repetition) "
+        promptText.append(" Read the operator's message and chat context carefully; NEVER repeat or echo their words. "
+                          "Speak like a real human: if your condition/mood is Violent, Pejorative, or Aggressive (or if the operator is rude), "
+                          "react harshly and use raw or ugly colloquial language naturally. "
+                          "Respond positively or negatively matching your mood (1-2 short sentences, new info each turn) "
                           "and return ONLY valid JSON: "
                           "\"dialogo\" (string), \"delta_paciencia\" (int -20..20), \"resuelto\" (bool).");
         return promptText;
@@ -542,7 +681,17 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
         promptText.append(")");
     }
     promptText.append(". PROHIBIDO decir 'en que puedo ayudarte', 'como puedo ayudarte' o ofrecer ayuda. "
-                      "Habla en primera persona pidiendo o respondiendo sobre tu caso. Personalidad: ");
+                      "Habla en primera persona pidiendo o respondiendo sobre tu caso. ");
+    if (profileContext.serviceVertical == ServiceVertical::DeliveryCare ||
+        profileContext.serviceVertical == ServiceVertical::RideHailingBolt) {
+        promptText.append("TONO: Eres una persona comun (repartidor, chofer o pasajero). "
+                          "Habla coloquial y natural, sin tecnicismos ni palabras de oficina; "
+                          "usa terminos simples de la app (el pedido, la app, el punto, el viaje, el cliente). ");
+    } else {
+        promptText.append("TONO: Si eres personal de unidad medica, policial o seguridad, habla como profesional "
+                          "y da datos precisos del sistema (codigo de unidad, prioridad/triage, sector, esquina). ");
+    }
+    promptText.append("Personalidad: ");
     promptText.append(profileContext.personalityTrait);
     if (!profileContext.serviceCategory.empty()) {
         promptText.append(". Servicio: ");
@@ -593,13 +742,20 @@ std::string CustomerAI::BuildSystemPrompt(const CustomerProfileContext& profileC
         }
     }
 
-    promptText.append(" Enojo (0-100): ");
+    promptText.append(" Humor: ");
+    promptText.append(DescribeCustomerMood(profileContext.mood, profileContext.angerLevel, GameLanguage::Spanish));
+    promptText.append(" | Condicion: ");
+    promptText.append(DescribeContactCondition(profileContext.condition, GameLanguage::Spanish));
+    promptText.append(" | Enojo (0-100): ");
     promptText.append(std::to_string(profileContext.angerLevel));
     promptText.append(", tolerancia: ");
     promptText.append(std::to_string(profileContext.patienceTolerance));
     promptText.append(". Guia: ");
     promptText.append(IntentGuidanceText(detectedIntent, GameLanguage::Spanish));
-    promptText.append(" Responde directo al ultimo mensaje del operador en espanol (1-2 frases cortas, sin repetir) "
+    promptText.append(" Lee bien el ultimo mensaje del agente y el contexto del chat; NUNCA repitas ni parafrasees lo que escribio. "
+                      "Habla como persona humana real: si tu condicion/humor es Violento, Peyorativo o Agresivo (o si el agente te trata mal), "
+                      "puedes contestar feo, crudo y con groserias reales de la calle. "
+                      "Responde positiva o negativamente segun tu humor (1-2 frases cortas, siempre aportando algo nuevo) "
                       "y devuelve SOLO JSON valido: "
                       "\"dialogo\" (string), \"delta_paciencia\" (int -20..20), \"resuelto\" (bool).");
     return promptText;
@@ -613,12 +769,19 @@ std::string CustomerAI::BuildChatMlPrompt(const PendingInferenceJob& inferenceJo
     chatPrompt.append(BuildSystemPrompt(inferenceJob.profileContext, detectedIntent));
     chatPrompt.append("<|im_end|>\n");
 
-    // EN: 1-shot example locks the 0.5B model into the caller role needing help
-    // ES: Ejemplo 1-shot fija al modelo 0.5B en el rol de cliente que necesita ayuda
-    chatPrompt.append("<|im_start|>user\nDime que necesitas.<|im_end|>\n");
-    chatPrompt.append("<|im_start|>assistant\n"
-                      "{\"dialogo\":\"Necesito que resuelvas mi problema urgente, por favor.\","
-                      "\"delta_paciencia\":2,\"resuelto\":false}<|im_end|>\n");
+    // EN: 1-shot example locks the 0.5B model into the caller role needing help in the active language
+    // ES: Ejemplo 1-shot fija al modelo 0.5B en el rol de cliente en el idioma activo
+    if (inferenceJob.profileContext.language == GameLanguage::English) {
+        chatPrompt.append("<|im_start|>user\nTell me what you need.<|im_end|>\n");
+        chatPrompt.append("<|im_start|>assistant\n"
+                          "{\"dialogo\":\"Please fix my urgent issue right away.\","
+                          "\"delta_paciencia\":2,\"resuelto\":false}<|im_end|>\n");
+    } else {
+        chatPrompt.append("<|im_start|>user\nDime que necesitas.<|im_end|>\n");
+        chatPrompt.append("<|im_start|>assistant\n"
+                          "{\"dialogo\":\"Necesito que resuelvas mi problema urgente, por favor.\","
+                          "\"delta_paciencia\":2,\"resuelto\":false}<|im_end|>\n");
+    }
 
     for (const ConversationTurn& turnItem : inferenceJob.circularHistory) {
         chatPrompt.append("<|im_start|>");
@@ -700,7 +863,8 @@ CustomerAiResponse CustomerAI::ExecuteInference(const PendingInferenceJob& infer
                 llama_sampler_free(samplerChain);
                 CustomerAiResponse parsedResponse = ParseStructuredJson(
                     generatedJson, inferenceJob.profileContext, inferenceJob.playerMessage);
-                if (!parsedResponse.usedFallback &&
+                if (!inferenceJob.profileContext.realMode &&
+                    !parsedResponse.usedFallback &&
                     IsInvalidCustomerReply(parsedResponse.dialogueText,
                                            inferenceJob.circularHistory,
                                            inferenceJob.playerMessage)) {
@@ -731,7 +895,30 @@ CustomerAiResponse CustomerAI::ParseStructuredJson(
     const std::size_t closeBrace = rawOutput.rfind('}');
     if (openBrace == std::string_view::npos || closeBrace == std::string_view::npos ||
         closeBrace <= openBrace) {
-        return BuildSafeFallbackResponse(profileContext, playerMessage);
+        if (profileContext.realMode && !rawOutput.empty()) {
+        std::string rawText(rawOutput);
+        const std::size_t imEndPos = rawText.find("<|im_end|>");
+        if (imEndPos != std::string::npos) {
+            rawText.resize(imEndPos);
+        }
+        const std::size_t firstChar = rawText.find_first_not_of(" \t\r\n");
+        if (firstChar != std::string::npos) {
+            const std::size_t lastChar = rawText.find_last_not_of(" \t\r\n");
+            rawText = rawText.substr(firstChar, lastChar - firstChar + 1);
+            if (rawText.size() > 260) {
+                rawText.resize(260);
+            }
+            CustomerAiResponse directResponse{};
+            directResponse.ticketIdentifier = profileContext.ticketIdentifier;
+            directResponse.dialogueText = std::move(rawText);
+            directResponse.patienceDelta = 0;
+            directResponse.isResolved = false;
+            directResponse.usedFallback = false;
+            return directResponse;
+        }
+    }
+
+    return BuildSafeFallbackResponse(profileContext, playerMessage);
     }
 
     const std::string_view jsonSlice = rawOutput.substr(openBrace, closeBrace - openBrace + 1);
@@ -775,6 +962,29 @@ CustomerAiResponse CustomerAI::ParseStructuredJson(
     }
 #endif
 
+    if (profileContext.realMode && !rawOutput.empty()) {
+        std::string rawText(rawOutput);
+        const std::size_t imEndPos = rawText.find("<|im_end|>");
+        if (imEndPos != std::string::npos) {
+            rawText.resize(imEndPos);
+        }
+        const std::size_t firstChar = rawText.find_first_not_of(" \t\r\n");
+        if (firstChar != std::string::npos) {
+            const std::size_t lastChar = rawText.find_last_not_of(" \t\r\n");
+            rawText = rawText.substr(firstChar, lastChar - firstChar + 1);
+            if (rawText.size() > 260) {
+                rawText.resize(260);
+            }
+            CustomerAiResponse directResponse{};
+            directResponse.ticketIdentifier = profileContext.ticketIdentifier;
+            directResponse.dialogueText = std::move(rawText);
+            directResponse.patienceDelta = 0;
+            directResponse.isResolved = false;
+            directResponse.usedFallback = false;
+            return directResponse;
+        }
+    }
+
     return BuildSafeFallbackResponse(profileContext, playerMessage);
 }
 
@@ -788,25 +998,59 @@ bool CustomerAI::IsInvalidCustomerReply(const std::string_view replyText,
     const std::string lowerReply = ToLowerAscii(replyText);
     const std::string cleanReply = NormalizeForComparison(replyText);
 
-    // EN: Reject replies that simply echo what the player just wrote (e.g. "¿Cómo te llamas?")
-    // ES: Rechaza respuestas que simplemente repiten lo que escribió el jugador
+    // EN: Reject replies that echo, contain, or heavily overlap what the player just wrote
+    // ES: Rechaza respuestas que repiten, contienen o copian la mayoría de palabras del jugador
     if (!playerMessage.empty()) {
         const std::string cleanPlayer = NormalizeForComparison(playerMessage);
-        if (!cleanPlayer.empty() && cleanReply == cleanPlayer) {
-            return true;
+        if (!cleanPlayer.empty()) {
+            if (cleanReply == cleanPlayer) {
+                return true;
+            }
+            if (cleanPlayer.size() >= 8 &&
+                (cleanReply.find(cleanPlayer) != std::string::npos ||
+                 cleanPlayer.find(cleanReply) != std::string::npos)) {
+                return true;
+            }
+            // EN: Check word-overlap ratio for words >= 3 chars to catch near-verbatim echoes
+            // ES: Verifica proporción de palabras repetidas (>= 3 letras) para atrapar ecos parciales
+            int playerWordCount = 0;
+            int echoedWordCount = 0;
+            std::size_t pos = 0;
+            while (pos < cleanPlayer.size()) {
+                while (pos < cleanPlayer.size() && cleanPlayer[pos] == ' ') {
+                    ++pos;
+                }
+                const std::size_t wordStart = pos;
+                while (pos < cleanPlayer.size() && cleanPlayer[pos] != ' ') {
+                    ++pos;
+                }
+                const std::size_t wordLen = pos - wordStart;
+                if (wordLen >= 3) {
+                    ++playerWordCount;
+                    const std::string_view wordToken(cleanPlayer.data() + wordStart, wordLen);
+                    if (cleanReply.find(wordToken) != std::string::npos) {
+                        ++echoedWordCount;
+                    }
+                }
+            }
+            if (playerWordCount >= 3 && echoedWordCount * 100 >= playerWordCount * 70) {
+                return true;
+            }
         }
     }
 
     // EN: Reject replies where the 0.5B LLM flips into a helpful support assistant or claims to be the operator
     // ES: Rechaza respuestas donde el LLM 0.5B cambia al rol de asistente o dice ser el operador
-    static constexpr std::array<std::string_view, 22> kAssistantLeakPhrases = {
+    static constexpr std::array<std::string_view, 30> kAssistantLeakPhrases = {
         "en que puedo", "como puedo ayudar", "en que te puedo ayudar",
         "para poder ayudarte", "para ayudarte", "puedo ayudarte",
         "quiero ayudarte", "en que te ayudo", "como te ayudo",
         "puedo asistirte", "estoy aqui para ayudar", "necesitas ayuda",
         "soy un asistente", "soy una ia", "con mucho gusto te ayudo",
         "dime en que", "soy el operador", "operador de soporte",
-        "soy agente", "soy el agente", "soy soporte", "soy de soporte"
+        "soy agente", "soy el agente", "soy soporte", "soy de soporte",
+        "how can i help", "how may i help", "how may i assist", "i can help you",
+        "i am an ai", "i'm an ai", "as an assistant", "i am the support agent"
     };
     if (ContainsAnyKeyword(lowerReply, kAssistantLeakPhrases)) {
         return true;
@@ -822,6 +1066,224 @@ bool CustomerAI::IsInvalidCustomerReply(const std::string_view replyText,
     }
     return false;
 }
+
+CustomerMood CustomerAI::ComputeNextMoodFromInteraction(
+    const ContactCondition condition,
+    const CustomerMood currentMood,
+    const PlayerMessageIntent playerIntent,
+    const bool actionAlreadyApplied,
+    const bool actionMatchedRequired) noexcept {
+    if (currentMood == CustomerMood::Spam) {
+        return CustomerMood::Spam;
+    }
+
+    const bool isVolatileCondition = (condition == ContactCondition::Violent ||
+                                      condition == ContactCondition::Pejorative ||
+                                      condition == ContactCondition::Ungrateful);
+    const bool isGentleCondition = (condition == ContactCondition::Docile ||
+                                    condition == ContactCondition::Polite ||
+                                    condition == ContactCondition::Grateful);
+
+    // EN: Rude/dismissive agent message escalates mood according to contact condition
+    // ES: Mensaje grosero o evasivo del agente escala el humor según la condición del contacto
+    if (playerIntent == PlayerMessageIntent::RudeDismissive) {
+        if (isVolatileCondition) {
+            return CustomerMood::Aggressive;
+        }
+        if (isGentleCondition) {
+            return (currentMood == CustomerMood::Nervous || currentMood == CustomerMood::Scared)
+                ? CustomerMood::Scared
+                : CustomerMood::Upset;
+        }
+        return (currentMood == CustomerMood::Upset || currentMood == CustomerMood::Aggressive)
+            ? CustomerMood::Aggressive
+            : CustomerMood::Upset;
+    }
+
+    // EN: Applying the wrong operational action frustrates or worries the contact
+    // ES: Aplicar la acción operativa equivocada frustra o pone nervioso al contacto
+    if (actionAlreadyApplied && !actionMatchedRequired &&
+        playerIntent == PlayerMessageIntent::ActionConfirmation) {
+        if (isVolatileCondition) {
+            return CustomerMood::Aggressive;
+        }
+        return isGentleCondition ? CustomerMood::Nervous : CustomerMood::Upset;
+    }
+
+    // EN: Positive resolution or empathy/greeting calms the contact down
+    // ES: Resolución correcta, empatía o saludo calman el humor del contacto
+    if (playerIntent == PlayerMessageIntent::ActionConfirmation ||
+        playerIntent == PlayerMessageIntent::EmpathyApology ||
+        playerIntent == PlayerMessageIntent::Greeting) {
+        if (isVolatileCondition && playerIntent != PlayerMessageIntent::ActionConfirmation &&
+            playerIntent != PlayerMessageIntent::EmpathyApology) {
+            return currentMood;
+        }
+        switch (currentMood) {
+            case CustomerMood::Aggressive: return CustomerMood::Upset;
+            case CustomerMood::Upset:      return isVolatileCondition ? CustomerMood::Hurried : CustomerMood::Worried;
+            case CustomerMood::Scared:     return CustomerMood::Worried;
+            case CustomerMood::Nervous:    return CustomerMood::Worried;
+            case CustomerMood::Hurried:    return isGentleCondition ? CustomerMood::Worried : CustomerMood::Hurried;
+            case CustomerMood::Worried:    return CustomerMood::Worried;
+            case CustomerMood::Spam:       return CustomerMood::Spam;
+        }
+    }
+
+    // EN: Asking the contact to wait tests their patience based on condition
+    // ES: Pedir espera al contacto pone a prueba su paciencia según su condición
+    if (playerIntent == PlayerMessageIntent::HoldWait) {
+        if (isVolatileCondition) {
+            return (currentMood == CustomerMood::Upset || currentMood == CustomerMood::Aggressive)
+                ? CustomerMood::Aggressive
+                : CustomerMood::Upset;
+        }
+        if (condition == ContactCondition::Foolish) {
+            return CustomerMood::Nervous;
+        }
+        if (isGentleCondition && currentMood == CustomerMood::Aggressive) {
+            return CustomerMood::Upset;
+        }
+        return currentMood;
+    }
+
+    // EN: Questioning a liar makes them nervous; intelligent/honest stays focused
+    // ES: Preguntar a un mentiroso lo pone nervioso; inteligente/honesto se mantiene enfocado
+    if (playerIntent == PlayerMessageIntent::InfoQuestion && condition == ContactCondition::Liar) {
+        return (currentMood == CustomerMood::Worried) ? CustomerMood::Nervous : currentMood;
+    }
+
+    return currentMood;
+}
+
+ChatClosureReason CustomerAI::EvaluateCallerChatClosure(
+    const ContactCondition condition,
+    const CustomerMood mood,
+    const int patienceDelta,
+    const float remainingSlaSeconds,
+    const bool isResolved,
+    const int randomRollPercent) noexcept {
+    if (isResolved) {
+        return ChatClosureReason::None;
+    }
+
+    // EN: Impatience closure when remaining SLA/patience bottoms out
+    // ES: Cierre por impaciencia cuando se agota el tiempo/paciencia restante
+    if (remainingSlaSeconds <= 0.0F || (remainingSlaSeconds <= 1.0F && patienceDelta < 0)) {
+        return ChatClosureReason::Impatience;
+    }
+
+    // EN: Minimal probability (2% normal, 4% foolish) of closing the chat accidentally
+    // ES: Probabilidad mínima (2% normal, 4% tonto) de cerrar el chat sin querer
+    const int clampedRoll = std::clamp(randomRollPercent, 0, 99);
+    const int accidentalThreshold = (condition == ContactCondition::Foolish) ? 4 : 2;
+    if (clampedRoll < accidentalThreshold) {
+        return ChatClosureReason::Accidental;
+    }
+
+    // EN: Response dissatisfaction closure based on negative patienceDelta, condition, and mood
+    // ES: Cierre por insatisfacción de respuesta según delta negativo, condición y humor
+    const bool isVolatile = (condition == ContactCondition::Violent ||
+                             condition == ContactCondition::Pejorative ||
+                             condition == ContactCondition::Ungrateful ||
+                             mood == CustomerMood::Aggressive);
+    if (patienceDelta <= -10) {
+        return ChatClosureReason::Dissatisfaction;
+    }
+    if (patienceDelta <= -6) {
+        if ((isVolatile && (remainingSlaSeconds <= 12.0F || clampedRoll < 45)) ||
+            (!isVolatile && (remainingSlaSeconds <= 6.0F || clampedRoll < 20))) {
+            return ChatClosureReason::Dissatisfaction;
+        }
+    }
+    if (patienceDelta < 0 && (mood == CustomerMood::Aggressive || mood == CustomerMood::Upset) &&
+        remainingSlaSeconds <= 10.0F && clampedRoll < 30) {
+        return ChatClosureReason::Dissatisfaction;
+    }
+
+    return ChatClosureReason::None;
+}
+
+namespace {
+
+// EN: Shape fallback dialogue and patienceDelta using the contact's condition and mood
+// ES: Ajusta el diálogo fallback y delta de paciencia usando la condición y el humor del contacto
+void ApplyConditionAndMoodTone(CustomerAiResponse& response,
+                                 const CustomerProfileContext& profileContext) {
+    const bool useEnglish = (profileContext.language == GameLanguage::English);
+    std::string prefixText;
+
+    // EN: Apply condition-driven attitude prefix/suffix
+    // ES: Aplicar tono según la condición permanente del contacto
+    switch (profileContext.condition) {
+        case ContactCondition::Violent:
+            if (!response.isResolved) {
+                prefixText = useEnglish ? "Listen, don't waste my time! " : "Mira, no me hagas perder el tiempo! ";
+                response.patienceDelta -= 3;
+            }
+            break;
+        case ContactCondition::Pejorative:
+            if (!response.isResolved) {
+                prefixText = useEnglish ? "Seriously, this service is awful... " : "En serio, que pesimo servicio... ";
+                response.patienceDelta -= 2;
+            }
+            break;
+        case ContactCondition::Ungrateful:
+            if (response.isResolved) {
+                prefixText = useEnglish ? "About time, that's the bare minimum. " : "Ya era hora, era lo minimo que podian hacer. ";
+            } else {
+                prefixText = useEnglish ? "You never fix anything fast. " : "Nunca resuelven nada rapido. ";
+                response.patienceDelta -= 2;
+            }
+            break;
+        case ContactCondition::Grateful:
+            prefixText = useEnglish ? "Thank you so much for attending me! " : "Muchas gracias por atenderme! ";
+            response.patienceDelta += 2;
+            break;
+        case ContactCondition::Polite:
+            prefixText = useEnglish ? "Excuse me, please: " : "Disculpa, por favor: ";
+            response.patienceDelta += 2;
+            break;
+        case ContactCondition::Docile:
+            prefixText = useEnglish ? "I'm sorry to bother you... " : "Perdon por molestar... ";
+            response.patienceDelta += 2;
+            break;
+        case ContactCondition::Liar:
+            if (!response.isResolved) {
+                prefixText = useEnglish ? "Well, actually something else happened too... " : "Bueno, en realidad tambien paso otra cosa... ";
+            }
+            break;
+        case ContactCondition::Foolish:
+            if (!response.isResolved) {
+                prefixText = useEnglish ? "Uh, I don't really get this app... " : "Eh, no entiendo bien esto de la app... ";
+            }
+            break;
+        case ContactCondition::Intelligent:
+        case ContactCondition::Honest:
+            break;
+    }
+
+    // EN: Layer current mood urgency/emotion when not already resolved
+    // ES: Añadir la emoción del humor actual cuando el caso sigue abierto
+    if (!response.isResolved) {
+        if (profileContext.mood == CustomerMood::Scared) {
+            prefixText += useEnglish ? "I'm really scared! " : "Estoy muy asustado! ";
+        } else if (profileContext.mood == CustomerMood::Hurried) {
+            prefixText += useEnglish ? "Please hurry! " : "Rapido por favor! ";
+        } else if (profileContext.mood == CustomerMood::Aggressive &&
+                   profileContext.condition != ContactCondition::Violent) {
+            prefixText += useEnglish ? "Fix this right now! " : "Arreglen esto ya mismo! ";
+            response.patienceDelta -= 2;
+        }
+    }
+
+    if (!prefixText.empty()) {
+        response.dialogueText = prefixText + response.dialogueText;
+    }
+    response.patienceDelta = std::clamp(response.patienceDelta, -20, 20);
+}
+
+} // namespace
 
 CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
     const CustomerProfileContext& profileContext,
@@ -862,8 +1324,49 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
         return response;
     }
 
+    // EN: Handle non-serious Spam contacts (random off-topic, silent, empty thanks, or quitting)
+    // ES: Manejar contactos Spam no serios (comentario random, silencio, agradecer sin mas o ya no querer ayuda)
+    if (profileContext.mood == CustomerMood::Spam) {
+        switch (profileContext.spamSubKind % 4) {
+            case 0:
+                response.dialogueText = useEnglish
+                    ? (alternateVariant
+                        ? "Wait, did you see the game last night? Anyway haha."
+                        : "I was just thinking about getting tacos instead lol.")
+                    : (alternateVariant
+                        ? "Oye viste el partido de anoche? En fin jaja."
+                        : "Justo estaba pensando en ir por unos tacos jaja.");
+                break;
+            case 1:
+                response.dialogueText = "...";
+                break;
+            case 2:
+                response.dialogueText = useEnglish
+                    ? (alternateVariant
+                        ? "Thanks so much, really appreciate it!"
+                        : "Thank you, everything is awesome!")
+                    : (alternateVariant
+                        ? "Muchas gracias de verdad, te lo agradezco!"
+                        : "Gracias por todo, excelente atencion!");
+                break;
+            default:
+                response.dialogueText = useEnglish
+                    ? (alternateVariant
+                        ? "Never mind, I don't want help anymore."
+                        : "Forget it, I already changed my mind, bye.")
+                    : (alternateVariant
+                        ? "Ya no quiero ayuda, dejalo asi."
+                        : "Olvidalo, ya no necesito nada, adios.");
+                break;
+        }
+        response.patienceDelta = 0;
+        response.isResolved = false;
+        return response;
+    }
+
     // EN: Topic-specific recognition (Spanish + English) so replies react directly to what the player wrote
     // ES: Reconocimiento por tema (Español + Inglés) para responder directo a lo que escribió el jugador
+    auto buildSeriousResponse = [&]() -> CustomerAiResponse {
     static constexpr std::array<std::string_view, 11> kIdentityKeywords = {
         "como te llamas", "tu nombre", "quien eres", "cual es tu nombre", "quien habla", "eres tu",
         "your name", "who are you", "who is this", "who's calling", "what is your name"
@@ -982,56 +1485,111 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
         return response;
     }
 
+    const bool isProfessionalVertical =
+        (profileContext.serviceVertical == ServiceVertical::AmbulanceEms ||
+         profileContext.serviceVertical == ServiceVertical::Emergency911);
+
     if (detectedIntent == PlayerMessageIntent::InfoQuestion) {
         if (useEnglish) {
-            response.dialogueText = alternateVariant
-                ? ("Confirming details for " + orderTag + ": I'm at " + locationTag + " and need " + profileContext.expectedSolutionHint + ".")
-                : ("It's " + orderTag + " at " + locationTag +
-                   (profileContext.unitIdentifier.empty() ? "" : (" (unit " + profileContext.unitIdentifier + ")")) +
-                   ". Detail: " + profileContext.problemSummary);
+            if (isProfessionalVertical) {
+                response.dialogueText = alternateVariant
+                    ? ("Unit " + (profileContext.unitIdentifier.empty() ? orderTag : profileContext.unitIdentifier) +
+                       " at " + locationTag + ". Category: " + profileContext.serviceCategory +
+                       ". Requesting: " + profileContext.expectedSolutionHint + ".")
+                    : ("System ref " + orderTag + ", location " + locationTag +
+                       (profileContext.unitIdentifier.empty() ? "" : (", unit " + profileContext.unitIdentifier)) +
+                       ". Status: " + profileContext.problemSummary);
+            } else {
+                response.dialogueText = alternateVariant
+                    ? ("Sure, the app shows " + orderTag + " at " + locationTag + ". Can you help me with that?")
+                    : ("Yeah, I'm right by " + locationTag + " with " + orderTag + ". The app keeps showing this issue.");
+            }
         } else {
-            response.dialogueText = alternateVariant
-                ? ("Te confirmo los datos de " + orderTag + ": estoy en " + locationTag + " y necesito " + profileContext.expectedSolutionHint + ".")
-                : ("Es " + orderTag + " en " + locationTag +
-                   (profileContext.unitIdentifier.empty() ? "" : (" (unidad " + profileContext.unitIdentifier + ")")) +
-                   ". El detalle es: " + profileContext.problemSummary);
+            if (isProfessionalVertical) {
+                response.dialogueText = alternateVariant
+                    ? ("Unidad " + (profileContext.unitIdentifier.empty() ? orderTag : profileContext.unitIdentifier) +
+                       " en " + locationTag + ". Categoria: " + profileContext.serviceCategory +
+                       ". Requerimos: " + profileContext.expectedSolutionHint + ".")
+                    : ("Referencia " + orderTag + " en " + locationTag +
+                       (profileContext.unitIdentifier.empty() ? "" : (" (unidad " + profileContext.unitIdentifier + ")")) +
+                       ". Reporte: " + profileContext.problemSummary);
+            } else {
+                response.dialogueText = alternateVariant
+                    ? ("Mira, aca en la app me sale " + orderTag + " en " + locationTag + ". Me das una mano con eso?")
+                    : ("Si, estoy por " + locationTag + " con " + orderTag + " y la app no me deja avanzar.");
+            }
         }
         response.patienceDelta = 4;
         response.isResolved = false;
         return response;
     }
 
+    const bool isAngry = (profileContext.angerLevel >= 70);
+    const bool isCalm = (profileContext.angerLevel < 35);
+
     if (detectedIntent == PlayerMessageIntent::HoldWait) {
         if (useEnglish) {
-            response.dialogueText = (profileContext.angerLevel >= 60)
-                ? ("Okay, but I've been waiting a while at " + locationTag + ". Please hurry.")
-                : ("Sure, I'll wait right here while you check " + orderTag + ".");
+            if (isAngry) {
+                response.dialogueText = "I've been waiting way too long at " + locationTag + "! Please hurry up with " + orderTag + ".";
+                response.patienceDelta = -6;
+            } else if (isCalm) {
+                response.dialogueText = "No problem, take a moment to check " + orderTag + ". I'll wait right here.";
+                response.patienceDelta = 4;
+            } else {
+                response.dialogueText = "Okay, I'll hold on for a second, just please check " + orderTag + " soon.";
+                response.patienceDelta = 1;
+            }
         } else {
-            response.dialogueText = (profileContext.angerLevel >= 60)
-                ? ("Esta bien, pero llevo rato esperando en " + locationTag + ". Apurate por favor.")
-                : ("Claro, aqui espero atento mientras revisas " + orderTag + ".");
+            if (isAngry) {
+                response.dialogueText = "Ya espere demasiado en " + locationTag + "! Por favor apurate con " + orderTag + ".";
+                response.patienceDelta = -6;
+            } else if (isCalm) {
+                response.dialogueText = "Dale, tranquilo, revisa " + orderTag + " con calma que aca te espero.";
+                response.patienceDelta = 4;
+            } else {
+                response.dialogueText = "Esta bien, aguanto un segundo pero por favor revisa " + orderTag + " rapido.";
+                response.patienceDelta = 1;
+            }
         }
-        response.patienceDelta = (profileContext.angerLevel >= 60) ? -4 : 3;
         response.isResolved = false;
         return response;
     }
 
     if (detectedIntent == PlayerMessageIntent::EmpathyApology) {
-        response.dialogueText = useEnglish
-            ? ("Thank you for understanding! Please help me with " + orderTag + " at " + locationTag + ".")
-            : ("Gracias por entender! Por favor ayudame con " + orderTag + " en " + locationTag + ".");
-        response.patienceDelta = 8;
+        if (useEnglish) {
+            response.dialogueText = isAngry
+                ? ("Okay, I appreciate the apology, just please fix " + orderTag + " at " + locationTag + " now!")
+                : ("Thank you so much for understanding! Can you help me with " + orderTag + " at " + locationTag + "?");
+        } else {
+            response.dialogueText = isAngry
+                ? ("Bueno, se agradece la disculpa, pero por favor resolvelo ya en " + locationTag + "!")
+                : ("Mil gracias por entender! Me das una mano con " + orderTag + " en " + locationTag + "?");
+        }
+        response.patienceDelta = isAngry ? 5 : 10;
         response.isResolved = false;
         return response;
     }
 
     if (detectedIntent == PlayerMessageIntent::Greeting) {
-        response.dialogueText = useEnglish
-            ? ("Hello" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
-               "! I need urgent help with " + orderTag + ": " + profileContext.problemSummary)
-            : ("Hola" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
-               "! Necesito tu ayuda urgente con " + orderTag + ": " + profileContext.problemSummary);
-        response.patienceDelta = 6;
+        if (useEnglish) {
+            if (assistantTurns > 0 && isAngry) {
+                response.dialogueText = "We already said hi, I'm still stuck at " + locationTag + " with " + orderTag + "!";
+                response.patienceDelta = -3;
+            } else {
+                response.dialogueText = "Hello" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
+                    "! Thanks for picking up, I need help with " + orderTag + ": " + profileContext.problemSummary;
+                response.patienceDelta = 6;
+            }
+        } else {
+            if (assistantTurns > 0 && isAngry) {
+                response.dialogueText = "Ya nos saludamos antes, sigo clavado en " + locationTag + " con " + orderTag + "!";
+                response.patienceDelta = -3;
+            } else {
+                response.dialogueText = "Hola" + (profileContext.agentName.empty() ? "" : (" " + profileContext.agentName)) +
+                    "! Que bueno que respondes, necesito ayuda con " + orderTag + ": " + profileContext.problemSummary;
+                response.patienceDelta = 6;
+            }
+        }
         response.isResolved = false;
         return response;
     }
@@ -1041,13 +1599,15 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
             response.dialogueText = useEnglish
                 ? "Everything looks great! Thanks for your help, goodbye."
                 : "Todo quedo excelente! Gracias por tu ayuda, hasta luego.";
-            response.patienceDelta = 10;
+            response.patienceDelta = 12;
             response.isResolved = true;
         } else {
             response.dialogueText = useEnglish
-                ? ("Wait, before closing I still need you to resolve " + orderTag + ": " + profileContext.problemSummary)
-                : ("Espera, antes de cerrar todavia necesito que resuelvas " + orderTag + ": " + profileContext.problemSummary);
-            response.patienceDelta = -3;
+                ? (isAngry ? ("Don't close this yet! You still haven't fixed " + orderTag + "!")
+                           : ("Wait, before closing I still need you to resolve " + orderTag + ": " + profileContext.problemSummary))
+                : (isAngry ? ("No cierres todavia! Aun no resolviste " + orderTag + "!")
+                           : ("Espera, antes de cerrar todavia necesito que resuelvas " + orderTag + ": " + profileContext.problemSummary));
+            response.patienceDelta = isAngry ? -7 : -3;
             response.isResolved = false;
         }
         return response;
@@ -1064,27 +1624,57 @@ CustomerAiResponse CustomerAI::BuildSafeFallbackResponse(
 
     if (ContainsAnyKeyword(lowerInput, kAckKeywords)) {
         response.dialogueText = useEnglish
-            ? ("Thanks! Please let me know once you've applied the fix for " + orderTag + " at " + locationTag + ".")
-            : ("Gracias! Avisame por favor cuando hayas ejecutado la solucion para " + orderTag + " en " + locationTag + ".");
-        response.patienceDelta = 4;
+            ? (isAngry ? ("Okay, then please apply the fix for " + orderTag + " right now!")
+                       : ("Thanks! Please let me know once you've applied the fix for " + orderTag + " at " + locationTag + "."))
+            : (isAngry ? ("Bueno, entonces aplica la solucion para " + orderTag + " ya mismo por favor!")
+                       : ("Gracias! Avisame por favor cuando hayas ejecutado la solucion para " + orderTag + " en " + locationTag + "."));
+        response.patienceDelta = isAngry ? 1 : 5;
+        response.isResolved = false;
+        return response;
+    }
+
+    static constexpr std::array<std::string_view, 8> kTimeKeywords = {
+        "minuto", "cuanto", "tarda", "tiempo", "demora", "eta", "how long", "minutes"
+    };
+    if (ContainsAnyKeyword(lowerInput, kTimeKeywords)) {
+        response.dialogueText = useEnglish
+            ? ("I've already been waiting several minutes at " + locationTag + " for " + orderTag + ".")
+            : ("Ya llevo varios minutos esperando en " + locationTag + " con " + orderTag + ".");
+        response.patienceDelta = isAngry ? -3 : 2;
         response.isResolved = false;
         return response;
     }
 
     if (useEnglish) {
-        response.dialogueText = alternateVariant
-            ? ("I'm still here at " + locationTag + " waiting for help with " + orderTag +
-               ". Can you apply " + profileContext.expectedSolutionHint + "?")
-            : ("Please help me with " + orderTag + " at " + locationTag + ": " + profileContext.problemSummary);
+        if (isAngry) {
+            response.dialogueText = "I'm losing patience at " + locationTag + "! Please apply " +
+                profileContext.expectedSolutionHint + " for " + orderTag + ".";
+            response.patienceDelta = -4;
+        } else {
+            response.dialogueText = alternateVariant
+                ? ("I'm still at " + locationTag + " with " + orderTag + ". Could you apply " + profileContext.expectedSolutionHint + "?")
+                : ("Please help me with " + orderTag + " at " + locationTag + ": " + profileContext.problemSummary);
+            response.patienceDelta = 2;
+        }
     } else {
-        response.dialogueText = alternateVariant
-            ? ("Sigo aqui en " + locationTag + " esperando ayuda con " + orderTag +
-               ". Puedes aplicar " + profileContext.expectedSolutionHint + "?")
-            : ("Por favor ayudame con " + orderTag + " en " + locationTag + ": " + profileContext.problemSummary);
+        if (isAngry) {
+            response.dialogueText = "Me estoy quedando sin paciencia en " + locationTag + "! Por favor aplica " +
+                profileContext.expectedSolutionHint + " para " + orderTag + ".";
+            response.patienceDelta = -4;
+        } else {
+            response.dialogueText = alternateVariant
+                ? ("Sigo aca en " + locationTag + " esperando ayuda con " + orderTag + ". Podes aplicar " + profileContext.expectedSolutionHint + "?")
+                : ("Por favor ayudame con " + orderTag + " en " + locationTag + ": " + profileContext.problemSummary);
+            response.patienceDelta = 2;
+        }
     }
-    response.patienceDelta = 2;
     response.isResolved = false;
     return response;
+    };
+
+    CustomerAiResponse conditionedResponse = buildSeriousResponse();
+    ApplyConditionAndMoodTone(conditionedResponse, profileContext);
+    return conditionedResponse;
 }
 
 } // namespace PixelDesk

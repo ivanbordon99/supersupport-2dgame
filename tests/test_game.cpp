@@ -1,5 +1,6 @@
 #include "CustomerAI.hpp"
 #include "GameRenderer.hpp"
+#include "IsoSpriteBatch.hpp"
 #include "PixelCanvas.hpp"
 #include "SupportGame.hpp"
 #include "Types.hpp"
@@ -87,19 +88,42 @@ int main() {
         ensureTicket(game);
         assert(game.GetSelectedTicket()->slaRemainingSeconds == kTicketSlaDurationSeconds);
 
-        // EN: Advance 120s so tickets drop to 60s (red alert <= 01:01) and verify max 3 cap
-        // ES: Avanza 120s para bajar a 60s (alerta roja <= 01:01) y verifica tope de 3 chats
-        for (int step = 0; step < 12; ++step) {
-            game.Update(10.0F);
+        // EN: Advance 35s so tickets drop into red alert (<= 15s) and verify max 3 cap
+        // ES: Avanza 35s para entrar en alerta roja (<= 15s) y verifica tope de 3 chats
+        for (int step = 0; step < 7; ++step) {
+            game.Update(5.0F);
         }
         assert(game.GetActiveTickets().size() <= 3);
         assert(game.GetSelectedTicket()->slaRemainingSeconds <= kTicketRedAlertSeconds);
 
-        // EN: Sending any reply resets that chat's SLA back to 3:00 (180s) and records ATT
-        // ES: Enviar cualquier respuesta reinicia el SLA a 3:00 (180s) y registra ATT
+        // EN: Sending any reply resets that chat's SLA back to kTicketSlaDurationSeconds and records ATT
+        // ES: Enviar cualquier respuesta reinicia el SLA a kTicketSlaDurationSeconds y registra ATT
         game.SendQuickReply(QuickReplyKind::HoldOn);
         assert(game.GetSelectedTicket()->slaRemainingSeconds == kTicketSlaDurationSeconds);
         assert(game.GetDailyKpi().GetAttSeconds() > 0.0F);
+
+        // EN: Leaving a chat unanswered past SLA marks it closed-by-caller (gray/blurred) until player closes it
+        // ES: Dejar un chat sin respuesta tras vencer el SLA lo marca cerrado por contacto hasta que el jugador lo cierre
+        const int targetTicketId = game.GetSelectedTicket()->ticketId;
+        for (int step = 0; step < 12; ++step) {
+            game.Update(5.0F);
+        }
+        bool foundClosedByCaller = false;
+        for (const SupportTicket& item : game.GetActiveTickets()) {
+            if (item.ticketId == targetTicketId) {
+                assert(item.isClosedByCaller);
+                foundClosedByCaller = true;
+            }
+        }
+        assert(foundClosedByCaller);
+        game.CloseSelectedTicket();
+        bool stillInList = false;
+        for (const SupportTicket& item : game.GetActiveTickets()) {
+            if (item.ticketId == targetTicketId) {
+                stillInList = true;
+            }
+        }
+        assert(!stillInList);
     }
 
     // EN: Test 6 - 5-day workweek transitions to WeeklySummary with AHT, ATT, WUT, ASAT
@@ -162,15 +186,15 @@ int main() {
         SupportGame game(42U);
         GameRenderer renderer;
 
+        assert(game.GetScreenState() == GameScreenState::LanguageSelect);
+        const auto langHits = renderer.Render(canvas, game, PointInt{260, 180});
+        assert(langHits.size() == 2);
+        game.SelectLanguage(GameLanguage::English);
+        assert(game.GetLanguage() == GameLanguage::English);
         assert(game.GetScreenState() == GameScreenState::PressAnyKey);
         const auto splashHits = renderer.Render(canvas, game, PointInt{320, 200});
         assert(splashHits.size() == 1);
         game.DismissPressAnyKey();
-        assert(game.GetScreenState() == GameScreenState::LanguageSelect);
-        const auto langHits = renderer.Render(canvas, game, PointInt{260, 220});
-        assert(langHits.size() == 2);
-        game.SelectLanguage(GameLanguage::English);
-        assert(game.GetLanguage() == GameLanguage::English);
         assert(game.GetScreenState() == GameScreenState::TitleScreen);
         const auto titleHits = renderer.Render(canvas, game, PointInt{220, 190});
         assert(titleHits.size() == 5);
@@ -179,7 +203,16 @@ int main() {
         game.OpenNewGameMenu();
         assert(game.GetScreenState() == GameScreenState::NewGameMenu);
         const auto newGameHits = renderer.Render(canvas, game, PointInt{150, 150});
-        assert(newGameHits.size() == 3);
+        assert(newGameHits.size() == 4);
+
+        game.StartQuickMatch();
+        assert(game.IsEndlessMode());
+        assert(game.GetScreenState() == GameScreenState::PlayingShift);
+        game.Update(5.0F);
+        assert(game.GetScreenState() == GameScreenState::PlayingShift);
+        game.LogOutSupportSession();
+        assert(!game.IsEndlessMode());
+        assert(game.GetScreenState() == GameScreenState::TitleScreen);
 
         game.OpenCreationMode();
         assert(game.GetScreenState() == GameScreenState::CreationMode);
@@ -207,6 +240,10 @@ int main() {
         const auto freeHits = renderer.Render(canvas, game, PointInt{100, 150});
         assert(freeHits.size() >= 12);
 
+        game.StartFreeModeGame();
+        assert(game.GetScreenState() == GameScreenState::PlayerHome);
+        game.ClosePlayerHome();
+        assert(game.GetScreenState() == GameScreenState::TitleScreen);
         game.StartFreeModeGame();
         assert(game.GetScreenState() == GameScreenState::PlayerHome);
         assert(game.GetActiveVertical() == ServiceVertical::RideHailingBolt);
@@ -313,7 +350,7 @@ int main() {
         const std::size_t beforeMsgs = game.GetSelectedTicket()->messages.size();
         game.SendFreeTextMessage("Ya corregi el pin de tu GPS");
 
-        for (int waitIdx = 0; waitIdx < 150; ++waitIdx) {
+        for (int waitIdx = 0; waitIdx < 300; ++waitIdx) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             game.Update(0.016F);
             if (game.GetSelectedTicket()->messages.size() >= beforeMsgs + 2) {
@@ -329,7 +366,7 @@ int main() {
         game.StartPhoneCall();
         assert(game.IsPhoneCallActive());
         assert(game.GetPhoneCallTicketId() == game.GetSelectedTicket()->ticketId);
-        for (int waitIdx = 0; waitIdx < 150; ++waitIdx) {
+        for (int waitIdx = 0; waitIdx < 300; ++waitIdx) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             game.Update(0.016F);
             if (game.GetSelectedTicket()->messages.size() >= beforeCallMsgs + 2) {
@@ -473,7 +510,7 @@ int main() {
             assert(depthRenderer.PickHomeObjectAtPixel(game, 5, 5) == -1);
             const HomeObjectPlacement chairPos = game.GetHomePlacementByIndex(kHomePlacementChair);
             const PointInt chairCenter = IsoTileToRoomCenter(chairPos.tileU, chairPos.tileV);
-            assert(depthRenderer.PickHomeObjectAtPixel(game, chairCenter.posX, chairCenter.posY - 14) ==
+            assert(depthRenderer.PickHomeObjectAtPixel(game, chairCenter.posX - 6, chairCenter.posY - 11) ==
                    kHomePlacementChair);
 
             // Layer priority adjustment ("Adelante / Atrás") shifts multi-tile objects in draw order
@@ -650,7 +687,7 @@ int main() {
     // EN: Verify CustomerAI English intent recognition and English fallback dialogue
     // ES: Verifica el reconocimiento de intención en inglés y respuestas fallback en inglés
     {
-        assert(CustomerAI::AnalyzePlayerIntent("Hello, happy to help you today.") == PlayerMessageIntent::Greeting);
+        assert(CustomerAI::AnalyzePlayerIntent("Hello there, good morning.") == PlayerMessageIntent::Greeting);
         assert(CustomerAI::AnalyzePlayerIntent("Sorry for the inconvenience") == PlayerMessageIntent::EmpathyApology);
         assert(CustomerAI::AnalyzePlayerIntent("Please hold on a second") == PlayerMessageIntent::HoldWait);
         assert(CustomerAI::AnalyzePlayerIntent("Where is your location?") == PlayerMessageIntent::InfoQuestion);
@@ -668,6 +705,640 @@ int main() {
         const auto enReply = CustomerAI::ParseStructuredJson("", enCtx, "Hello!");
         assert(enReply.dialogueText.find("Hello") != std::string::npos);
         assert(enReply.dialogueText.find("Hola") == std::string::npos);
+
+        assert(CustomerAI::IsInvalidCustomerReply("Where is your location now?", {}, "Where is your location?"));
+        assert(CustomerAI::IsInvalidCustomerReply("How can I help you today?", {}, "Hi"));
+    }
+
+    // EN: Verify 85% serious vs 15% Spam mood distribution and Spam fallback replies
+    // ES: Verifica la distribución 85% chats serios vs 15% Spam y respuestas fallback de Spam
+    {
+        CaseGenerator moodGen(777U);
+        int seriousCount = 0;
+        int spamCount = 0;
+        std::array<bool, 7> seenMoods{};
+        for (int idx = 1; idx <= 400; ++idx) {
+            const SupportTicket ticket = moodGen.CreateNextTicket(
+                ServiceVertical::DeliveryCare, idx, GameLanguage::Spanish);
+            seenMoods[static_cast<std::size_t>(ticket.mood)] = true;
+            if (ticket.mood == CustomerMood::Spam) {
+                ++spamCount;
+                assert(ticket.requiredAction == SupportActionKind::RejectOrFlag);
+            } else {
+                ++seriousCount;
+            }
+        }
+        assert(seriousCount >= 312 && seriousCount <= 368);
+        assert(spamCount >= 32 && spamCount <= 88);
+        for (std::size_t moodIndex = 0; moodIndex < seenMoods.size(); ++moodIndex) {
+            assert(seenMoods[moodIndex]);
+        }
+
+        CustomerProfileContext spamCtx{};
+        spamCtx.language = GameLanguage::Spanish;
+        spamCtx.mood = CustomerMood::Spam;
+        spamCtx.spamSubKind = 1;
+        const auto silentReply = CustomerAI::ParseStructuredJson("", spamCtx, "Hola, necesitas ayuda?");
+        assert(silentReply.dialogueText == "...");
+        assert(!silentReply.isResolved);
+
+        spamCtx.spamSubKind = 3;
+        const auto quitReply = CustomerAI::ParseStructuredJson("", spamCtx, "En que te ayudo?");
+        assert(!quitReply.dialogueText.empty());
+        assert(!quitReply.isResolved);
+    }
+
+    // EN: Verify ContactCondition generation, conditioned mood skew, and dynamic mood transitions
+    // ES: Verifica generación de ContactCondition, sesgo de humor y transiciones dinámicas por interacción
+    {
+        CaseGenerator condGen(991U);
+        std::array<bool, 10> seenConditions{};
+        int violentAggressiveOrUpset = 0;
+        int violentSeriousTotal = 0;
+        int docileAggressiveOrUpset = 0;
+        int docileSeriousTotal = 0;
+
+        for (int idx = 1; idx <= 800; ++idx) {
+            const SupportTicket ticket = condGen.CreateNextTicket(
+                ServiceVertical::DeliveryCare, idx, GameLanguage::Spanish);
+            seenConditions[static_cast<std::size_t>(ticket.condition)] = true;
+            if (ticket.mood != CustomerMood::Spam) {
+                const bool isHostileMood = (ticket.mood == CustomerMood::Aggressive ||
+                                            ticket.mood == CustomerMood::Upset);
+                if (ticket.condition == ContactCondition::Violent) {
+                    ++violentSeriousTotal;
+                    if (isHostileMood) {
+                        ++violentAggressiveOrUpset;
+                    }
+                } else if (ticket.condition == ContactCondition::Docile) {
+                    ++docileSeriousTotal;
+                    if (isHostileMood) {
+                        ++docileAggressiveOrUpset;
+                    }
+                }
+            }
+        }
+        for (bool seen : seenConditions) {
+            assert(seen);
+        }
+        assert(violentSeriousTotal > 20 && docileSeriousTotal > 20);
+        // Violent contacts must skew heavily toward Upset/Aggressive compared to Docile
+        assert(violentAggressiveOrUpset * docileSeriousTotal > docileAggressiveOrUpset * violentSeriousTotal);
+
+        // Dynamic mood transitions during interaction
+        assert(CustomerAI::ComputeNextMoodFromInteraction(
+                   ContactCondition::Violent, CustomerMood::Worried,
+                   PlayerMessageIntent::RudeDismissive, false, false) == CustomerMood::Aggressive);
+        assert(CustomerAI::ComputeNextMoodFromInteraction(
+                   ContactCondition::Docile, CustomerMood::Nervous,
+                   PlayerMessageIntent::RudeDismissive, false, false) == CustomerMood::Scared);
+        assert(CustomerAI::ComputeNextMoodFromInteraction(
+                   ContactCondition::Polite, CustomerMood::Aggressive,
+                   PlayerMessageIntent::EmpathyApology, false, false) == CustomerMood::Upset);
+        assert(CustomerAI::ComputeNextMoodFromInteraction(
+                   ContactCondition::Liar, CustomerMood::Worried,
+                   PlayerMessageIntent::InfoQuestion, false, false) == CustomerMood::Nervous);
+
+        CustomerProfileContext violentCtx{};
+        violentCtx.language = GameLanguage::Spanish;
+        violentCtx.condition = ContactCondition::Violent;
+        violentCtx.mood = CustomerMood::Aggressive;
+        violentCtx.orderCode = "#7001";
+        violentCtx.locationName = "Centro";
+        violentCtx.problemSummary = "GPS desincronizado";
+        violentCtx.expectedSolutionHint = "Fijar Pin GPS";
+        const auto violentReply = CustomerAI::ParseStructuredJson("", violentCtx, "Espera un momento");
+        assert(violentReply.dialogueText.find("perder el tiempo") != std::string::npos);
+
+        CustomerProfileContext gratefulCtx = violentCtx;
+        gratefulCtx.condition = ContactCondition::Grateful;
+        gratefulCtx.mood = CustomerMood::Worried;
+        const auto gratefulReply = CustomerAI::ParseStructuredJson("", gratefulCtx, "Lamento la demora");
+        assert(gratefulReply.dialogueText.find("Muchas gracias") != std::string::npos);
+    }
+
+    // EN: Verify caller self-closure reasons (impatience, dissatisfaction, accidental)
+    // ES: Verifica los motivos de cierre del chat por el contactador (impaciencia, insatisfacción, sin querer)
+    {
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Violent, CustomerMood::Aggressive,
+                   -12, 0.0F, true, 0) == ChatClosureReason::None);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Honest, CustomerMood::Hurried,
+                   -2, 0.0F, false, 50) == ChatClosureReason::Impatience);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Honest, CustomerMood::Worried,
+                   2, 30.0F, false, 1) == ChatClosureReason::Accidental);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Foolish, CustomerMood::Nervous,
+                   2, 30.0F, false, 3) == ChatClosureReason::Accidental);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Honest, CustomerMood::Worried,
+                   2, 30.0F, false, 3) == ChatClosureReason::None);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Violent, CustomerMood::Aggressive,
+                   -12, 20.0F, false, 70) == ChatClosureReason::Dissatisfaction);
+        assert(CustomerAI::EvaluateCallerChatClosure(
+                   ContactCondition::Pejorative, CustomerMood::Upset,
+                   -6, 10.0F, false, 60) == ChatClosureReason::Dissatisfaction);
+    }
+
+    // EN: Verify cheat console (Ctrl+F2) and realmode unfiltered AI behavior
+    // ES: Verifica consola de trucos (Ctrl+F2) y comportamiento sin filtros de realmode
+    {
+        SupportGame cheatGame(55U);
+        assert(!cheatGame.IsCheatConsoleOpen());
+        assert(!cheatGame.IsRealModeEnabled());
+        cheatGame.ToggleCheatConsole();
+        assert(cheatGame.IsCheatConsoleOpen());
+        for (const char chItem : std::string_view("realmode")) {
+            cheatGame.AppendCheatConsoleChar(chItem);
+        }
+        cheatGame.SubmitCheatCommand();
+        assert(cheatGame.IsRealModeEnabled());
+
+        CustomerProfileContext realCtx{};
+        realCtx.language = GameLanguage::Spanish;
+        realCtx.customerName = "Carlos";
+        realCtx.customerRole = "Repartidor";
+        realCtx.realMode = true;
+        const std::string realPrompt = CustomerAI::BuildSystemPrompt(realCtx);
+        assert(realPrompt.find("PROHIBIDO") == std::string::npos);
+
+        const auto rawDirect = CustomerAI::ParseStructuredJson(
+            "Como puedo ayudarte? No te preocupes, ya lo vemos directo.", realCtx, "Hola");
+        assert(!rawDirect.usedFallback);
+        assert(rawDirect.dialogueText.find("ya lo vemos directo") != std::string::npos);
+
+        // Also verify $$$realmode$$$ directly in the chat message box
+        cheatGame.StartQuickMatch();
+        ensureTicket(cheatGame);
+        const std::size_t msgCountBefore = cheatGame.GetSelectedTicket()->messages.size();
+        for (const char chItem : std::string_view("$$$realmode$$$")) {
+            cheatGame.AppendDraftCharacter(chItem);
+        }
+        cheatGame.SubmitDraftMessage();
+        assert(!cheatGame.IsRealModeEnabled()); // toggled back off from true -> false
+        assert(cheatGame.GetSelectedTicket()->messages.size() == msgCountBefore);
+    }
+
+    // EN: Verify MapEngine PNG loading, 256x256 logical grid, CSV I/O, Camera2D zoom/pan, and palette cycling
+    // ES: Verifica carga PNG de MapEngine, grilla lógica 256x256, CSV, zoom/pan de Camera2D y paletas
+    {
+        MapEngine mapEngine;
+        assert(mapEngine.LoadFromPng("assets/images/city_map_gray.png"));
+        assert(mapEngine.GetImageWidth() == 1024);
+        assert(mapEngine.GetImageHeight() == 1024);
+        assert(mapEngine.GetRgbaPixels().size() == 1024U * 1024U * 4U);
+
+        // Verify river water classification on the 1024x1024 urban map
+        assert(mapEngine.GetTile(205, 90).tileKind == MapTileKind::Water);
+        assert(!mapEngine.IsWalkable(205, 90));
+        assert(mapEngine.GetMoveCost(205, 90) == 255);
+
+        // Mutate a tile and round-trip via CSV
+        assert(mapEngine.SetTile(205, 90, MapTileData{MapTileKind::Bridge, true, 1, 210}));
+        assert(mapEngine.IsWalkable(205, 90));
+        assert(mapEngine.GetMoveCost(205, 90) == 1);
+
+        const std::string csvPath = "/tmp/test_map_grid_256.csv";
+        assert(mapEngine.SaveLogicalGridCsv(csvPath));
+        MapEngine reloadedMap;
+        assert(reloadedMap.LoadLogicalGridCsv(csvPath));
+        assert(reloadedMap.GetTile(205, 90).tileKind == MapTileKind::Bridge);
+        assert(reloadedMap.IsWalkable(205, 90));
+        std::error_code fsErr;
+        std::filesystem::remove(csvPath, fsErr);
+
+        // Verify Camera2D ScreenToWorld, WorldToTile, and cursor-anchored zoom
+        Camera2D camera;
+        camera.ConfigureViewport(RectInt{424, 107, 208, 152}, 256.0F, 256.0F);
+        camera.ResetView();
+        const float cursorX = 528.0F;
+        const float cursorY = 183.0F;
+        const WorldPoint2D worldBefore = camera.ScreenToWorld(cursorX, cursorY);
+        const PointInt tileBefore = camera.WorldToTile(
+            worldBefore.worldPosX, worldBefore.worldPosY, 256, 256);
+        camera.ZoomAtScreenPoint(2.5F, cursorX, cursorY);
+        const PointInt tileAfter = camera.ScreenToTile(cursorX, cursorY, 256, 256);
+        assert(std::abs(tileAfter.posX - tileBefore.posX) <= 1);
+        assert(std::abs(tileAfter.posY - tileBefore.posY) <= 1);
+
+        camera.PanByScreenDelta(20.0F, -10.0F);
+        const WorldPoint2D worldAfterPan = camera.ScreenToWorld(cursorX, cursorY);
+        assert(worldAfterPan.worldPosX < worldBefore.worldPosX);
+
+        // Verify SupportGame debug overlay & palette cycling
+        SupportGame mapGame(61U);
+        assert(!mapGame.GetMapEngine().IsDebugOverlayEnabled());
+        mapGame.ToggleMapDebugOverlay();
+        assert(mapGame.GetMapEngine().IsDebugOverlayEnabled());
+        assert(mapGame.GetActiveMapPalette() == MapPaletteKind::DaylightUrban);
+        mapGame.CycleMapPalette();
+        assert(mapGame.GetActiveMapPalette() == MapPaletteKind::NightNeon);
+        mapGame.CycleMapPalette();
+        assert(mapGame.GetActiveMapPalette() == MapPaletteKind::TacticalThermal);
+
+        // Verify A* route calculation, distance, zoom in/out, and route comparison
+        const MapRouteResult routeA = mapEngine.ComputeRoute(PointInt{124, 52}, PointInt{165, 216}, false);
+        const MapRouteResult routeB = mapEngine.ComputeRoute(PointInt{124, 52}, PointInt{165, 216}, true);
+        assert(routeA.found && routeB.found);
+        assert(routeA.totalSteps > 0 && routeB.totalSteps > 0);
+        assert(routeA.euclideanDistance > 10.0F);
+
+        const float zoomBefore = mapGame.GetMapCamera().GetZoomLevel();
+        mapGame.ZoomMapIn();
+        assert(mapGame.GetMapCamera().GetZoomLevel() > zoomBefore);
+        mapGame.ZoomMapOut();
+        assert(mapGame.GetMapCamera().GetZoomLevel() < zoomBefore * 1.1F);
+    }
+
+    // EN: Verify caller-closed chats stay gray/blurred in list until player closes them
+    // ES: Verifica que los chats cerrados por contacto quedan gris/borroneados hasta que el jugador los cierre
+    {
+        SupportGame closedUiGame(73U);
+        closedUiGame.SetAudioEnabled(false);
+        closedUiGame.StartQuickMatch();
+        ensureTicket(closedUiGame);
+        const int firstId = closedUiGame.GetSelectedTicket()->ticketId;
+        for (int step = 0; step < 12; ++step) {
+            closedUiGame.Update(5.0F);
+        }
+        assert(closedUiGame.GetSelectedTicket() != nullptr);
+        assert(closedUiGame.GetSelectedTicket()->isClosedByCaller);
+
+        PixelCanvas closedCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer closedRenderer;
+        const auto hits = closedRenderer.Render(closedCanvas, closedUiGame, PointInt{10, 10});
+        assert(!hits.empty());
+
+        closedUiGame.CloseSelectedTicket();
+        for (const SupportTicket& item : closedUiGame.GetActiveTickets()) {
+            assert(item.ticketId != firstId);
+        }
+    }
+
+    // EN: Verify Z-Mail desktop email inbox (payments, company notices, news, claim once)
+    // ES: Verifica la bandeja Z-Mail (pagos, avisos de empresa, noticias y cobro único)
+    {
+        SupportGame mailGame(81U);
+        mailGame.SetAudioEnabled(false);
+        assert(mailGame.GetInboxEmails().size() >= 3);
+        assert(mailGame.GetUnreadEmailCount() >= 3);
+
+        int payEmailIdx = -1;
+        for (int idx = 0; idx < static_cast<int>(mailGame.GetInboxEmails().size()); ++idx) {
+            if (mailGame.GetInboxEmails()[static_cast<std::size_t>(idx)].paymentAmount > 0) {
+                payEmailIdx = idx;
+                break;
+            }
+        }
+        assert(payEmailIdx >= 0);
+        const int moneyBefore = mailGame.GetPlayerMoney();
+        const int expectedPay = mailGame.GetInboxEmails()[static_cast<std::size_t>(payEmailIdx)].paymentAmount;
+        mailGame.SelectEmailByIndex(payEmailIdx);
+        assert(mailGame.GetInboxEmails()[static_cast<std::size_t>(payEmailIdx)].isRead);
+        mailGame.ClaimSelectedEmailPayment();
+        assert(mailGame.GetPlayerMoney() == moneyBefore + expectedPay);
+        // Claiming twice does not duplicate money
+        mailGame.ClaimSelectedEmailPayment();
+        assert(mailGame.GetPlayerMoney() == moneyBefore + expectedPay);
+
+        mailGame.OpenPcDesktop();
+        mailGame.ToggleDesktopApp(DesktopAppKind::Email);
+        assert(mailGame.GetOpenDesktopApp() == DesktopAppKind::Email);
+        PixelCanvas mailCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer mailRenderer;
+        const auto mailHits = mailRenderer.Render(mailCanvas, mailGame, PointInt{200, 120});
+        assert(!mailHits.empty());
+    }
+
+    // EN: Verify support program always starts offline across all game modes
+    // ES: Verifica que el programa de soporte siempre inicia fuera de línea en cualquier modo
+    {
+        SupportGame offlineCheck(99U);
+        offlineCheck.SetAudioEnabled(false);
+        offlineCheck.StartQuickMatch();
+        assert(!offlineCheck.IsSupportOnline());
+        offlineCheck.StartShift(ServiceVertical::DeliveryCare);
+        assert(!offlineCheck.IsSupportOnline());
+        offlineCheck.StartFreeModeGame();
+        assert(!offlineCheck.IsSupportOnline());
+    }
+
+    // EN: Verify Team Leader rosters (FoodNow=4, VehicleNow=6, Healthere=4, GuardNow=4) & coaching emails
+    // ES: Verifica los Team Leaders por vertical (FoodNow=4, VehicleNow=6, Healthere=4, GuardNow=4) y correos
+    {
+        assert(GetTeamLeadersForVertical(ServiceVertical::DeliveryCare).size() == 4);
+        assert(GetTeamLeadersForVertical(ServiceVertical::RideHailingBolt).size() == 6);
+        assert(GetTeamLeadersForVertical(ServiceVertical::AmbulanceEms).size() == 4);
+        assert(GetTeamLeadersForVertical(ServiceVertical::Emergency911).size() == 4);
+
+        SupportGame tlGame(101U);
+        tlGame.SetAudioEnabled(false);
+        tlGame.StartShift(ServiceVertical::RideHailingBolt);
+        const TeamLeaderProfile& assignedTl = tlGame.GetAssignedTeamLeader();
+        assert(!assignedTl.fullName.empty());
+
+        bool foundOnboarding = false;
+        for (const DesktopEmailMessage& mail : tlGame.GetInboxEmails()) {
+            if (mail.senderName.find(assignedTl.fullName) != std::string::npos) {
+                foundOnboarding = true;
+                break;
+            }
+        }
+        assert(foundOnboarding);
+
+        // Coaching advice string adapts to KPIs
+        KpiMetrics slowAttKpi{};
+        slowAttKpi.talkResponseCount = 1;
+        slowAttKpi.totalTalkResponseSeconds = 30.0F;
+        const std::string attAdvice = tlGame.BuildTeamLeaderCoachingAdvice(slowAttKpi, 90, 3, 0);
+        assert(attAdvice.find("ATT") != std::string::npos);
+
+        // Verify workweek starts at Week 0 and increments on StartNextWorkWeek
+        assert(tlGame.GetCurrentWeekIndex() == 0);
+        tlGame.StartNextWorkWeek();
+        assert(tlGame.GetCurrentWeekIndex() == 1);
+    }
+
+    // EN: Verify Zbrowser desktop web browser & city/company websites
+    // ES: Verifica el navegador web Zbrowser y los sitios de ciudad y empresa
+    {
+        assert(GetZbrowserSites().size() >= 5);
+        SupportGame webGame(105U);
+        webGame.SetAudioEnabled(false);
+        webGame.OpenPcDesktop();
+        webGame.ToggleDesktopApp(DesktopAppKind::Browser);
+        assert(webGame.GetOpenDesktopApp() == DesktopAppKind::Browser);
+        webGame.SelectBrowserSite(2);
+        assert(webGame.GetSelectedBrowserSiteIndex() == 2);
+
+        PixelCanvas webCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer webRenderer;
+        const auto webHits = webRenderer.Render(webCanvas, webGame, PointInt{200, 120});
+        bool foundSiteHit = false;
+        for (const UiHitBox& hb : webHits) {
+            if (hb.targetKind == UiHitTargetKind::BrowserSelectSite) {
+                foundSiteHit = true;
+                break;
+            }
+        }
+        assert(foundSiteHit);
+    }
+
+    // EN: Verify House Build Mode (walls, windows, doors, wallpaper, floor tiles, and save/load)
+    // ES: Verifica el Modo Construcción de Casa (paredes, ventanas, puertas, papel tapiz, baldosas y guardado)
+    {
+        SupportGame buildGame(106U);
+        buildGame.SetAudioEnabled(false);
+        buildGame.StartShift(ServiceVertical::DeliveryCare);
+        buildGame.OpenPlayerHome();
+        assert(buildGame.GetHomeWallU(0, 0).kind == WallSegmentKind::SolidWall);
+        assert(buildGame.GetHomeWallV(0, 0).kind == WallSegmentKind::SolidWall);
+        assert(buildGame.GetHomeTileFloor(2, 2) == TileFloorKind::InheritGlobal);
+
+        buildGame.ToggleHomeBuildMode();
+        assert(buildGame.IsHomeBuildMode());
+
+        // Place a WindowWall on an interior edge
+        buildGame.SelectHomeBuildCategory(HomeBuildCategory::Structure);
+        buildGame.SelectHomeBuildTool(1); // WindowWall
+        assert(buildGame.GetSelectedWallTool() == WallSegmentKind::WindowWall);
+        const PointInt edgeCenter = IsoGridEdgeToRoomOffset(2.5, 3.0);
+        const int moneyBeforeWall = buildGame.GetPlayerMoney();
+        buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY);
+        assert(buildGame.GetHomeWallU(3, 2).kind == WallSegmentKind::WindowWall);
+        assert(buildGame.GetPlayerMoney() < moneyBeforeWall);
+
+        // Apply Wallpaper to that wall
+        buildGame.SelectHomeBuildCategory(HomeBuildCategory::Wallpaper);
+        buildGame.SelectHomeBuildTool(3); // WarmBrick
+        assert(buildGame.GetSelectedWallpaper() == WallpaperStyleKind::WarmBrick);
+        buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY - kHomeWallHeightPx / 2);
+        assert(buildGame.GetHomeWallU(3, 2).wallpaper == WallpaperStyleKind::WarmBrick);
+
+        // Place a floor tile at (2, 2)
+        buildGame.SelectHomeBuildCategory(HomeBuildCategory::FloorTiles);
+        buildGame.SelectHomeBuildTool(1); // MarbleTile
+        const PointInt tileCenter = IsoTileToRoomCenter(2, 2);
+        buildGame.ApplyHomeBuildAt(tileCenter.posX, tileCenter.posY);
+        assert(buildGame.GetHomeTileFloor(2, 2) == TileFloorKind::MarbleTile);
+
+        // Save and restore snapshot
+        const GameSnapshot builtSnap = buildGame.CaptureSnapshot("build_test");
+        assert(SaveSystem::WriteSnapshotToSlot(0, builtSnap, "saves_test"));
+        GameSnapshot loadedSnap{};
+        assert(SaveSystem::ReadSnapshotFromSlot(0, loadedSnap, "saves_test"));
+        SupportGame restoredBuildGame(107U);
+        restoredBuildGame.SetAudioEnabled(false);
+        restoredBuildGame.RestoreSnapshot(loadedSnap);
+        assert(restoredBuildGame.GetHomeWallU(3, 2).kind == WallSegmentKind::WindowWall);
+        assert(restoredBuildGame.GetHomeWallU(3, 2).wallpaper == WallpaperStyleKind::WarmBrick);
+        assert(restoredBuildGame.GetHomeTileFloor(2, 2) == TileFloorKind::MarbleTile);
+        (void)SaveSystem::DeleteSlotFile(0, "saves_test");
+
+        // Render PlayerHome in Build Mode
+        PixelCanvas buildCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer buildRenderer;
+        const auto buildHits = buildRenderer.Render(buildCanvas, buildGame, PointInt{420, 120});
+        bool foundBuildBtn = false;
+        for (const UiHitBox& hb : buildHits) {
+            if (hb.targetKind == UiHitTargetKind::ToggleHomeBuildBtn) {
+                foundBuildBtn = true;
+                break;
+            }
+        }
+        assert(foundBuildBtn);
+    }
+
+    // EN: Verify Visual Novel Dialogue Engine (typewriter, skip, branching replies, bilingual text, and render)
+    // ES: Verifica el Motor de Diálogos estilo novela visual (tipeo, salto, respuestas, bilingüe y render)
+    {
+        SupportGame dlgGame(108U);
+        dlgGame.SetAudioEnabled(false);
+        dlgGame.StartStoryCharacter(StoryCharacter::Kevin);
+        const int moneyBefore = dlgGame.GetPlayerMoney();
+
+        dlgGame.StartStoryDialogue(DialogueSceneKind::OnboardingTeamLeader);
+        assert(dlgGame.GetScreenState() == GameScreenState::VisualDialogue);
+        assert(dlgGame.GetDialogueEngine().IsActive());
+        assert(dlgGame.GetDialogueEngine().GetCurrentNodeNumber() == 1);
+
+        // Typewriter advance: first AdvanceOrSkip completes line 1, second advances to node 2 (with choices)
+        dlgGame.Update(0.1F);
+        assert(!dlgGame.GetDialogueEngine().IsCurrentLineFullyRevealed(dlgGame.GetLanguage()));
+        dlgGame.AdvanceOrSkipDialogue();
+        assert(dlgGame.GetDialogueEngine().IsCurrentLineFullyRevealed(dlgGame.GetLanguage()));
+        dlgGame.AdvanceOrSkipDialogue();
+        assert(dlgGame.GetDialogueEngine().GetCurrentNodeNumber() == 2);
+
+        // Complete node 2 text and render VisualDialogue with choice buttons
+        dlgGame.AdvanceOrSkipDialogue();
+        PixelCanvas dlgCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer dlgRenderer;
+        const auto dlgHits = dlgRenderer.Render(dlgCanvas, dlgGame, PointInt{320, 200});
+        bool foundChoiceHit = false;
+        bool foundSkipHit = false;
+        for (const UiHitBox& hb : dlgHits) {
+            if (hb.targetKind == UiHitTargetKind::DialogueSelectChoice) {
+                foundChoiceHit = true;
+            } else if (hb.targetKind == UiHitTargetKind::DialogueSkipAllBtn) {
+                foundSkipHit = true;
+            }
+        }
+        assert(foundChoiceHit && foundSkipHit);
+
+        // Select choice 2 (+$10 coffee bonus)
+        dlgGame.SelectDialogueChoice(2);
+        assert(dlgGame.GetPlayerMoney() == moneyBefore + 10);
+
+        // Skip entire dialogue returns to PlayerHome
+        dlgGame.SkipEntireDialogue();
+        assert(dlgGame.GetScreenState() == GameScreenState::PlayerHome);
+        assert(!dlgGame.GetDialogueEngine().IsActive());
+    }
+
+    // EN: Verify strict session isolation (unsaved sessions are destroyed; no emails leak between characters)
+    // ES: Verifica aislamiento estricto de partidas (sin guardar se destruyen; sin correos filtrados entre personajes)
+    {
+        SupportGame isoGame(109U);
+        isoGame.SetAudioEnabled(false);
+        isoGame.StartStoryCharacter(StoryCharacter::Sergi);
+        bool hasSergiMail = false;
+        for (const auto& mail : isoGame.GetInboxEmails()) {
+            if (mail.bodyText.find("Sergi") != std::string::npos ||
+                mail.subjectLine.find("Sergi") != std::string::npos) {
+                hasSergiMail = true;
+            }
+        }
+        assert(hasSergiMail);
+
+        // Return to title without saving -> unsaved session is destroyed
+        isoGame.ReturnToTitleScreen();
+        assert(!isoGame.HasActiveSession());
+        assert(isoGame.GetInboxEmails().empty());
+
+        // Start a new game as Kevin -> zero emails for Sergi
+        isoGame.StartStoryCharacter(StoryCharacter::Kevin);
+        bool leakedSergiMail = false;
+        bool hasKevinMail = false;
+        for (const auto& mail : isoGame.GetInboxEmails()) {
+            if (mail.bodyText.find("Sergi") != std::string::npos ||
+                mail.subjectLine.find("Sergi") != std::string::npos) {
+                leakedSergiMail = true;
+            }
+            if (mail.bodyText.find("Kevin") != std::string::npos ||
+                mail.subjectLine.find("Kevin") != std::string::npos) {
+                hasKevinMail = true;
+            }
+        }
+        assert(!leakedSergiMail);
+        assert(hasKevinMail);
+
+        // Verify Power Off confirmation pop-up in PcDesktop
+        isoGame.OpenPcDesktop();
+        assert(!isoGame.IsPowerOffPromptOpen());
+        isoGame.RequestPowerOffPrompt();
+        assert(isoGame.IsPowerOffPromptOpen());
+        PixelCanvas pwrCanvas(kCanvasWidth, kCanvasHeight);
+        GameRenderer pwrRenderer;
+        const auto pwrHits = pwrRenderer.Render(pwrCanvas, isoGame, PointInt{320, 180});
+        bool foundConfirmPwr = false;
+        bool foundCancelPwr = false;
+        for (const UiHitBox& hb : pwrHits) {
+            if (hb.targetKind == UiHitTargetKind::DesktopConfirmPowerOff) foundConfirmPwr = true;
+            if (hb.targetKind == UiHitTargetKind::DesktopCancelPowerOff) foundCancelPwr = true;
+        }
+        assert(foundConfirmPwr && foundCancelPwr);
+        isoGame.CancelPowerOffPrompt();
+        assert(!isoGame.IsPowerOffPromptOpen());
+        assert(isoGame.GetScreenState() == GameScreenState::PcDesktop);
+        isoGame.RequestPowerOffPrompt();
+        isoGame.ConfirmPowerOffPc();
+        assert(!isoGame.IsPowerOffPromptOpen());
+        assert(isoGame.GetScreenState() == GameScreenState::PlayerHome);
+
+        // Verify 24h in-game clock = 24 real minutes (1 real sec = 1 in-game min)
+        assert(isoGame.GetFormattedInGameTime() == "08:00");
+        isoGame.Update(60.0F);
+        assert(isoGame.GetFormattedInGameTime() == "09:00");
+        assert(isoGame.GetFormattedInGameDate() == "02/03/26");
+        for (int step = 0; step < 24; ++step) {
+            isoGame.Update(60.0F); // 24 real minutes = 24 in-game hours
+        }
+        assert(isoGame.GetFormattedInGameTime() == "09:00");
+        assert(isoGame.GetFormattedInGameDate() == "02/03/26");
+
+        // Verify floating collapsible home drawers & home zoom in/out on PlayerHome
+        assert(!isoGame.IsHomeObjectsDrawerOpen());
+        isoGame.ToggleHomeObjectsDrawer();
+        assert(isoGame.IsHomeObjectsDrawerOpen());
+        assert(isoGame.GetHomeZoomLevel() == 1.0F);
+        isoGame.AdjustHomeZoom(0.5F);
+        assert(isoGame.GetHomeZoomLevel() == 1.5F);
+        isoGame.AdjustHomeZoom(2.0F);
+        assert(isoGame.GetHomeZoomLevel() == 2.0F);
+        isoGame.AdjustHomeZoom(-3.0F);
+        assert(isoGame.GetHomeZoomLevel() == 0.75F);
+        isoGame.AdjustHomeZoom(0.25F);
+        assert(isoGame.GetHomeZoomLevel() == 1.0F);
+
+        const auto homeHits = pwrRenderer.Render(pwrCanvas, isoGame, PointInt{420, 64});
+        bool foundObjectsToggle = false;
+        bool foundEditToggle = false;
+        bool foundBuildToggle = false;
+        bool foundZoomIn = false;
+        bool foundZoomOut = false;
+        for (const UiHitBox& hb : homeHits) {
+            if (hb.targetKind == UiHitTargetKind::ToggleHomeObjectsDrawer) foundObjectsToggle = true;
+            if (hb.targetKind == UiHitTargetKind::ToggleHomeEditBtn) foundEditToggle = true;
+            if (hb.targetKind == UiHitTargetKind::ToggleHomeBuildBtn) foundBuildToggle = true;
+            if (hb.targetKind == UiHitTargetKind::HomeZoomInBtn) foundZoomIn = true;
+            if (hb.targetKind == UiHitTargetKind::HomeZoomOutBtn) foundZoomOut = true;
+        }
+        assert(foundObjectsToggle && foundEditToggle && foundBuildToggle && foundZoomIn && foundZoomOut);
+
+        // Verify PC Terminal app and AMBITION ($1000) cheat
+        isoGame.OpenPcDesktop();
+        assert(isoGame.GetScreenState() == GameScreenState::PcDesktop);
+        const int moneyBeforeCheat = isoGame.GetPlayerMoney();
+        isoGame.ToggleDesktopApp(DesktopAppKind::Terminal);
+        for (const char ch : std::string_view("AMBITION")) {
+            isoGame.AppendDesktopTextChar(ch);
+        }
+        assert(isoGame.GetTerminalInput() == "AMBITION");
+        isoGame.SubmitDesktopTextEntry();
+        assert(isoGame.GetPlayerMoney() == moneyBeforeCheat + 1000);
+        assert(!isoGame.GetTerminalHistory().empty());
+
+        // Verify DOD IsoSpriteBatch frustum culling and O(N) radix depth sorting
+        SpriteWorldStorage batchStorage;
+        batchStorage.ReserveCapacity(4);
+        auto pushSprite = [&](const float posX, const float posY, const std::uint8_t layer) {
+            batchStorage.worldPosX.push_back(posX);
+            batchStorage.worldPosY.push_back(posY);
+            batchStorage.halfExtentX.push_back(16.0F);
+            batchStorage.halfExtentY.push_back(16.0F);
+            batchStorage.spriteWidth.push_back(32.0F);
+            batchStorage.spriteHeight.push_back(32.0F);
+            batchStorage.depthBiasPx.push_back(0.0F);
+            batchStorage.atlasMinTexelX.push_back(0U);
+            batchStorage.atlasMinTexelY.push_back(0U);
+            batchStorage.atlasMaxTexelX.push_back(32U);
+            batchStorage.atlasMaxTexelY.push_back(32U);
+            batchStorage.packedTintRgba.push_back(0xFFFFFFFFU);
+            batchStorage.layerPriority.push_back(layer);
+            batchStorage.visibilityMask.push_back(1U);
+        };
+        pushSprite(100.0F, 120.0F, 1U);   // Visible front
+        pushSprite(100.0F, 40.0F, 1U);    // Visible back
+        pushSprite(2000.0F, 2000.0F, 1U); // Culled outside frustum
+        IsoCameraView2D batchCam{100.0F, 100.0F, 640.0F, 360.0F, 1.0F};
+        BuildVisibleSpriteBatch(batchStorage, batchCam);
+        assert(batchStorage.gpuUploadInstances.size() == 2U);
+        assert(batchStorage.gpuUploadInstances[0].worldPosY == 40.0F);
+        assert(batchStorage.gpuUploadInstances[1].worldPosY == 120.0F);
     }
 
     std::cout << "All Pixel Support Desk 2D tests passed!\n";

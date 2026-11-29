@@ -1276,6 +1276,342 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, const int roomOriginX, const int 
     }
 }
 
+void DrawCustomTileFloorGrid(
+    PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
+    const FloorStyleKind globalFloor,
+    const std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles>& tileFloors) {
+    // EN: Map global FloorStyleKind fallback to TileFloorKind for uncustomized cells
+    // ES: Convierte el piso global en TileFloorKind para celdas sin baldosa personalizada
+    auto mapGlobalFloor = [](const FloorStyleKind style) -> TileFloorKind {
+        switch (style) {
+            case FloorStyleKind::WarmWood:        return TileFloorKind::OakWood;
+            case FloorStyleKind::CheckeredMarble: return TileFloorKind::MarbleTile;
+            case FloorStyleKind::Terracotta:      return TileFloorKind::Terracotta;
+            case FloorStyleKind::OrnateAzulejo:   return TileFloorKind::Azulejo;
+            case FloorStyleKind::Cobblestone:     return TileFloorKind::Cobblestone;
+            case FloorStyleKind::DefaultGray:     return TileFloorKind::InheritGlobal;
+        }
+        return TileFloorKind::InheritGlobal;
+    };
+
+    constexpr int kTileSize = 16;
+    constexpr int kFloorSpan = kHomeGridTiles * kTileSize;
+    const TileFloorKind fallbackKind = mapGlobalFloor(globalFloor);
+
+    for (int gridV = 2; gridV < kFloorSpan - 1; ++gridV) {
+        for (int gridU = 2; gridU < kFloorSpan - 1; ++gridU) {
+            const int tileU = gridU / kTileSize;
+            const int tileV = gridV / kTileSize;
+            TileFloorKind activeKind =
+                tileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+            if (activeKind == TileFloorKind::InheritGlobal) {
+                activeKind = fallbackKind;
+            }
+            if (activeKind == TileFloorKind::InheritGlobal) {
+                continue;
+            }
+
+            const int localU = gridU % kTileSize;
+            const int localV = gridV % kTileSize;
+            const bool isSeam = (localU == 0 || localV == 0);
+            ColorRGBA tileColor{140, 140, 140, 255};
+
+            switch (activeKind) {
+                case TileFloorKind::OakWood: {
+                    const bool plankSeam = (localU == 0) || ((localV == 0) && ((tileU % 2) == 0));
+                    const bool grain = ((gridU + gridV * 3) % 7 == 0);
+                    if (plankSeam) {
+                        tileColor = ColorRGBA{88, 52, 30, 255};
+                    } else if ((tileU % 2) == 0) {
+                        tileColor = grain ? ColorRGBA{148, 96, 56, 255} : ColorRGBA{168, 114, 68, 255};
+                    } else {
+                        tileColor = grain ? ColorRGBA{132, 82, 46, 255} : ColorRGBA{154, 102, 58, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::MarbleTile: {
+                    const bool isLight = ((tileU + tileV) % 2 == 0);
+                    if (isSeam) {
+                        tileColor = ColorRGBA{94, 98, 110, 255};
+                    } else if (isLight) {
+                        tileColor = ((localU + localV) % 9 == 0)
+                            ? ColorRGBA{226, 228, 236, 255}
+                            : ColorRGBA{244, 244, 248, 255};
+                    } else {
+                        tileColor = ((localU + localV) % 9 == 0)
+                            ? ColorRGBA{64, 68, 82, 255}
+                            : ColorRGBA{46, 50, 62, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::Terracotta: {
+                    if (isSeam) {
+                        tileColor = ColorRGBA{108, 52, 38, 255};
+                    } else if (localU == 1 || localV == 1) {
+                        tileColor = ColorRGBA{214, 128, 96, 255};
+                    } else {
+                        tileColor = ((tileU + tileV) % 2 == 0)
+                            ? ColorRGBA{188, 98, 72, 255}
+                            : ColorRGBA{176, 88, 64, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::Azulejo: {
+                    const int distCenter = std::abs(localU - 7) + std::abs(localV - 7);
+                    if (isSeam) {
+                        tileColor = ColorRGBA{62, 76, 102, 255};
+                    } else if (distCenter <= 2) {
+                        tileColor = ColorRGBA{234, 178, 74, 255};
+                    } else if (distCenter == 4 || localU == 7 || localV == 7) {
+                        tileColor = ColorRGBA{58, 108, 168, 255};
+                    } else {
+                        tileColor = ColorRGBA{242, 236, 220, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::Cobblestone: {
+                    const bool mortar = isSeam || (localU == 7 && localV < 8) || (localV == 8 && localU >= 7);
+                    if (mortar) {
+                        tileColor = ColorRGBA{64, 58, 56, 255};
+                    } else if (localU == 1 || localV == 1) {
+                        tileColor = ColorRGBA{148, 154, 166, 255};
+                    } else {
+                        tileColor = (((gridU * 5 + gridV * 3) % 11) == 0)
+                            ? ColorRGBA{98, 104, 118, 255}
+                            : ColorRGBA{118, 124, 138, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::PlushCarpet: {
+                    const bool borderTrim = (localU == 0 || localV == 0);
+                    const bool weaveDot = (((gridU + gridV) % 4) == 0);
+                    if (borderTrim) {
+                        tileColor = ColorRGBA{124, 54, 68, 255};
+                    } else {
+                        tileColor = weaveDot
+                            ? ColorRGBA{176, 86, 104, 255}
+                            : ColorRGBA{158, 72, 90, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::InheritGlobal:
+                    break;
+            }
+
+            const PointInt floorPt = IsoGridEdgeToRoomOffset(
+                static_cast<double>(gridU) / static_cast<double>(kTileSize),
+                static_cast<double>(gridV) / static_cast<double>(kTileSize));
+            const int pxX = roomOriginX + floorPt.posX;
+            const int pxY = roomOriginY + floorPt.posY;
+            canvas.PutPixel(pxX, pxY, tileColor);
+            canvas.PutPixel(pxX + 1, pxY, tileColor);
+        }
+    }
+}
+
+void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
+                        const bool isVerticalV, const int edgeIndex, const int spanIndex,
+                        const HomeWallSegment& segment, const bool isHoveredPreview) {
+    if (segment.kind == WallSegmentKind::None) {
+        return;
+    }
+
+    // EN: Determine wall height and lighting side (left-facing V-walls are slightly cooler/shaded)
+    // ES: Determina altura de pared y lado de luz (las paredes en V son ligeramente más sombreadas)
+    const int wallHeight = (segment.kind == WallSegmentKind::HalfWall)
+        ? kHomeHalfWallHeightPx
+        : kHomeWallHeightPx;
+    const int shadeShift = isVerticalV ? -14 : 0;
+
+    auto shiftTone = [&](const int redVal, const int greenVal, const int blueVal) -> ColorRGBA {
+        const int rOut = std::clamp(redVal + shadeShift + (isHoveredPreview ? 22 : 0), 0, 255);
+        const int gOut = std::clamp(greenVal + shadeShift + (isHoveredPreview ? 22 : 0), 0, 255);
+        const int bOut = std::clamp(blueVal + shadeShift + (isHoveredPreview ? 32 : 0), 0, 255);
+        return ColorRGBA{static_cast<std::uint8_t>(rOut),
+                         static_cast<std::uint8_t>(gOut),
+                         static_cast<std::uint8_t>(bOut),
+                         255};
+    };
+
+    auto sampleWallpaper = [&](const int alongStep, const int elevZ) -> ColorRGBA {
+        // EN: Wooden baseboard along bottom 4px of wall
+        // ES: Zócalo de madera en los 4 píxeles inferiores de la pared
+        if (elevZ <= 3) {
+            return (elevZ == 3) ? shiftTone(146, 98, 62) : shiftTone(108, 68, 42);
+        }
+        if (elevZ == 4) {
+            return shiftTone(82, 52, 32);
+        }
+
+        switch (segment.wallpaper) {
+            case WallpaperStyleKind::CreamPlaster: {
+                const bool subtleShade = (elevZ > wallHeight - 6);
+                return subtleShade ? shiftTone(218, 208, 190) : shiftTone(236, 228, 212);
+            }
+            case WallpaperStyleKind::SkyStripes: {
+                const bool isStripe = ((alongStep / 2) % 2 == 0);
+                return isStripe ? shiftTone(174, 212, 238) : shiftTone(226, 240, 250);
+            }
+            case WallpaperStyleKind::SageBotanical: {
+                const bool leafDot = ((alongStep % 4 == 1) && (elevZ % 6 == 2)) ||
+                                     ((alongStep % 4 == 3) && (elevZ % 6 == 5));
+                return leafDot ? shiftTone(116, 162, 124) : shiftTone(168, 202, 168);
+            }
+            case WallpaperStyleKind::WarmBrick: {
+                const int rowIdx = elevZ / 5;
+                const int brickOffset = (rowIdx % 2 == 0) ? 0 : 2;
+                const bool isMortar = (elevZ % 5 == 0) || (((alongStep + brickOffset) % 5) == 0);
+                if (isMortar) {
+                    return shiftTone(194, 182, 168);
+                }
+                return ((rowIdx + alongStep) % 3 == 0)
+                    ? shiftTone(176, 86, 66)
+                    : shiftTone(158, 74, 56);
+            }
+            case WallpaperStyleKind::WoodPanel: {
+                const bool panelGroove = (alongStep % 4 == 0) || (elevZ == 26);
+                if (panelGroove) {
+                    return shiftTone(96, 58, 34);
+                }
+                return (alongStep % 4 == 1) ? shiftTone(164, 110, 68) : shiftTone(142, 92, 54);
+            }
+            case WallpaperStyleKind::NightFloral: {
+                const bool starFlower = ((alongStep % 5 == 2) && (elevZ % 7 == 3));
+                if (starFlower) {
+                    return shiftTone(232, 198, 112);
+                }
+                return ((elevZ % 4 == 0) && (alongStep % 2 == 0))
+                    ? shiftTone(52, 62, 108)
+                    : shiftTone(40, 48, 88);
+            }
+        }
+        return shiftTone(230, 222, 206);
+    };
+
+    constexpr int kSubSteps = 16;
+    for (int stepIdx = 0; stepIdx <= kSubSteps; ++stepIdx) {
+        const double frac = static_cast<double>(stepIdx) / static_cast<double>(kSubSteps);
+        const double gridU = isVerticalV ? static_cast<double>(edgeIndex)
+                                         : (static_cast<double>(spanIndex) + frac);
+        const double gridV = isVerticalV ? (static_cast<double>(spanIndex) + frac)
+                                         : static_cast<double>(edgeIndex);
+        const PointInt basePt = IsoGridEdgeToRoomOffset(gridU, gridV);
+        const int pxX = roomOriginX + basePt.posX;
+
+        // EN: Match room_empty.ppm back-wall top slope (97px at center corner -> 104.5px at outer corners)
+        // ES: Iguala el ángulo superior de room_empty.ppm (97px en el centro -> 104.5px en extremos)
+        const int localWallHeight = (edgeIndex == 0 && segment.kind != WallSegmentKind::HalfWall)
+            ? static_cast<int>(97.0 + (7.5 * (static_cast<double>(spanIndex) + frac)) /
+                                          static_cast<double>(kHomeGridTiles) + 0.5)
+            : wallHeight;
+
+        for (int elevZ = 0; elevZ <= localWallHeight; ++elevZ) {
+            const int pxY = roomOriginY + basePt.posY - elevZ;
+
+            // EN: Top cap rail / wall crown (for back walls, keep room_empty.ppm's dark top border intact)
+            // ES: Remate superior / moldura (en paredes traseras respeta el borde oscuro de room_empty.ppm)
+            if (elevZ >= localWallHeight - 2 && (edgeIndex > 0 || segment.kind == WallSegmentKind::HalfWall)) {
+                const ColorRGBA capCol = (segment.kind == WallSegmentKind::HalfWall)
+                    ? shiftTone(138, 88, 52)
+                    : shiftTone(212, 206, 196);
+                canvas.PutPixel(pxX, pxY, capCol);
+                canvas.PutPixel(pxX + 1, pxY, capCol);
+                continue;
+            }
+
+            // EN: Cutout and frame logic for Window, Door, and Archway
+            // ES: Recorte y marco para Ventana, Puerta y Arco
+            if (segment.kind == WallSegmentKind::WindowWall &&
+                stepIdx >= 2 && stepIdx <= 14 && elevZ >= 24 && elevZ <= 50) {
+                const bool isOuterFrame = (stepIdx == 2 || stepIdx == 14 || elevZ == 24 || elevZ == 50);
+                const bool isInnerMullion = (stepIdx == 8 || elevZ == 37);
+                if (isOuterFrame || isInnerMullion) {
+                    const ColorRGBA frameCol = (elevZ == 24)
+                        ? shiftTone(148, 100, 62)
+                        : shiftTone(96, 60, 36);
+                    canvas.PutPixel(pxX, pxY, frameCol);
+                    canvas.PutPixel(pxX + 1, pxY, frameCol);
+                } else {
+                    const bool isHighlight = (stepIdx - 3 == (49 - elevZ) / 3) ||
+                                             (stepIdx - 4 == (49 - elevZ) / 3);
+                    const ColorRGBA glassCol = isHighlight
+                        ? ColorRGBA{186, 232, 252, 255}
+                        : ColorRGBA{92, 168, 224, 255};
+                    canvas.PutPixel(pxX, pxY, glassCol);
+                    canvas.PutPixel(pxX + 1, pxY, glassCol);
+                }
+                continue;
+            }
+
+            if (segment.kind == WallSegmentKind::DoorWall &&
+                stepIdx >= 1 && stepIdx <= 15 && elevZ <= 46) {
+                const bool isOutline = (stepIdx == 1 || stepIdx == 15 || elevZ == 46);
+                const bool isFrame = (stepIdx == 2 || stepIdx == 14 || elevZ >= 44);
+                const bool isWindowArea = (stepIdx >= 4 && stepIdx <= 12 && elevZ >= 29 && elevZ <= 40);
+                const bool isWindowFrame = isWindowArea &&
+                    (stepIdx == 4 || stepIdx == 12 || elevZ == 29 || elevZ == 40);
+                const bool isKnob = (stepIdx >= 11 && stepIdx <= 12 && elevZ >= 19 && elevZ <= 21);
+
+                if (isOutline) {
+                    const ColorRGBA outCol = shiftTone(44, 24, 14);
+                    canvas.PutPixel(pxX, pxY, outCol);
+                    canvas.PutPixel(pxX + 1, pxY, outCol);
+                } else if (isFrame) {
+                    const ColorRGBA frameCol = shiftTone(116, 70, 38);
+                    canvas.PutPixel(pxX, pxY, frameCol);
+                    canvas.PutPixel(pxX + 1, pxY, frameCol);
+                } else if (isWindowFrame) {
+                    const ColorRGBA winTrimCol = shiftTone(72, 42, 24);
+                    canvas.PutPixel(pxX, pxY, winTrimCol);
+                    canvas.PutPixel(pxX + 1, pxY, winTrimCol);
+                } else if (isWindowArea) {
+                    const bool isGlassGlint = ((stepIdx - 5) == (39 - elevZ) / 2) ||
+                                              ((stepIdx - 6) == (39 - elevZ) / 2);
+                    const ColorRGBA glassCol = isGlassGlint
+                        ? shiftTone(182, 246, 206)
+                        : shiftTone(116, 212, 156);
+                    canvas.PutPixel(pxX, pxY, glassCol);
+                    canvas.PutPixel(pxX + 1, pxY, glassCol);
+                } else if (isKnob) {
+                    const bool isKnobHighlight = (stepIdx == 11 && elevZ >= 20);
+                    const ColorRGBA knobCol = isKnobHighlight
+                        ? ColorRGBA{255, 240, 150, 255}
+                        : ColorRGBA{232, 176, 56, 255};
+                    canvas.PutPixel(pxX, pxY, knobCol);
+                    canvas.PutPixel(pxX + 1, pxY, knobCol);
+                } else {
+                    const bool isLowerPanel = (stepIdx >= 4 && stepIdx <= 12 && elevZ >= 4 && elevZ <= 24);
+                    const bool isLowerBevel = isLowerPanel &&
+                        (stepIdx == 4 || stepIdx == 12 || elevZ == 4 || elevZ == 21);
+                    const ColorRGBA doorCol = isLowerBevel
+                        ? shiftTone(118, 70, 38)
+                        : (isLowerPanel ? shiftTone(164, 106, 62) : shiftTone(146, 92, 52));
+                    canvas.PutPixel(pxX, pxY, doorCol);
+                    canvas.PutPixel(pxX + 1, pxY, doorCol);
+                }
+                continue;
+            }
+
+            if (segment.kind == WallSegmentKind::ArchWall && stepIdx >= 3 && stepIdx <= 13) {
+                const int archDist = std::abs(stepIdx - 8);
+                const int archTopZ = 68 - (archDist * archDist) / 2;
+                if (elevZ < archTopZ) {
+                    if (elevZ >= archTopZ - 2 || stepIdx == 3 || stepIdx == 13) {
+                        const ColorRGBA archTrim = shiftTone(188, 174, 152);
+                        canvas.PutPixel(pxX, pxY, archTrim);
+                        canvas.PutPixel(pxX + 1, pxY, archTrim);
+                    }
+                    continue;
+                }
+            }
+
+            const ColorRGBA wallCol = sampleWallpaper(stepIdx, elevZ);
+            canvas.PutPixel(pxX, pxY, wallCol);
+            canvas.PutPixel(pxX + 1, pxY, wallCol);
+        }
+    }
+}
+
 void DrawStarterLaptop(PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
                        const float animationClockSeconds) {
     // EN: Small isometric wooden crate-desk with a glowing starter laptop at (16, 14)
@@ -1412,52 +1748,52 @@ void DrawCustomCharacter(PixelCanvas& canvas, const int footCenterX, const int f
     const int torsoHalfW = (shape == 2) ? 6 : ((shape == 1 && gender == 0) ? 5 : 4);
     const int legOffset = (shape == 2) ? 3 : 2;
 
-    // Legs & shoes (grounded at localY = 0)
-    rect(-legOffset - 2, -8, 3, 7, pantsBase);
-    rect(legOffset - 1, -8, 3, 7, pantsBase);
-    rect(-legOffset - 2, -2, 3, 2, shoeColor);
-    rect(legOffset - 1, -2, 3, 2, shoeColor);
+    // Legs & shoes (grounded at localY = 0; 12px tall = 0.55m at 22px/m)
+    rect(-legOffset - 2, -12, 3, 10, pantsBase);
+    rect(legOffset - 1, -12, 3, 10, pantsBase);
+    rect(-legOffset - 2, -3, 3, 3, shoeColor);
+    rect(legOffset - 1, -3, 3, 3, shoeColor);
 
-    // Torso & outfit style (0=Camisa, 1=Hoodie, 2=Blazer, 3=Chaleco)
-    const int torsoTopY = -17 + bobOffset;
-    rect(-torsoHalfW, torsoTopY, torsoHalfW * 2, 9, outfitBase);
-    rect(-torsoHalfW, torsoTopY + 7, torsoHalfW * 2, 2, outfitShade);
+    // Torso & outfit style (13px tall = 0.59m; 0=Camisa, 1=Hoodie, 2=Blazer, 3=Chaleco)
+    const int torsoTopY = -25 + bobOffset;
+    rect(-torsoHalfW, torsoTopY, torsoHalfW * 2, 13, outfitBase);
+    rect(-torsoHalfW, torsoTopY + 10, torsoHalfW * 2, 3, outfitShade);
     if (gender == 1) {
         // Tapered waist detail for feminine silhouette
-        plot(-torsoHalfW, torsoTopY + 4, ColorRGBA{0, 0, 0, 0});
-        rect(-torsoHalfW + 1, torsoTopY + 8, (torsoHalfW - 1) * 2, 1, outfitShade);
+        plot(-torsoHalfW, torsoTopY + 6, ColorRGBA{0, 0, 0, 0});
+        rect(-torsoHalfW + 1, torsoTopY + 11, (torsoHalfW - 1) * 2, 2, outfitShade);
     }
     if (appearance.outfitStyle == 0) {
-        rect(-1, torsoTopY, 2, 2, ColorRGBA{248, 250, 252, 255}); // Shirt collar
+        rect(-1, torsoTopY, 2, 3, ColorRGBA{248, 250, 252, 255}); // Shirt collar
     } else if (appearance.outfitStyle == 1) {
         rect(-torsoHalfW + 1, torsoTopY - 1, (torsoHalfW - 1) * 2, 2, outfitShade); // Hood rim
-        rect(-2, torsoTopY + 5, 4, 3, outfitShade); // Hoodie pocket
+        rect(-2, torsoTopY + 7, 4, 4, outfitShade); // Hoodie pocket
     } else if (appearance.outfitStyle == 2) {
-        rect(-1, torsoTopY, 2, 8, ColorRGBA{241, 245, 249, 255}); // Blazer inner shirt
-        rect(-torsoHalfW, torsoTopY + 1, 2, 7, outfitShade); // Lapels
-        rect(torsoHalfW - 2, torsoTopY + 1, 2, 7, outfitShade);
+        rect(-1, torsoTopY, 2, 11, ColorRGBA{241, 245, 249, 255}); // Blazer inner shirt
+        rect(-torsoHalfW, torsoTopY + 1, 2, 10, outfitShade); // Lapels
+        rect(torsoHalfW - 2, torsoTopY + 1, 2, 10, outfitShade);
     } else {
-        rect(-torsoHalfW, torsoTopY, 1, 8, skinBase); // Sleeveless vest arms
-        rect(torsoHalfW - 1, torsoTopY, 1, 8, skinBase);
+        rect(-torsoHalfW, torsoTopY, 1, 11, skinBase); // Sleeveless vest arms
+        rect(torsoHalfW - 1, torsoTopY, 1, 11, skinBase);
     }
 
     // Arms & hands
     if (appearance.outfitStyle != 3) {
-        rect(-torsoHalfW - 2, torsoTopY + 1, 2, 6, outfitShade);
-        rect(torsoHalfW, torsoTopY + 1, 2, 6, outfitShade);
+        rect(-torsoHalfW - 2, torsoTopY + 1, 2, 9, outfitShade);
+        rect(torsoHalfW, torsoTopY + 1, 2, 9, outfitShade);
     }
-    rect(-torsoHalfW - 2, torsoTopY + 7, 2, 2, skinBase);
-    rect(torsoHalfW, torsoTopY + 7, 2, 2, skinBase);
+    rect(-torsoHalfW - 2, torsoTopY + 10, 2, 3, skinBase);
+    rect(torsoHalfW, torsoTopY + 10, 2, 3, skinBase);
 
-    // Head & face
-    const int headTopY = -26 + bobOffset;
-    rect(-4, headTopY + 1, 8, 8, skinBase);
-    rect(-3, headTopY + 8, 6, 1, skinShade);
-    plot(-2, headTopY + 5, eyeColor);
-    plot(1, headTopY + 5, eyeColor);
+    // Head & face (total height ~37px = 1.68m at 22px/m)
+    const int headTopY = -36 + bobOffset;
+    rect(-4, headTopY + 1, 8, 10, skinBase);
+    rect(-3, headTopY + 10, 6, 1, skinShade);
+    plot(-2, headTopY + 6, eyeColor);
+    plot(1, headTopY + 6, eyeColor);
     if (gender == 1) {
-        plot(-3, headTopY + 6, ColorRGBA{244, 114, 140, 255}); // Subtle blush
-        plot(2, headTopY + 6, ColorRGBA{244, 114, 140, 255});
+        plot(-3, headTopY + 7, ColorRGBA{244, 114, 140, 255}); // Subtle blush
+        plot(2, headTopY + 7, ColorRGBA{244, 114, 140, 255});
     }
 
     // Hairstyles: 0=Corto, 1=Largo, 2=Rulos, 3=Cola, 4=Rapado
@@ -1484,6 +1820,201 @@ void DrawCustomCharacter(PixelCanvas& canvas, const int footCenterX, const int f
         rect(-1, headTopY - 3, 2, 1, hairHi);
     } else {
         rect(-4, headTopY + 1, 8, 1, hairBase); // Buzzed
+    }
+
+    if (safeScale >= 2) {
+        // EN: Hi-Bit 1px sub-pixel shading, eye glints, belt, shoe soles, and crisp outline
+        // ES: Detalles Hi-Bit de 1px: brillos en ojos, cinturón, suelas y contorno nítido
+        const int uPx = safeScale / 2;
+        auto hiRect = [&](const int localX, const int localY, const int w, const int h, const ColorRGBA col) {
+            canvas.FillRect(RectInt{
+                footCenterX + localX * uPx,
+                footCenterY + localY * uPx,
+                w * uPx, h * uPx
+            }, col);
+        };
+        const ColorRGBA outlineCol{22, 24, 38, 220};
+        const ColorRGBA beltCol{46, 32, 24, 255};
+        const ColorRGBA buckleCol{226, 184, 72, 255};
+        const ColorRGBA soleCol{68, 74, 90, 255};
+        const ColorRGBA eyeGlint{255, 255, 255, 225};
+
+        // Belt & buckle
+        hiRect(-torsoHalfW * 2, torsoTopY * 2 + 23, torsoHalfW * 4, 2, beltCol);
+        hiRect(-2, torsoTopY * 2 + 23, 4, 2, buckleCol);
+        // Shoe soles
+        hiRect((-legOffset - 2) * 2, -2, 6, 2, soleCol);
+        hiRect((legOffset - 1) * 2, -2, 6, 2, soleCol);
+        // Subtle nose & eye glints
+        hiRect(-4, (headTopY + 6) * 2, 1, 1, eyeGlint);
+        hiRect(2, (headTopY + 6) * 2, 1, 1, eyeGlint);
+        hiRect(-1, (headTopY + 7) * 2 + 1, 2, 1, skinShade);
+        // Crisp outer rim lines around torso & head
+        hiRect(-torsoHalfW * 2 - 1, torsoTopY * 2 + 2, 1, 22, outlineCol);
+        hiRect(torsoHalfW * 2, torsoTopY * 2 + 2, 1, 22, outlineCol);
+        hiRect(-8, (headTopY + 1) * 2, 16, 1, outlineCol);
+        hiRect(-9, (headTopY + 2) * 2, 1, 16, outlineCol);
+        hiRect(8, (headTopY + 2) * 2, 1, 16, outlineCol);
+    }
+}
+
+void DrawDialoguePortrait(PixelCanvas& canvas, const int centerX, const int bottomY,
+                          const bool isPlayer, const CharacterAppearance& playerAppearance,
+                          const int teamLeaderIndex, const DialogueSpeakerMood mood,
+                          const bool isSpeaking, const float animationClockSeconds) {
+    // EN: Hi-Bit Visual Novel bust portrait (4px pixel unit) with blinking, mouth motion, and mood
+    // ES: Retrato busto Hi-Bit para novela visual (unidad de 4px) con parpadeo, boca animada y ánimo
+    constexpr int kPx = 4;
+    const int bobPx = isSpeaking ? static_cast<int>(std::sin(animationClockSeconds * 5.0F) * 1.5F) : 0;
+    const int baseY = bottomY + bobPx;
+
+    auto tone = [&](const ColorRGBA col) -> ColorRGBA {
+        if (isSpeaking) {
+            return col;
+        }
+        return ColorRGBA{
+            static_cast<std::uint8_t>((col.red * 65) / 100),
+            static_cast<std::uint8_t>((col.green * 65) / 100),
+            static_cast<std::uint8_t>((col.blue * 65) / 100),
+            col.alpha
+        };
+    };
+
+    auto plot = [&](const int gridX, const int gridY, const ColorRGBA col) {
+        canvas.FillRect(RectInt{centerX + gridX * kPx, baseY + gridY * kPx, kPx, kPx}, tone(col));
+    };
+    auto rect = [&](const int gridX, const int gridY, const int gridW, const int gridH, const ColorRGBA col) {
+        canvas.FillRect(RectInt{centerX + gridX * kPx, baseY + gridY * kPx, gridW * kPx, gridH * kPx}, tone(col));
+    };
+
+    // EN: Select skin, hair, and outfit palette based on player appearance or Team Leader index
+    // ES: Selecciona paleta de piel, cabello y atuendo según apariencia del jugador o índice del TL
+    ColorRGBA skinBase{244, 200, 168, 255};
+    ColorRGBA skinShade{214, 162, 128, 255};
+    ColorRGBA hairBase{72, 46, 30, 255};
+    ColorRGBA hairHi{104, 70, 48, 255};
+    ColorRGBA jacketBase{37, 99, 235, 255};
+    ColorRGBA jacketShade{28, 68, 172, 255};
+    int hairStyle = 0;
+
+    if (isPlayer) {
+        static constexpr std::array<ColorRGBA, 5> kSkins = {{
+            {252, 218, 192, 255}, {242, 194, 158, 255}, {214, 162, 122, 255},
+            {168, 114, 78, 255},  {112, 72, 48, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 6> kHairs = {{
+            {32, 30, 36, 255}, {88, 52, 32, 255}, {214, 174, 88, 255},
+            {176, 68, 42, 255}, {218, 224, 234, 255}, {56, 132, 214, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 6> kOutfits = {{
+            {37, 99, 235, 255}, {220, 56, 72, 255}, {34, 168, 88, 255},
+            {132, 72, 214, 255}, {46, 54, 68, 255}, {234, 148, 42, 255}
+        }};
+        skinBase = kSkins[static_cast<std::size_t>(std::clamp(playerAppearance.skinTone, 0, 4))];
+        skinShade = ColorRGBA{
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(skinBase.red) - 30)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(skinBase.green) - 32)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(skinBase.blue) - 32)),
+            255};
+        hairBase = kHairs[static_cast<std::size_t>(std::clamp(playerAppearance.hairColor, 0, 5))];
+        hairHi = ColorRGBA{
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.red) + 28)),
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.green) + 28)),
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.blue) + 28)),
+            255};
+        jacketBase = kOutfits[static_cast<std::size_t>(std::clamp(playerAppearance.outfitColor, 0, 5))];
+        jacketShade = ColorRGBA{
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.red) - 36)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.green) - 36)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.blue) - 36)),
+            255};
+        hairStyle = std::clamp(playerAppearance.hairStyle, 0, 4);
+    } else {
+        static constexpr std::array<ColorRGBA, 4> kTlJackets = {{
+            {44, 62, 108, 255}, {122, 46, 66, 255}, {36, 98, 88, 255}, {84, 58, 128, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 4> kTlHairs = {{
+            {46, 32, 26, 255}, {148, 88, 46, 255}, {28, 32, 46, 255}, {182, 186, 198, 255}
+        }};
+        const std::size_t tlIdx = static_cast<std::size_t>(std::abs(teamLeaderIndex)) % 4;
+        jacketBase = kTlJackets[tlIdx];
+        jacketShade = ColorRGBA{
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.red) - 24)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.green) - 24)),
+            static_cast<std::uint8_t>(std::max(0, static_cast<int>(jacketBase.blue) - 24)),
+            255};
+        hairBase = kTlHairs[tlIdx];
+        hairHi = ColorRGBA{
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.red) + 28)),
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.green) + 28)),
+            static_cast<std::uint8_t>(std::min(255, static_cast<int>(hairBase.blue) + 28)),
+            255};
+        hairStyle = (tlIdx % 2 == 0) ? 1 : 0;
+    }
+
+    // Shoulders & torso (y: -9 .. 0)
+    rect(-8, -9, 16, 9, jacketBase);
+    rect(-8, -9, 2, 9, jacketShade);
+    rect(6, -9, 2, 9, jacketShade);
+    rect(-2, -9, 4, 6, ColorRGBA{244, 246, 250, 255});
+    rect(-1, -7, 2, 6, ColorRGBA{245, 158, 11, 255});
+    rect(3, -6, 3, 4, ColorRGBA{250, 204, 21, 255});
+    rect(3, -5, 3, 1, ColorRGBA{30, 41, 59, 255});
+
+    // Neck & Head (y: -21 .. -9)
+    rect(-2, -11, 4, 2, skinShade);
+    rect(-5, -20, 10, 9, skinBase);
+    rect(-5, -13, 10, 2, skinShade);
+    rect(-6, -17, 1, 3, skinShade);
+    rect(5, -17, 1, 3, skinShade);
+
+    // Eyes with natural blink every ~4s
+    const bool blinkNow = (std::fmod(animationClockSeconds, 4.1F) > 3.95F);
+    const ColorRGBA eyeCol{24, 30, 44, 255};
+    if (blinkNow) {
+        rect(-3, -16, 2, 1, eyeCol);
+        rect(1, -16, 2, 1, eyeCol);
+    } else {
+        rect(-3, -17, 2, 2, ColorRGBA{255, 255, 255, 255});
+        rect(1, -17, 2, 2, ColorRGBA{255, 255, 255, 255});
+        plot(-2, -16, eyeCol);
+        plot(2, -16, eyeCol);
+    }
+
+    // Eyebrows based on mood
+    const int browOffsetY = (mood == DialogueSpeakerMood::Serious || mood == DialogueSpeakerMood::Urgent) ? 0 : -1;
+    rect(-3, -18 + browOffsetY, 2, 1, hairBase);
+    rect(1, -18 + browOffsetY, 2, 1, hairBase);
+
+    // Mouth animation when speaking
+    const bool mouthOpen = isSpeaking && (static_cast<int>(animationClockSeconds * 9.0F) % 2 == 0);
+    if (mouthOpen) {
+        rect(-1, -13, 2, 1, ColorRGBA{148, 56, 64, 255});
+    } else if (mood == DialogueSpeakerMood::Friendly || mood == DialogueSpeakerMood::Encouraging) {
+        plot(-1, -13, ColorRGBA{168, 86, 78, 255});
+        plot(0, -13, ColorRGBA{168, 86, 78, 255});
+        plot(1, -13, ColorRGBA{168, 86, 78, 255});
+    } else {
+        rect(-1, -13, 2, 1, ColorRGBA{156, 92, 82, 255});
+    }
+
+    // Hair silhouette
+    if (hairStyle == 1) {
+        rect(-6, -22, 12, 3, hairBase);
+        rect(-6, -20, 2, 10, hairBase);
+        rect(4, -20, 2, 10, hairBase);
+        rect(-4, -22, 7, 1, hairHi);
+    } else {
+        rect(-5, -22, 10, 3, hairBase);
+        rect(-6, -20, 1, 4, hairBase);
+        rect(5, -20, 1, 4, hairBase);
+        rect(-3, -22, 6, 1, hairHi);
+    }
+
+    // Team Leader headset mic
+    if (!isPlayer) {
+        rect(5, -18, 1, 4, ColorRGBA{30, 41, 59, 255});
+        rect(2, -14, 3, 1, ColorRGBA{56, 189, 248, 255});
     }
 }
 

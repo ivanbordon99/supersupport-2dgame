@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PaletteShader.hpp"
 #include "PixelCanvas.hpp"
 #include "Types.hpp"
 
@@ -24,7 +25,10 @@ enum class KeyCode : std::uint8_t {
     Digit3,
     Digit4,
     Digit5,
-    Digit6
+    Digit6,
+    F3,
+    F4,
+    ToggleCheatConsole
 };
 
 // EN: Input event translated from X11 to canvas coordinates
@@ -35,13 +39,15 @@ struct InputEvent {
         MouseWheel = 1,
         KeyPressed = 2,
         TextInput = 3,
-        MouseRightClick = 4
+        MouseRightClick = 4,
+        MouseMoved = 5
     };
     Kind kind{Kind::MouseClick};
     PointInt canvasPos{};
     int wheelDelta{0};
     KeyCode keyCode{KeyCode::Unknown};
     char typedChar{0};
+    bool leftButtonDown{false};
 };
 
 // EN: RAII wrapper around an X11 + OpenGL window with nearest-neighbor pixel-art presentation
@@ -58,9 +64,15 @@ public:
     // ES: Procesa eventos X11, actualiza posición del ratón y retorna eventos traducidos
     [[nodiscard]] std::vector<InputEvent> PollEvents();
 
-    // EN: Upload PixelCanvas RGBA data and swap OpenGL buffers
-    // ES: Sube los datos RGBA de PixelCanvas e intercambia los buffers OpenGL
-    void Present(const PixelCanvas& canvas);
+    // EN: Upload PixelCanvas RGBA data, optionally render GPU map shader, and swap OpenGL buffers
+    // ES: Sube PixelCanvas RGBA, renderiza opcionalmente el shader GPU del mapa e intercambia buffers
+    void Present(const PixelCanvas& canvas,
+                 const MapEngine* mapEngine = nullptr,
+                 const Camera2D* mapCamera = nullptr,
+                 MapPaletteKind mapPalette = MapPaletteKind::DaylightUrban,
+                 bool renderMapViewport = false,
+                 const PixelCanvas* homeRoomHiRes = nullptr,
+                 float homeZoomLevel = 1.0F);
 
     // EN: Toggle EWMH fullscreen state or resize the X11 window dynamically
     // ES: Alterna pantalla completa EWMH o redimensiona la ventana X11 dinámicamente

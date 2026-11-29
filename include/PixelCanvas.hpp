@@ -107,6 +107,15 @@ public:
     // ES: Copia una PixelImage cargada sobre el lienzo en coordenadas enteras
     void BlitImage(int originPosX, int originPosY, const PixelImage& sourceImage);
 
+    // EN: Nearest-neighbor scaled blit of a PixelImage into target dimensions
+    // ES: Copia escalada nearest-neighbor de una PixelImage al tamaño destino indicado
+    void BlitImageScaled(int originPosX, int originPosY, int destWidth, int destHeight,
+                         const PixelImage& sourceImage);
+
+    // EN: Desaturate to gray and apply a soft 4-neighbor blur inside a rectangle
+    // ES: Desatura a gris y aplica un desenfoque suave de 4 vecinos dentro de un rectángulo
+    void DesaturateAndBlurRect(RectInt rect);
+
 private:
     int width_{0};
     int height_{0};

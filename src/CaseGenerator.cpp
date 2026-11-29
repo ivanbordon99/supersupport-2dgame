@@ -30,8 +30,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Edwin Barillas", "Rider", "Restaurants", "Ending - 1 order",
         "Rider cerca del usuario", "Android", "GPS",
         "San Jorge Lote 19", "GTQ 56.00 (Cash)",
-        "Fijate que el pedido es para San Jorge Lote 19, me podés apoyar con mi GPS?",
-        "El mapa me manda 3 cuadras atrás y el cliente espera en el portón.",
+        "Que onda! Fijate que el pedido es para San Jorge Lote 19, pero el mapa de la app me tira re lejos.",
+        "Me manda como 3 cuadras para atras y el cliente ya esta esperando en el porton.",
         "Desajuste de pin GPS en entrega de La Taquería #6269.",
         SupportActionKind::FixGpsPin, true, 52.0F
     },
@@ -39,8 +39,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Luis Ledesma", "Rider", "Market", "Waiting at door",
         "Sin respuesta", "iOS", "Llamada",
         "Av. Reforma 412", "GTQ 124.50 (Card)",
-        "Llegué al edificio pero el guardia no tiene el número de apartamento.",
-        "Intenté tocar timbre 3 veces y no contestan.",
+        "Hola, ya llegue al edificio pero el guardia no me deja pasar porque en la app no sale el depto.",
+        "Toque el timbre 3 veces y el cliente no atiende.",
         "Rider retenido en garita; requiere contactar al cliente.",
         SupportActionKind::ContactCustomer, false, 48.0F
     },
@@ -48,8 +48,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Wilme Rodas", "Rider", "Restaurants", "Incident",
         "Paquete dañado", "Android", "Reembolso",
         "Zona 10 Calle 4", "GTQ 89.00 (Card)",
-        "Se rompió la bolsa del caldo en un bache, el cliente pide solución.",
-        "El resto de la orden está bien pero el envase principal se derramó.",
+        "Uy, agarre un pozo feo y se abrio la bolsa del caldo! El cliente esta re enojado y pide que le devuelvan.",
+        "Lo demas de la comida esta bien, pero el caldo se volco todo.",
         "Incidente de pedido dañado en tránsito; aplica ajuste/reembolso.",
         SupportActionKind::AdjustOrRefund, false, 46.0F
     },
@@ -57,8 +57,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Carlos Méndez", "Rider", "Pharmacy", "Delayed",
         "Local cerrado", "Android", "Cancelar",
         "Farmacia Central #12", "GTQ 210.00 (Cash)",
-        "Llegué al local y ya bajaron la persiana hace 10 minutos.",
-        "El dueño confirma que no pueden preparar la receta hoy.",
+        "Llegue a la farmacia recien y ya bajaron la persiana hace como 10 minutos.",
+        "Me dijo el de adentro que hoy ya no preparan nada.",
         "Comercio cerrado; requiere rechazar/cancelar el pedido.",
         SupportActionKind::RejectOrFlag, false, 45.0F
     },
@@ -66,8 +66,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Sofía Gómez", "Rider", "Express", "Stopped",
         "Falla mecánica", "iOS", "Reasignar",
         "Blvd. Próceres Km 5", "GTQ 72.00 (Card)",
-        "Se pinchó la llanta trasera de la moto, necesito pasar el pedido a otro rider.",
-        "Estoy segura en la vereda pero no puedo completar la ruta.",
+        "Se me pincho la rueda de atras de la moto! No puedo seguir, pasale el pedido a otro repartidor porfa.",
+        "Estoy bien aca en la vereda pero la moto no camina.",
         "Falla mecánica de unidad; despachar rider de respaldo.",
         SupportActionKind::DispatchBackupUnit, false, 50.0F
     }
@@ -222,8 +222,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "Edwin Barillas", "Rider", "Restaurants", "Ending - 1 order",
         "Rider near customer", "Android", "GPS",
         "San Jorge Lot 19", "USD 12.00 (Cash)",
-        "The order is for San Jorge Lot 19, can you help me fix my GPS pin?",
-        "The map sends me 3 blocks back while the customer waits at the gate.",
+        "Hey! The order is for San Jorge Lot 19, but the map on the app is sending me way off.",
+        "It puts the pin 3 blocks back while the customer is waiting at the gate.",
         "GPS pin mismatch on La Taqueria #6269 delivery.",
         SupportActionKind::FixGpsPin, true, 52.0F
     },
@@ -231,8 +231,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "Luis Ledesma", "Rider", "Market", "Waiting at door",
         "No answer", "iOS", "Call",
         "Reforma Ave 412", "USD 24.50 (Card)",
-        "I arrived at the building but the guard doesn't have the apartment number.",
-        "I rang the bell 3 times with no answer.",
+        "Hi, I'm at the building gate but the guard won't let me up without the apt number.",
+        "I rang the bell 3 times and the customer isn't picking up.",
         "Rider held at gate; requires contacting the customer.",
         SupportActionKind::ContactCustomer, false, 48.0F
     },
@@ -240,8 +240,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "Wilme Rodas", "Rider", "Restaurants", "Incident",
         "Damaged package", "Android", "Refund",
         "Zone 10 Street 4", "USD 18.00 (Card)",
-        "The soup bag broke on a pothole, the customer is asking for a solution.",
-        "The rest of the order is fine but the main container spilled.",
+        "Man, I hit a big pothole and the soup bag ripped open! The customer wants their money back.",
+        "The rest of the food is okay but the soup spilled everywhere.",
         "Damaged order in transit; apply adjustment/refund.",
         SupportActionKind::AdjustOrRefund, false, 46.0F
     },
@@ -249,8 +249,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "Carlos Mendez", "Rider", "Pharmacy", "Delayed",
         "Store closed", "Android", "Cancel",
         "Central Pharmacy #12", "USD 42.00 (Cash)",
-        "I got to the store and they already closed the shutters 10 minutes ago.",
-        "The owner confirms they cannot prepare the prescription today.",
+        "Just got to the pharmacy and they already pulled the shutters down 10 mins ago.",
+        "The guy inside told me they can't fill any orders today.",
         "Merchant closed; requires rejecting/cancelling the order.",
         SupportActionKind::RejectOrFlag, false, 45.0F
     },
@@ -258,8 +258,8 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "Sofia Gomez", "Rider", "Express", "Stopped",
         "Mechanical issue", "iOS", "Reassign",
         "Proceres Blvd Km 5", "USD 14.00 (Card)",
-        "My motorbike rear tire punctured, I need to reassign this order to another rider.",
-        "I am safe on the sidewalk but cannot complete the route.",
+        "My bike's back tire just went flat! Can you pass this order to another rider please?",
+        "I'm safe on the sidewalk but the bike won't move.",
         "Unit mechanical failure; dispatch backup rider.",
         SupportActionKind::DispatchBackupUnit, false, 50.0F
     }
@@ -435,10 +435,15 @@ SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, co
 
     std::uniform_int_distribution<std::size_t> scenarioDist(0, poolPtr->size() - 1);
     std::uniform_int_distribution<int> coordDist(15, 85);
+    std::uniform_int_distribution<int> conditionDist(0, 9);
+    std::uniform_int_distribution<int> moodRollDist(0, 99);
+    std::uniform_int_distribution<int> seriousWeightDist(0, 99);
+    std::uniform_int_distribution<int> spamKindDist(0, 3);
     const ScenarioTemplate& chosen = (*poolPtr)[scenarioDist(rng_)];
 
     SupportTicket ticket{};
     ticket.ticketId = ticketId;
+    ticket.condition = static_cast<ContactCondition>(conditionDist(rng_));
     ticket.orderCode = "#" + std::to_string(6200 + ticketId * 17);
     ticket.callerName = std::string(chosen.callerName);
     ticket.callerRole = std::string(chosen.callerRole);
@@ -465,13 +470,109 @@ SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, co
     const int minuteMark = 10 + (ticketId % 45);
     const std::string timeStr = std::string("4:") + (minuteMark < 10 ? "0" : "") + std::to_string(minuteMark) + " PM";
 
+    std::string initialMessage = std::string(chosen.initialMessage);
+    std::string followUpMessage = std::string(chosen.followUpMessage);
+
+    // EN: Roll 85% serious mood (weighted by ContactCondition) vs 15% spam/non-serious contact
+    // ES: Sortear 85% de chats serios (ponderados por ContactCondition) contra 15% de contactos spam
+    const int moodRoll = moodRollDist(rng_);
+    if (moodRoll < 85) {
+        static constexpr std::array<CustomerMood, 6> kSeriousMoods = {
+            CustomerMood::Worried,
+            CustomerMood::Hurried,
+            CustomerMood::Nervous,
+            CustomerMood::Upset,
+            CustomerMood::Scared,
+            CustomerMood::Aggressive
+        };
+        // EN: Per-condition probability weights (sum = 100) over {Worried, Hurried, Nervous, Upset, Scared, Aggressive}
+        // ES: Pesos de probabilidad por condición (suma = 100) sobre {Preocupado, Apurado, Nervioso, Alterado, Asustado, Agresivo}
+        static constexpr std::array<std::array<int, 6>, 10> kConditionMoodWeights = {{
+            {30, 15, 25,  5, 23,  2}, // Docile
+            { 5, 10,  5, 30,  5, 45}, // Violent
+            {35, 25, 10, 15, 10,  5}, // Intelligent
+            {20, 20, 30, 15, 10,  5}, // Foolish
+            {40, 20, 20,  5, 13,  2}, // Grateful
+            {10, 15, 10, 35,  5, 25}, // Ungrateful
+            {15, 25, 30, 15, 10,  5}, // Liar
+            {35, 20, 15, 10, 15,  5}, // Honest
+            { 5, 15,  5, 35,  5, 35}, // Pejorative
+            {40, 25, 20,  5,  8,  2}  // Polite
+        }};
+        const auto& moodWeights = kConditionMoodWeights[static_cast<std::size_t>(ticket.condition)];
+        const int weightedRoll = seriousWeightDist(rng_);
+        int cumulativeWeight = 0;
+        CustomerMood selectedMood = CustomerMood::Worried;
+        for (std::size_t moodIdx = 0; moodIdx < kSeriousMoods.size(); ++moodIdx) {
+            cumulativeWeight += moodWeights[moodIdx];
+            if (weightedRoll < cumulativeWeight) {
+                selectedMood = kSeriousMoods[moodIdx];
+                break;
+            }
+        }
+        ticket.mood = selectedMood;
+        ticket.spamSubKind = 0;
+    } else {
+        ticket.mood = CustomerMood::Spam;
+        ticket.spamSubKind = static_cast<std::uint8_t>(spamKindDist(rng_));
+        ticket.requiredAction = SupportActionKind::RejectOrFlag;
+        ticket.gpsDesynced = false;
+        ticket.primaryTag = "SPAM";
+        ticket.secondaryTag = useEnglish ? "NOISE" : "RUIDO";
+        ticket.statusLabel = useEnglish ? "UNVERIFIED" : "SIN CASO";
+        ticket.eventLabel = useEnglish ? "SPAM / NOISE" : "SPAM / RUIDO";
+
+        switch (ticket.spamSubKind) {
+            case 0:
+                initialMessage = useEnglish
+                    ? "Hey does anyone know if it's raining downtown today? haha"
+                    : "Oigan alguien sabe si hoy llueve por el centro? jaja";
+                followUpMessage = useEnglish
+                    ? "Anyway, just saw a huge dog outside lol."
+                    : "En fin, acabo de ver un perro gigante afuera jaja.";
+                ticket.detailSummary = useEnglish
+                    ? "Off-topic random chat without an active incident."
+                    : "Comentario random fuera de tema sin incidente activo.";
+                break;
+            case 1:
+                initialMessage = "...";
+                followUpMessage = "...";
+                ticket.detailSummary = useEnglish
+                    ? "Contact opened ticket and gives no answer."
+                    : "El contacto abrio el ticket pero no responde nada.";
+                break;
+            case 2:
+                initialMessage = useEnglish
+                    ? "Thank you so much for everything, great service!"
+                    : "Muchas gracias por todo, excelente servicio!";
+                followUpMessage = useEnglish
+                    ? "Nothing else, just wanted to say thanks!"
+                    : "Nada mas, solo queria agradecer sin mas!";
+                ticket.detailSummary = useEnglish
+                    ? "Contact only sends thanks with no request."
+                    : "El contacto solo agradece sin ninguna solicitud.";
+                break;
+            default:
+                initialMessage = useEnglish
+                    ? "You know what? I don't need help anymore, forget it."
+                    : "Sabes que? Ya no necesito ayuda, olvidenlo.";
+                followUpMessage = useEnglish
+                    ? "Don't bother, I'm leaving the chat."
+                    : "Ya no se molesten, ya me voy.";
+                ticket.detailSummary = useEnglish
+                    ? "Contact states they no longer want support."
+                    : "El contacto dice que ya no quiere ayuda.";
+                break;
+        }
+    }
+
     ticket.messages.push_back(ChatMessage{
         MessageSender::Caller,
         ticket.callerName,
-        std::string(chosen.initialMessage),
+        initialMessage,
         timeStr
     });
-    ticket.followUpHints.push_back(std::string(chosen.followUpMessage));
+    ticket.followUpHints.push_back(followUpMessage);
     ticket.activityLog.push_back(
         std::string(PickLangText(language, "Ticket creado en cola (", "Ticket created in queue (")) +
         ticket.verticalCategory + ")");

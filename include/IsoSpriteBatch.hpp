@@ -1,0 +1,123 @@
+#pragma once
+
+#include "Types.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace PixelDesk {
+
+class PixelCanvas;
+
+// EN: Compact 32-byte GPU instance payload for instanced isometric sprite rendering
+// ES: Estructura compacta de 32 bytes por instancia para renderizado isométrico en GPU
+struct alignas(16) GpuSpriteInstance {
+    float worldPosX{0.0F};
+    float worldPosY{0.0F};
+    float spriteWidth{0.0F};
+    float spriteHeight{0.0F};
+    std::uint16_t atlasMinTexelX{0U};
+    std::uint16_t atlasMinTexelY{0U};
+    std::uint16_t atlasMaxTexelX{0U};
+    std::uint16_t atlasMaxTexelY{0U};
+    std::uint32_t packedTintRgba{0xFFFFFFFFU};
+    std::uint32_t flagsBitmask{0U};
+};
+static_assert(sizeof(GpuSpriteInstance) == 32);
+
+// EN: Sort key pairing 32-bit quantized isometric depth with original SoA index
+// ES: Clave de ordenamiento que une profundidad isométrica cuantizada e índice SoA
+struct DepthSortEntry {
+    std::uint32_t depthSortKey{0U};
+    std::uint32_t spriteIndex{0U};
+};
+
+// EN: Camera viewport parameters for frustum culling and GPU projection
+// ES: Parámetros de cámara para frustum culling y proyección en GPU
+struct IsoCameraView2D {
+    float centerWorldX{0.0F};
+    float centerWorldY{0.0F};
+    float viewportWidthPx{1280.0F};
+    float viewportHeightPx{720.0F};
+    float zoomFactor{1.0F};
+};
+
+// EN: Structure-of-Arrays (SoA) storage for cache-friendly culling & linear depth sorting
+// ES: Almacenamiento SoA para culling y ordenamiento lineal amigables con la caché
+struct SpriteWorldStorage {
+    std::vector<float> worldPosX;
+    std::vector<float> worldPosY;
+    std::vector<float> halfExtentX;
+    std::vector<float> halfExtentY;
+    std::vector<float> spriteWidth;
+    std::vector<float> spriteHeight;
+    std::vector<float> depthBiasPx;
+    std::vector<std::uint16_t> atlasMinTexelX;
+    std::vector<std::uint16_t> atlasMinTexelY;
+    std::vector<std::uint16_t> atlasMaxTexelX;
+    std::vector<std::uint16_t> atlasMaxTexelY;
+    std::vector<std::uint32_t> packedTintRgba;
+    std::vector<std::uint8_t> layerPriority;
+    std::vector<std::uint8_t> visibilityMask;
+
+    std::vector<DepthSortEntry> visibleSortBuffer;
+    std::vector<DepthSortEntry> radixScratchBuffer;
+    std::vector<GpuSpriteInstance> gpuUploadInstances;
+
+    void ReserveCapacity(std::size_t maxSprites);
+    void ClearSprites() noexcept;
+};
+
+// EN: Quantize layer priority and isometric Y depth into a monotonic 32-bit sort key
+// ES: Cuantiza prioridad de capa y profundidad Y isométrica en una clave de 32 bits
+[[nodiscard]] std::uint32_t EncodeIsoDepthKey(std::uint8_t layerPriority,
+                                              float worldAnchorY,
+                                              float depthBiasPx) noexcept;
+
+// EN: O(N) 4-pass 8-bit LSD Radix Sort with zero per-frame heap allocations
+// ES: Radix Sort LSD de 4 pasadas de 8 bits en O(N) sin asignaciones por frame
+void RadixSortDepthEntries(std::vector<DepthSortEntry>& targetEntries,
+                           std::vector<DepthSortEntry>& scratchEntries);
+
+// EN: Perform CPU frustum culling, radix depth sort, and pack visible GPU instances
+// ES: Ejecuta frustum culling en CPU, ordenamiento radix y empaqueta instancias visibles
+void BuildVisibleSpriteBatch(SpriteWorldStorage& storage, const IsoCameraView2D& camera);
+
+// EN: OpenGL shader & premultiplied-alpha Hi-Bit sprite renderer with analytical texel-aware AA
+// ES: Renderizador OpenGL con shader analítico texel-aware AA y alfa premultiplicado
+class IsoSpriteBatchGl {
+public:
+    IsoSpriteBatchGl() = default;
+    ~IsoSpriteBatchGl();
+
+    IsoSpriteBatchGl(const IsoSpriteBatchGl&) = delete;
+    IsoSpriteBatchGl& operator=(const IsoSpriteBatchGl&) = delete;
+
+    [[nodiscard]] bool InitializeGl();
+    void ShutdownGl();
+    [[nodiscard]] bool IsGlReady() const noexcept { return glReady_; }
+
+    // EN: Upload a premultiplied-alpha canvas to GPU and render with analytical texel AA
+    // ES: Sube un lienzo con alfa premultiplicado a GPU y lo renderiza con AA analítico
+    void RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
+                           RectInt targetViewportRect,
+                           float roomZoomLevel,
+                           int roomCenterOffsetX,
+                           int roomCenterOffsetY);
+
+private:
+    bool glReady_{false};
+    unsigned int shaderProgram_{0U};
+    unsigned int vertexShader_{0U};
+    unsigned int fragmentShader_{0U};
+    unsigned int roomTextureId_{0U};
+    int roomTexWidth_{0};
+    int roomTexHeight_{0};
+    int uniformAtlasSizeLoc_{-1};
+    int uniformTexelBoundsLoc_{-1};
+    std::vector<std::uint8_t> premulScratchBytes_;
+};
+
+} // namespace PixelDesk

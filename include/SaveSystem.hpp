@@ -55,12 +55,18 @@ struct GameSnapshot {
     float activeTicketSlaSeconds{kTicketSlaDurationSeconds};
     bool dynamicDemandEnabled{true};
     int currentDayIndex{1};
+    int currentWeekIndex{0};
+    float inGameMinutesOfDay{kDefaultDayStartMinutes};
     int weeklyScore{0};
     int playerMoney{150};
     FloorStyleKind equippedFloor{FloorStyleKind::DefaultGray};
     std::array<bool, kHomeItemCount> ownedHomeItems{};
     std::array<bool, kFloorStyleCount> ownedFloors{true, false, false, false, false, false};
     std::array<HomeObjectPlacement, kHomePlacementCount> homePlacements{GetDefaultHomePlacements()};
+    std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles> homeTileFloors{};
+    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsU{};
+    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsV{};
+    bool hasCustomConstruction{false};
     DemandLevel currentDemandLevel{DemandLevel::Low};
     KpiMetrics dailyKpi{};
     KpiMetrics weeklyKpi{};

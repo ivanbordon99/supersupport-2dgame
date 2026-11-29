@@ -29,6 +29,11 @@ public:
     [[nodiscard]] int PickHomeObjectAtPixel(const SupportGame& game,
                                               int roomOffsetX, int roomOffsetY) const;
 
+    // EN: Enable GPU-composited PlayerHome mode (leaves UI canvas transparent over room area)
+    // ES: Activa composición GPU de PlayerHome (deja transparente el lienzo UI sobre la casa)
+    void SetGpuHomeComposite(const bool enabled) noexcept { gpuHomeComposite_ = enabled; }
+    [[nodiscard]] const PixelCanvas& GetHomeRoomCanvas() const noexcept { return homeRoomCanvas_; }
+
 private:
     PixelImage logoImage_;
     PixelImage lauraImage_;
@@ -40,10 +45,15 @@ private:
     PixelImage zCorpLogo24_;
     PixelImage zCorpLogo48_;
     std::array<PixelImage, 2> desktopWallpapers_;
-    std::array<PixelImage, 3> dockAppIcons_;
+    std::array<PixelImage, 5> dockAppIcons_;
+    PixelImage dockPowerIcon_;
+    PixelImage desktopFolderIcon_;
+    PixelImage desktopDiskIcon_;
+    PixelImage desktopTerminalIcon_;
     PixelImage logLogo36_;
     PixelImage logLogo22_;
     PixelImage roomEmptyImage_;
+    PixelImage shopCartIcon_;
     PixelImage logoFood20_;
     PixelImage logoHealth20_;
     PixelImage logoGuard20_;
@@ -55,17 +65,25 @@ private:
     std::array<PixelImage, 4> homeDeskFrames_;
     std::array<PixelImage, 4> homeLaptopFrames_;
     std::array<PixelImage, 4> homeChairFrames_;
+    std::array<PixelImage, 4> homeBedFrames_;
     std::array<PixelImage, 6> cityCarSprites_;
+    std::array<PixelImage, 3> flagEnFrames_;
+    std::array<PixelImage, 3> flagEsFrames_;
     mutable PixelCanvas scratchOutlineCanvas_;
+    mutable PixelCanvas homeRoomCanvas_;
+    bool gpuHomeComposite_{false};
 
     void DrawSingleHomeObject(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
-                              const SupportGame& game, int objectKind) const;
+                              const SupportGame& game, int objectKind,
+                              bool useHiRes = false) const;
 
     void DrawSortedHomeObjects(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
-                               const SupportGame& game, int highlightedObjectKind) const;
+                               const SupportGame& game, int highlightedObjectKind,
+                               bool useHiRes = false) const;
 
     void DrawSelectedObjectContour(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
-                                   const SupportGame& game, int objectKind) const;
+                                   const SupportGame& game, int objectKind,
+                                   bool useHiRes = false) const;
 
     [[nodiscard]] const PixelImage& GetCompanyLogo20(ServiceVertical vertical) const noexcept;
     [[nodiscard]] const PixelImage& GetCompanyLogo32(ServiceVertical vertical) const noexcept;
@@ -111,6 +129,9 @@ private:
     void RenderStoryMode(PixelCanvas& canvas, const SupportGame& game,
                          PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
+    void RenderVisualDialogue(PixelCanvas& canvas, const SupportGame& game,
+                              PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+
     void RenderShiftWorkspace(PixelCanvas& canvas, const SupportGame& game,
                               PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
@@ -126,7 +147,9 @@ private:
     void RenderInspectorPanel(PixelCanvas& canvas, const SupportGame& game,
                               PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
-    void RenderMetricsOverlay(PixelCanvas& canvas, const SupportGame& game) const;
+    void RenderMetricsOverlay(PixelCanvas& canvas, const SupportGame& game,
+                              PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+    void RenderCheatConsoleOverlay(PixelCanvas& canvas, const SupportGame& game) const;
 
     void RenderModalOverlay(PixelCanvas& canvas, const SupportGame& game,
                             PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
