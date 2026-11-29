@@ -8,7 +8,17 @@
 #include <limits>
 #include <queue>
 #include <sstream>
+
+#if defined(__has_include) && !defined(PIXEL_DESK_NO_ZLIB)
+#if __has_include(<zlib.h>)
 #include <zlib.h>
+#define PIXEL_DESK_HAS_ZLIB 1
+#endif
+#endif
+
+#ifndef PIXEL_DESK_HAS_ZLIB
+#include <span>
+#endif
 
 namespace PixelDesk {
 
@@ -39,6 +49,325 @@ constexpr std::array<std::uint8_t, 8> kPngSignature = {
         return static_cast<std::uint8_t>(upVal);
     }
     return static_cast<std::uint8_t>(upLeftVal);
+}
+
+#ifndef PIXEL_DESK_HAS_ZLIB
+// EN: Minimal self-contained RFC 1950 + RFC 1951 (zlib/DEFLATE) decompressor for Windows builds without zlib
+// ES: Descompresor RFC 1950 + RFC 1951 (zlib/DEFLATE) autocontenido para compilar en Windows sin zlib
+struct BitReaderState {
+    const std::uint8_t* sourceBytes{nullptr};
+    std::size_t totalBytes{0};
+    std::size_t byteCursor{0};
+    std::uint32_t bitBuffer{0};
+    int bitCount{0};
+
+    [[nodiscard]] bool EnsureBits(const int neededBits) noexcept {
+        while (bitCount < neededBits) {
+            if (byteCursor >= totalBytes) {
+                return false;
+            }
+            bitBuffer |= static_cast<std::uint32_t>(sourceBytes[byteCursor++]) << bitCount;
+            bitCount += 8;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool ReadBits(const int bitLength, std::uint32_t& outValue) noexcept {
+        if (bitLength == 0) {
+            outValue = 0;
+            return true;
+        }
+        if (!EnsureBits(bitLength)) {
+            return false;
+        }
+        outValue = bitBuffer & ((1U << bitLength) - 1U);
+        bitBuffer >>= bitLength;
+        bitCount -= bitLength;
+        return true;
+    }
+
+    void AlignToByte() noexcept {
+        const int discardBits = bitCount & 7;
+        bitBuffer >>= discardBits;
+        bitCount -= discardBits;
+    }
+};
+
+struct HuffmanTreeTable {
+    static constexpr int kMaxCodeBits = 15;
+    static constexpr int kMaxSymbols = 288;
+    std::array<int, kMaxCodeBits + 1> lengthCounts{};
+    std::array<int, kMaxSymbols> sortedSymbols{};
+
+    [[nodiscard]] bool Build(std::span<const int> codeLengths) noexcept {
+        lengthCounts.fill(0);
+        for (const int codeLen : codeLengths) {
+            if (codeLen < 0 || codeLen > kMaxCodeBits) {
+                return false;
+            }
+            if (codeLen > 0) {
+                ++lengthCounts[static_cast<std::size_t>(codeLen)];
+            }
+        }
+        std::array<int, kMaxCodeBits + 1> nextOffsets{};
+        int runningOffset = 0;
+        for (int bitLen = 1; bitLen <= kMaxCodeBits; ++bitLen) {
+            nextOffsets[static_cast<std::size_t>(bitLen)] = runningOffset;
+            runningOffset += lengthCounts[static_cast<std::size_t>(bitLen)];
+        }
+        for (std::size_t symIdx = 0; symIdx < codeLengths.size(); ++symIdx) {
+            const int codeLen = codeLengths[symIdx];
+            if (codeLen > 0) {
+                const int slotIdx = nextOffsets[static_cast<std::size_t>(codeLen)]++;
+                sortedSymbols[static_cast<std::size_t>(slotIdx)] = static_cast<int>(symIdx);
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool DecodeSymbol(BitReaderState& bitReader, int& outSymbol) const noexcept {
+        int codeValue = 0;
+        int firstCode = 0;
+        int symbolIndex = 0;
+        for (int bitLen = 1; bitLen <= kMaxCodeBits; ++bitLen) {
+            std::uint32_t singleBit = 0;
+            if (!bitReader.ReadBits(1, singleBit)) {
+                return false;
+            }
+            codeValue |= static_cast<int>(singleBit);
+            const int countAtLen = lengthCounts[static_cast<std::size_t>(bitLen)];
+            if (codeValue - countAtLen < firstCode) {
+                outSymbol = sortedSymbols[static_cast<std::size_t>(symbolIndex + (codeValue - firstCode))];
+                return true;
+            }
+            symbolIndex += countAtLen;
+            firstCode += countAtLen;
+            firstCode <<= 1;
+            codeValue <<= 1;
+        }
+        return false;
+    }
+};
+
+[[nodiscard]] bool DecodeHuffmanBlock(BitReaderState& bitReader,
+                                      const HuffmanTreeTable& litLenTree,
+                                      const HuffmanTreeTable& distTree,
+                                      std::vector<std::uint8_t>& outputBytes) {
+    static constexpr std::array<int, 29> kLengthBases = {
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+        35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258
+    };
+    static constexpr std::array<int, 29> kLengthExtraBits = {
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+        3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0
+    };
+    static constexpr std::array<int, 30> kDistBases = {
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+        257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577
+    };
+    static constexpr std::array<int, 30> kDistExtraBits = {
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+        7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13
+    };
+
+    while (true) {
+        int decodedSym = 0;
+        if (!litLenTree.DecodeSymbol(bitReader, decodedSym)) {
+            return false;
+        }
+        if (decodedSym < 256) {
+            outputBytes.push_back(static_cast<std::uint8_t>(decodedSym));
+        } else if (decodedSym == 256) {
+            return true;
+        } else {
+            const int lenIndex = decodedSym - 257;
+            if (lenIndex < 0 || lenIndex >= 29) {
+                return false;
+            }
+            std::uint32_t extraVal = 0;
+            if (!bitReader.ReadBits(kLengthExtraBits[static_cast<std::size_t>(lenIndex)], extraVal)) {
+                return false;
+            }
+            const std::size_t matchLength = static_cast<std::size_t>(
+                kLengthBases[static_cast<std::size_t>(lenIndex)] + static_cast<int>(extraVal));
+
+            int distSym = 0;
+            if (!distTree.DecodeSymbol(bitReader, distSym) || distSym < 0 || distSym >= 30) {
+                return false;
+            }
+            std::uint32_t distExtra = 0;
+            if (!bitReader.ReadBits(kDistExtraBits[static_cast<std::size_t>(distSym)], distExtra)) {
+                return false;
+            }
+            const std::size_t matchDistance = static_cast<std::size_t>(
+                kDistBases[static_cast<std::size_t>(distSym)] + static_cast<int>(distExtra));
+            if (matchDistance == 0 || matchDistance > outputBytes.size()) {
+                return false;
+            }
+            for (std::size_t copyIdx = 0; copyIdx < matchLength; ++copyIdx) {
+                const std::uint8_t prevByte = outputBytes[outputBytes.size() - matchDistance];
+                outputBytes.push_back(prevByte);
+            }
+        }
+    }
+}
+
+[[nodiscard]] bool DecompressZlibFallback(const std::vector<std::uint8_t>& compressedBytes,
+                                          const std::size_t expectedSize,
+                                          std::vector<std::uint8_t>& outBytes) {
+    if (compressedBytes.size() < 6U) {
+        return false;
+    }
+    const std::uint8_t cmfByte = compressedBytes[0];
+    const std::uint8_t flgByte = compressedBytes[1];
+    if ((cmfByte & 0x0FU) != 8U || ((static_cast<std::uint16_t>(cmfByte) << 8U | flgByte) % 31U) != 0U) {
+        return false;
+    }
+    std::size_t streamStart = 2U;
+    if ((flgByte & 0x20U) != 0U) {
+        streamStart += 4U;
+    }
+    if (streamStart >= compressedBytes.size()) {
+        return false;
+    }
+
+    BitReaderState bitReader{compressedBytes.data() + streamStart, compressedBytes.size() - streamStart};
+    outBytes.clear();
+    outBytes.reserve(expectedSize);
+
+    std::uint32_t isFinalBlock = 0;
+    do {
+        std::uint32_t blockType = 0;
+        if (!bitReader.ReadBits(1, isFinalBlock) || !bitReader.ReadBits(2, blockType)) {
+            return false;
+        }
+        if (blockType == 0U) {
+            bitReader.AlignToByte();
+            if (bitReader.byteCursor + 4U > bitReader.totalBytes) {
+                return false;
+            }
+            const std::uint16_t blockLen = static_cast<std::uint16_t>(bitReader.sourceBytes[bitReader.byteCursor]) |
+                                           (static_cast<std::uint16_t>(bitReader.sourceBytes[bitReader.byteCursor + 1U]) << 8U);
+            bitReader.byteCursor += 4U;
+            if (bitReader.byteCursor + blockLen > bitReader.totalBytes) {
+                return false;
+            }
+            outBytes.insert(outBytes.end(),
+                            bitReader.sourceBytes + bitReader.byteCursor,
+                            bitReader.sourceBytes + bitReader.byteCursor + blockLen);
+            bitReader.byteCursor += blockLen;
+        } else if (blockType == 1U || blockType == 2U) {
+            HuffmanTreeTable litLenTree{};
+            HuffmanTreeTable distTree{};
+            if (blockType == 1U) {
+                std::array<int, 288> fixedLitLengths{};
+                for (int idx = 0; idx <= 143; ++idx) { fixedLitLengths[static_cast<std::size_t>(idx)] = 8; }
+                for (int idx = 144; idx <= 255; ++idx) { fixedLitLengths[static_cast<std::size_t>(idx)] = 9; }
+                for (int idx = 256; idx <= 279; ++idx) { fixedLitLengths[static_cast<std::size_t>(idx)] = 7; }
+                for (int idx = 280; idx <= 287; ++idx) { fixedLitLengths[static_cast<std::size_t>(idx)] = 8; }
+                std::array<int, 32> fixedDistLengths{};
+                fixedDistLengths.fill(5);
+                if (!litLenTree.Build(fixedLitLengths) || !distTree.Build(fixedDistLengths)) {
+                    return false;
+                }
+            } else {
+                static constexpr std::array<int, 19> kCodeLenOrder = {
+                    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+                };
+                std::uint32_t numLitCodes = 0;
+                std::uint32_t numDistCodes = 0;
+                std::uint32_t numLenCodes = 0;
+                if (!bitReader.ReadBits(5, numLitCodes) ||
+                    !bitReader.ReadBits(5, numDistCodes) ||
+                    !bitReader.ReadBits(4, numLenCodes)) {
+                    return false;
+                }
+                const int hlitCount = static_cast<int>(numLitCodes) + 257;
+                const int hdistCount = static_cast<int>(numDistCodes) + 1;
+                const int hclenCount = static_cast<int>(numLenCodes) + 4;
+                if (hlitCount > 286 || hdistCount > 30) {
+                    return false;
+                }
+                std::array<int, 19> codeLenAlphabet{};
+                for (int idx = 0; idx < hclenCount; ++idx) {
+                    std::uint32_t val = 0;
+                    if (!bitReader.ReadBits(3, val)) {
+                        return false;
+                    }
+                    codeLenAlphabet[static_cast<std::size_t>(kCodeLenOrder[static_cast<std::size_t>(idx)])] =
+                        static_cast<int>(val);
+                }
+                HuffmanTreeTable codeLenTree{};
+                if (!codeLenTree.Build(codeLenAlphabet)) {
+                    return false;
+                }
+                std::vector<int> combinedLengths(static_cast<std::size_t>(hlitCount + hdistCount), 0);
+                int lengthCursor = 0;
+                while (lengthCursor < hlitCount + hdistCount) {
+                    int symVal = 0;
+                    if (!codeLenTree.DecodeSymbol(bitReader, symVal)) {
+                        return false;
+                    }
+                    if (symVal < 16) {
+                        combinedLengths[static_cast<std::size_t>(lengthCursor++)] = symVal;
+                    } else {
+                        int repeatLen = 0;
+                        int repeatVal = 0;
+                        std::uint32_t extraBits = 0;
+                        if (symVal == 16) {
+                            if (lengthCursor == 0 || !bitReader.ReadBits(2, extraBits)) {
+                                return false;
+                            }
+                            repeatVal = combinedLengths[static_cast<std::size_t>(lengthCursor - 1)];
+                            repeatLen = 3 + static_cast<int>(extraBits);
+                        } else if (symVal == 17) {
+                            if (!bitReader.ReadBits(3, extraBits)) {
+                                return false;
+                            }
+                            repeatLen = 3 + static_cast<int>(extraBits);
+                        } else {
+                            if (!bitReader.ReadBits(7, extraBits)) {
+                                return false;
+                            }
+                            repeatLen = 11 + static_cast<int>(extraBits);
+                        }
+                        if (lengthCursor + repeatLen > hlitCount + hdistCount) {
+                            return false;
+                        }
+                        for (int repIdx = 0; repIdx < repeatLen; ++repIdx) {
+                            combinedLengths[static_cast<std::size_t>(lengthCursor++)] = repeatVal;
+                        }
+                    }
+                }
+                if (!litLenTree.Build(std::span<const int>(combinedLengths.data(), static_cast<std::size_t>(hlitCount))) ||
+                    !distTree.Build(std::span<const int>(combinedLengths.data() + hlitCount, static_cast<std::size_t>(hdistCount)))) {
+                    return false;
+                }
+            }
+            if (!DecodeHuffmanBlock(bitReader, litLenTree, distTree, outBytes)) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    } while (isFinalBlock == 0U);
+
+    return outBytes.size() == expectedSize;
+}
+#endif
+
+[[nodiscard]] bool DecompressZlibBuffer(const std::vector<std::uint8_t>& compressedBytes,
+                                        const std::size_t expectedSize,
+                                        std::vector<std::uint8_t>& outBytes) {
+#ifdef PIXEL_DESK_HAS_ZLIB
+    outBytes.resize(expectedSize);
+    uLongf destLen = static_cast<uLongf>(expectedSize);
+    return uncompress(outBytes.data(), &destLen, compressedBytes.data(),
+                      static_cast<uLong>(compressedBytes.size())) == Z_OK &&
+           destLen == expectedSize;
+#else
+    return DecompressZlibFallback(compressedBytes, expectedSize, outBytes);
+#endif
 }
 
 // EN: Decode uncompressed/zlib-compressed 8-bit PNG into tight RGBA8 pixel buffer
@@ -110,12 +439,8 @@ constexpr std::array<std::uint8_t, 8> kPngSignature = {
 
     const std::size_t rowBytes = static_cast<std::size_t>(imgWidth) * static_cast<std::size_t>(bytesPerPixel);
     const std::size_t expectedRawSize = static_cast<std::size_t>(imgHeight) * (rowBytes + 1U);
-    std::vector<std::uint8_t> inflatedRows(expectedRawSize);
-
-    uLongf destLen = static_cast<uLongf>(expectedRawSize);
-    if (uncompress(inflatedRows.data(), &destLen, idatBuffer.data(),
-                   static_cast<uLong>(idatBuffer.size())) != Z_OK ||
-        destLen != expectedRawSize) {
+    std::vector<std::uint8_t> inflatedRows;
+    if (!DecompressZlibBuffer(idatBuffer, expectedRawSize, inflatedRows)) {
         return false;
     }
 

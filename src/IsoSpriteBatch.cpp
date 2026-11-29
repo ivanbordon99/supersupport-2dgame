@@ -1,9 +1,6 @@
 #include "IsoSpriteBatch.hpp"
 #include "PixelCanvas.hpp"
-
-#define GL_GLEXT_PROTOTYPES
-#include <GL/gl.h>
-#include <GL/glext.h>
+#include "PlatformGL.hpp"
 
 #include <algorithm>
 #include <array>

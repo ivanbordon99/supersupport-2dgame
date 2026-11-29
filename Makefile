@@ -18,6 +18,7 @@ TEST_LDFLAGS += $(LLAMA_LIBS)
 endif
 
 CORE_SRCS := \
+	src/PlatformGL.cpp \
 	src/PixelCanvas.cpp \
 	src/PixelSprites.cpp \
 	src/IsoSpriteBatch.cpp \
@@ -34,13 +35,19 @@ CORE_SRCS := \
 APP_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/main.cpp
 TEST_SRCS := $(CORE_SRCS) tests/test_game.cpp
 
-.PHONY: all test clean
+.PHONY: all test windows clean
 
 all: bin/pixel_support_desk
 
 bin/pixel_support_desk: $(APP_SRCS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS)
+
+bin/pixel_support_desk.exe: $(APP_SRCS)
+	@mkdir -p bin
+	x86_64-w64-mingw32-g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic -Iinclude $(APP_SRCS) -o $@ -mwindows -lopengl32 -lgdi32 -luser32 -lwinmm -static-libgcc -static-libstdc++
+
+windows: bin/pixel_support_desk.exe
 
 bin/test_suite: $(TEST_SRCS)
 	@mkdir -p bin

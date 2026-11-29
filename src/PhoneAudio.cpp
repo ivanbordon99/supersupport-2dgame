@@ -4,10 +4,23 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <vector>
 
-#if defined(__unix__)
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "winmm.lib")
+#endif
+#elif defined(__unix__)
 #include <csignal>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -87,13 +100,28 @@ void AppendSilenceSegment(std::vector<float>& buffer, const float durationSecond
 
 } // namespace
 
+namespace {
+
+// EN: Build a portable temporary file path for generated WAV audio assets
+// ES: Construye una ruta temporal portable para los archivos WAV generados
+[[nodiscard]] std::string BuildTempWavPath(const char* fileName) {
+    std::error_code fsError;
+    const std::filesystem::path tempDir = std::filesystem::temp_directory_path(fsError);
+    if (fsError || tempDir.empty()) {
+        return std::string(fileName);
+    }
+    return (tempDir / fileName).string();
+}
+
+} // namespace
+
 PhoneAudio::PhoneAudio(const bool audioEnabled)
     : audioEnabled_(audioEnabled),
-      ringToneWavPath_("/tmp/supersupport_ring.wav"),
-      hangupToneWavPath_("/tmp/supersupport_hangup.wav"),
-      bubbleToneWavPath_("/tmp/supersupport_bubble.wav"),
-      trashToneWavPath_("/tmp/supersupport_trash.wav"),
-      micCaptureWavPath_("/tmp/supersupport_mic.wav") {
+      ringToneWavPath_(BuildTempWavPath("supersupport_ring.wav")),
+      hangupToneWavPath_(BuildTempWavPath("supersupport_hangup.wav")),
+      bubbleToneWavPath_(BuildTempWavPath("supersupport_bubble.wav")),
+      trashToneWavPath_(BuildTempWavPath("supersupport_trash.wav")),
+      micCaptureWavPath_(BuildTempWavPath("supersupport_mic.wav")) {
     if (audioEnabled_.load()) {
         PrepareToneWavFiles();
     }
@@ -236,7 +264,9 @@ void PhoneAudio::StopAllAudio() {
         std::lock_guard<std::mutex> lockGuard(queueMutex_);
         commandQueue_.clear();
     }
-#if defined(__unix__)
+#if defined(_WIN32)
+    PlaySoundA(nullptr, nullptr, 0);
+#elif defined(__unix__)
     const int childPid = activeChildPid_.load();
     if (childPid > 0) {
         ::kill(static_cast<pid_t>(childPid), SIGTERM);
@@ -363,22 +393,39 @@ void PhoneAudio::WorkerLoop() {
         }
 
         if (currentCommand.commandKind == AudioCommandKind::DialRing) {
+#if defined(_WIN32)
+            PlaySoundA(ringToneWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
             char binArg[] = "paplay";
             char* argvList[] = {binArg, ringToneWavPath_.data(), nullptr};
             RunChildProcessAndWait("paplay", argvList);
+#endif
         } else if (currentCommand.commandKind == AudioCommandKind::HangupBeep) {
+#if defined(_WIN32)
+            PlaySoundA(hangupToneWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
             char binArg[] = "paplay";
             char* argvList[] = {binArg, hangupToneWavPath_.data(), nullptr};
             RunChildProcessAndWait("paplay", argvList);
+#endif
         } else if (currentCommand.commandKind == AudioCommandKind::BubblePop) {
+#if defined(_WIN32)
+            PlaySoundA(bubbleToneWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
             char binArg[] = "paplay";
             char* argvList[] = {binArg, bubbleToneWavPath_.data(), nullptr};
             RunChildProcessAndWait("paplay", argvList);
+#endif
         } else if (currentCommand.commandKind == AudioCommandKind::TrashClose) {
+#if defined(_WIN32)
+            PlaySoundA(trashToneWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
             char binArg[] = "paplay";
             char* argvList[] = {binArg, trashToneWavPath_.data(), nullptr};
             RunChildProcessAndWait("paplay", argvList);
+#endif
         } else if (currentCommand.commandKind == AudioCommandKind::SpeakVoice) {
+#if defined(__unix__)
             // EN: Synthesize smoother Spanish voice (+f3/+m3/+klatt3) and apply warm phone EQ via sox
             // ES: Sintetiza voz en español más suave y aplica filtro cálido de teléfono con sox
             static constexpr std::array<const char*, 4> kVoiceVariants = {
@@ -388,8 +435,8 @@ void PhoneAudio::WorkerLoop() {
             const int pitchValue = 42 + (variantIdx * 7);
             std::string voiceStr = kVoiceVariants[static_cast<std::size_t>(variantIdx)];
             std::string pitchStr = std::to_string(pitchValue);
-            std::string rawWavPath = "/tmp/supersupport_voice_raw.wav";
-            std::string warmWavPath = "/tmp/supersupport_voice.wav";
+            std::string rawWavPath = BuildTempWavPath("supersupport_voice_raw.wav");
+            std::string warmWavPath = BuildTempWavPath("supersupport_voice.wav");
 
             char espeakBin[] = "espeak-ng";
             char voiceFlag[] = "-v";
@@ -428,6 +475,7 @@ void PhoneAudio::WorkerLoop() {
             char paplayBin[] = "paplay";
             char* playArgs[] = {paplayBin, warmWavPath.data(), nullptr};
             RunChildProcessAndWait("paplay", playArgs);
+#endif
         }
     }
 }

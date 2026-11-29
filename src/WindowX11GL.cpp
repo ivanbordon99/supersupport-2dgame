@@ -1,11 +1,28 @@
 #include "WindowX11GL.hpp"
 #include "IsoSpriteBatch.hpp"
+#include "PlatformGL.hpp"
 
-#include <GL/gl.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "opengl32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "user32.lib")
+#endif
+#else
 #include <GL/glx.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -14,6 +31,43 @@ namespace PixelDesk {
 
 namespace {
 
+// EN: Compute full-window viewport so there are never pillarbox or letterbox bars on resize
+// ES: Calcula el viewport a ventana completa sin franjas laterales ni superiores al redimensionar
+[[nodiscard]] RectInt ComputeResponsiveViewport(const int windowWidth, const int windowHeight) noexcept {
+    return RectInt{0, 0, std::max(1, windowWidth), std::max(1, windowHeight)};
+}
+
+#ifdef _WIN32
+// EN: Translate Win32 virtual key codes into platform-independent KeyCode values
+// ES: Traduce códigos virtuales de Win32 a valores KeyCode independientes de plataforma
+[[nodiscard]] KeyCode TranslateVirtualKey(const WPARAM virtualKey) noexcept {
+    switch (virtualKey) {
+        case VK_ESCAPE: return KeyCode::Escape;
+        case VK_RETURN: return KeyCode::Enter;
+        case VK_BACK:   return KeyCode::Backspace;
+        case VK_TAB:    return KeyCode::Tab;
+        case VK_UP:     return KeyCode::Up;
+        case VK_DOWN:   return KeyCode::Down;
+        case '1':
+        case VK_NUMPAD1: return KeyCode::Digit1;
+        case '2':
+        case VK_NUMPAD2: return KeyCode::Digit2;
+        case '3':
+        case VK_NUMPAD3: return KeyCode::Digit3;
+        case '4':
+        case VK_NUMPAD4: return KeyCode::Digit4;
+        case '5':
+        case VK_NUMPAD5: return KeyCode::Digit5;
+        case '6':
+        case VK_NUMPAD6: return KeyCode::Digit6;
+        case VK_F3:     return KeyCode::F3;
+        case VK_F4:     return KeyCode::F4;
+        default:        return KeyCode::Unknown;
+    }
+}
+#else
+// EN: Translate X11 keysyms into platform-independent KeyCode values
+// ES: Traduce keysyms de X11 a valores KeyCode independientes de plataforma
 [[nodiscard]] KeyCode TranslateKeySym(const KeySym keySym) noexcept {
     switch (keySym) {
         case XK_Escape: return KeyCode::Escape;
@@ -34,23 +88,197 @@ namespace {
         default:        return KeyCode::Unknown;
     }
 }
+#endif
 
 } // namespace
 
 struct WindowX11GL::NativeState {
+#ifdef _WIN32
+    HWND windowHandle{nullptr};
+    HDC deviceContext{nullptr};
+    HGLRC glContext{nullptr};
+    HINSTANCE instanceHandle{nullptr};
+    WINDOWPLACEMENT savedPlacement{sizeof(WINDOWPLACEMENT)};
+    bool isFullscreen{false};
+    WindowX11GL* ownerWindow{nullptr};
+    std::vector<InputEvent> pendingEvents;
+#else
     Display* display{nullptr};
     Window window{0};
     GLXContext glContext{nullptr};
     Atom wmDeleteAtom{0};
+#endif
     GLuint textureId{0};
     PaletteShader paletteShader;
     IsoSpriteBatchGl isoSpriteBatch;
 };
 
+#ifdef _WIN32
+namespace {
+
+constexpr const char* kWin32ClassName = "SuperSupportPixelDeskWindowClass";
+
+// EN: Win32 window procedure forwarding input and resize events into NativeState
+// ES: Procedimiento de ventana Win32 que reenvía eventos de entrada y tamaño a NativeState
+LRESULT CALLBACK Win32WindowProc(HWND windowHandle, UINT messageId, WPARAM wordParam, LPARAM longParam) {
+    auto* ownerWindow = reinterpret_cast<WindowX11GL*>(GetWindowLongPtrA(windowHandle, GWLP_USERDATA));
+    if (messageId == WM_NCCREATE) {
+        const auto* createStruct = reinterpret_cast<CREATESTRUCTA*>(longParam);
+        SetWindowLongPtrA(windowHandle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(createStruct->lpCreateParams));
+        return DefWindowProcA(windowHandle, messageId, wordParam, longParam);
+    }
+
+    if (ownerWindow == nullptr) {
+        return DefWindowProcA(windowHandle, messageId, wordParam, longParam);
+    }
+
+    switch (messageId) {
+        case WM_CLOSE:
+            ownerWindow->HandleWin32Close();
+            return 0;
+
+        case WM_GETMINMAXINFO: {
+            auto* minMaxInfo = reinterpret_cast<MINMAXINFO*>(longParam);
+            RECT minRect{0, 0, kCanvasWidth / 2, kCanvasHeight / 2};
+            AdjustWindowRectEx(&minRect, WS_OVERLAPPEDWINDOW, FALSE, 0);
+            minMaxInfo->ptMinTrackSize.x = minRect.right - minRect.left;
+            minMaxInfo->ptMinTrackSize.y = minRect.bottom - minRect.top;
+            return 0;
+        }
+
+        case WM_SIZE:
+            ownerWindow->HandleWin32Resize(
+                static_cast<int>(LOWORD(longParam)),
+                static_cast<int>(HIWORD(longParam)));
+            return 0;
+
+        case WM_MOUSEMOVE:
+            ownerWindow->HandleWin32MouseMove(
+                GET_X_LPARAM(longParam),
+                GET_Y_LPARAM(longParam),
+                (wordParam & MK_LBUTTON) != 0);
+            return 0;
+
+        case WM_LBUTTONDOWN:
+            ownerWindow->HandleWin32MouseButton(
+                GET_X_LPARAM(longParam),
+                GET_Y_LPARAM(longParam),
+                false);
+            return 0;
+
+        case WM_RBUTTONDOWN:
+            ownerWindow->HandleWin32MouseButton(
+                GET_X_LPARAM(longParam),
+                GET_Y_LPARAM(longParam),
+                true);
+            return 0;
+
+        case WM_MOUSEWHEEL: {
+            POINT screenPoint{GET_X_LPARAM(longParam), GET_Y_LPARAM(longParam)};
+            ScreenToClient(windowHandle, &screenPoint);
+            const int rawDelta = GET_WHEEL_DELTA_WPARAM(wordParam);
+            ownerWindow->HandleWin32MouseWheel(screenPoint.x, screenPoint.y, (rawDelta > 0) ? -14 : 14);
+            return 0;
+        }
+
+        case WM_KEYDOWN: {
+            const bool isCtrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            ownerWindow->HandleWin32KeyDown(wordParam, isCtrlHeld);
+            return 0;
+        }
+
+        case WM_CHAR:
+            ownerWindow->HandleWin32Char(static_cast<unsigned int>(wordParam));
+            return 0;
+
+        default:
+            return DefWindowProcA(windowHandle, messageId, wordParam, longParam);
+    }
+}
+
+} // namespace
+#endif
+
 WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const int windowHeight)
     : native_(std::make_unique<NativeState>()),
       currentWidth_(windowWidth),
       currentHeight_(windowHeight) {
+#ifdef _WIN32
+    native_->ownerWindow = this;
+    native_->instanceHandle = GetModuleHandleA(nullptr);
+
+    WNDCLASSEXA windowClass{};
+    windowClass.cbSize = sizeof(WNDCLASSEXA);
+    windowClass.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = Win32WindowProc;
+    windowClass.hInstance = native_->instanceHandle;
+    windowClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+    windowClass.lpszClassName = kWin32ClassName;
+    RegisterClassExA(&windowClass);
+
+    RECT desiredRect{0, 0, windowWidth, windowHeight};
+    AdjustWindowRectEx(&desiredRect, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    const int outerWidth = desiredRect.right - desiredRect.left;
+    const int outerHeight = desiredRect.bottom - desiredRect.top;
+
+    native_->windowHandle = CreateWindowExA(
+        0,
+        kWin32ClassName,
+        windowTitle,
+        WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+        CW_USEDEFAULT,
+        CW_USEDEFAULT,
+        outerWidth,
+        outerHeight,
+        nullptr,
+        nullptr,
+        native_->instanceHandle,
+        this);
+
+    if (native_->windowHandle == nullptr) {
+        throw std::runtime_error("Failed to create Win32 window");
+    }
+
+    native_->deviceContext = GetDC(native_->windowHandle);
+    if (native_->deviceContext == nullptr) {
+        DestroyWindow(native_->windowHandle);
+        native_->windowHandle = nullptr;
+        throw std::runtime_error("Failed to acquire Win32 device context");
+    }
+
+    PIXELFORMATDESCRIPTOR pixelFormatDesc{};
+    pixelFormatDesc.nSize = sizeof(PIXELFORMATDESCRIPTOR);
+    pixelFormatDesc.nVersion = 1;
+    pixelFormatDesc.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pixelFormatDesc.iPixelType = PFD_TYPE_RGBA;
+    pixelFormatDesc.cColorBits = 32;
+    pixelFormatDesc.cDepthBits = 24;
+    pixelFormatDesc.iLayerType = PFD_MAIN_PLANE;
+
+    const int chosenFormat = ChoosePixelFormat(native_->deviceContext, &pixelFormatDesc);
+    if (chosenFormat == 0 || SetPixelFormat(native_->deviceContext, chosenFormat, &pixelFormatDesc) == FALSE) {
+        ReleaseDC(native_->windowHandle, native_->deviceContext);
+        DestroyWindow(native_->windowHandle);
+        native_->deviceContext = nullptr;
+        native_->windowHandle = nullptr;
+        throw std::runtime_error("Failed to configure Win32 OpenGL pixel format");
+    }
+
+    native_->glContext = wglCreateContext(native_->deviceContext);
+    if (native_->glContext == nullptr || wglMakeCurrent(native_->deviceContext, native_->glContext) == FALSE) {
+        if (native_->glContext != nullptr) {
+            wglDeleteContext(native_->glContext);
+            native_->glContext = nullptr;
+        }
+        ReleaseDC(native_->windowHandle, native_->deviceContext);
+        DestroyWindow(native_->windowHandle);
+        native_->deviceContext = nullptr;
+        native_->windowHandle = nullptr;
+        throw std::runtime_error("Failed to create WGL OpenGL context");
+    }
+
+    (void)InitializeOpenGLExtensions();
+#else
     native_->display = XOpenDisplay(nullptr);
     if (native_->display == nullptr) {
         throw std::runtime_error("Failed to open X11 Display");
@@ -105,6 +333,10 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
     }
 
     glXMakeCurrent(native_->display, native_->window, native_->glContext);
+#endif
+
+    // EN: Configure shared OpenGL canvas texture and shader pipelines
+    // ES: Configura la textura compartida del lienzo OpenGL y los pipelines de shaders
     glEnable(GL_TEXTURE_2D);
     glClearColor(0.055F, 0.075F, 0.12F, 1.0F);
     glGenTextures(1, &native_->textureId);
@@ -120,6 +352,23 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
 }
 
 WindowX11GL::~WindowX11GL() {
+#ifdef _WIN32
+    if (native_ && native_->windowHandle != nullptr) {
+        native_->isoSpriteBatch.ShutdownGl();
+        native_->paletteShader.ShutdownGl();
+        if (native_->textureId != 0) {
+            glDeleteTextures(1, &native_->textureId);
+        }
+        if (native_->glContext != nullptr) {
+            wglMakeCurrent(nullptr, nullptr);
+            wglDeleteContext(native_->glContext);
+        }
+        if (native_->deviceContext != nullptr) {
+            ReleaseDC(native_->windowHandle, native_->deviceContext);
+        }
+        DestroyWindow(native_->windowHandle);
+    }
+#else
     if (native_ && native_->display != nullptr) {
         native_->isoSpriteBatch.ShutdownGl();
         native_->paletteShader.ShutdownGl();
@@ -135,17 +384,8 @@ WindowX11GL::~WindowX11GL() {
         }
         XCloseDisplay(native_->display);
     }
+#endif
 }
-
-namespace {
-
-// EN: Compute full-window viewport so there are never pillarbox or letterbox bars on resize
-// ES: Calcula el viewport a ventana completa sin franjas laterales ni superiores al redimensionar
-[[nodiscard]] RectInt ComputeResponsiveViewport(const int windowWidth, const int windowHeight) noexcept {
-    return RectInt{0, 0, std::max(1, windowWidth), std::max(1, windowHeight)};
-}
-
-} // namespace
 
 PointInt WindowX11GL::MapWindowToCanvas(const int windowX, const int windowY) const noexcept {
     const RectInt viewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
@@ -158,7 +398,63 @@ PointInt WindowX11GL::MapWindowToCanvas(const int windowX, const int windowY) co
     return PointInt{canvasX, canvasY};
 }
 
+#ifdef _WIN32
+void WindowX11GL::HandleWin32Close() noexcept {
+    shouldClose_ = true;
+}
+
+void WindowX11GL::HandleWin32Resize(const int clientWidth, const int clientHeight) noexcept {
+    currentWidth_ = std::max(1, clientWidth);
+    currentHeight_ = std::max(1, clientHeight);
+}
+
+void WindowX11GL::HandleWin32MouseMove(const int posX, const int posY, const bool leftButtonDown) {
+    mouseCanvasPos_ = MapWindowToCanvas(posX, posY);
+    native_->pendingEvents.push_back(InputEvent{
+        InputEvent::Kind::MouseMoved, mouseCanvasPos_, 0, KeyCode::Unknown, 0, leftButtonDown});
+}
+
+void WindowX11GL::HandleWin32MouseButton(const int posX, const int posY, const bool isRightButton) {
+    mouseCanvasPos_ = MapWindowToCanvas(posX, posY);
+    native_->pendingEvents.push_back(InputEvent{
+        isRightButton ? InputEvent::Kind::MouseRightClick : InputEvent::Kind::MouseClick,
+        mouseCanvasPos_, 0, KeyCode::Unknown});
+}
+
+void WindowX11GL::HandleWin32MouseWheel(const int posX, const int posY, const int wheelDelta) {
+    mouseCanvasPos_ = MapWindowToCanvas(posX, posY);
+    native_->pendingEvents.push_back(InputEvent{
+        InputEvent::Kind::MouseWheel, mouseCanvasPos_, wheelDelta, KeyCode::Unknown});
+}
+
+void WindowX11GL::HandleWin32KeyDown(const std::uintptr_t virtualKey, const bool isControlHeld) {
+    const KeyCode translatedCode = (isControlHeld && virtualKey == VK_F2)
+        ? KeyCode::ToggleCheatConsole
+        : TranslateVirtualKey(static_cast<WPARAM>(virtualKey));
+    native_->pendingEvents.push_back(InputEvent{
+        InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0, translatedCode, 0});
+}
+
+void WindowX11GL::HandleWin32Char(const unsigned int charCode) {
+    if (charCode >= 32U && charCode <= 126U) {
+        native_->pendingEvents.push_back(InputEvent{
+            InputEvent::Kind::TextInput, mouseCanvasPos_, 0,
+            KeyCode::Unknown, static_cast<char>(charCode)});
+    }
+}
+#endif
+
 std::vector<InputEvent> WindowX11GL::PollEvents() {
+#ifdef _WIN32
+    MSG winMessage{};
+    while (PeekMessageA(&winMessage, nullptr, 0, 0, PM_REMOVE) != FALSE) {
+        TranslateMessage(&winMessage);
+        DispatchMessageA(&winMessage);
+    }
+    std::vector<InputEvent> events;
+    events.swap(native_->pendingEvents);
+    return events;
+#else
     std::vector<InputEvent> events;
     while (XPending(native_->display) > 0) {
         XEvent xEvent{};
@@ -227,6 +523,7 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
         }
     }
     return events;
+#endif
 }
 
 void WindowX11GL::Present(const PixelCanvas& canvas,
@@ -321,10 +618,46 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
             RectInt{glMapX, glMapY, glMapW, glMapH});
     }
 
+#ifdef _WIN32
+    SwapBuffers(native_->deviceContext);
+#else
     glXSwapBuffers(native_->display, native_->window);
+#endif
 }
 
 void WindowX11GL::SetFullscreen(const bool enabled) {
+#ifdef _WIN32
+    if (!native_ || native_->windowHandle == nullptr || native_->isFullscreen == enabled) {
+        return;
+    }
+    const LONG currentStyle = GetWindowLongA(native_->windowHandle, GWL_STYLE);
+    if (enabled) {
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(MONITORINFO);
+        if (GetWindowPlacement(native_->windowHandle, &native_->savedPlacement) != FALSE &&
+            GetMonitorInfoA(MonitorFromWindow(native_->windowHandle, MONITOR_DEFAULTTOPRIMARY), &monitorInfo) != FALSE) {
+            SetWindowLongA(native_->windowHandle, GWL_STYLE, currentStyle & ~WS_OVERLAPPEDWINDOW);
+            SetWindowPos(
+                native_->windowHandle,
+                HWND_TOP,
+                monitorInfo.rcMonitor.left,
+                monitorInfo.rcMonitor.top,
+                monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left,
+                monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top,
+                SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+            native_->isFullscreen = true;
+        }
+    } else {
+        SetWindowLongA(native_->windowHandle, GWL_STYLE, currentStyle | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(native_->windowHandle, &native_->savedPlacement);
+        SetWindowPos(
+            native_->windowHandle,
+            nullptr,
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        native_->isFullscreen = false;
+    }
+#else
     if (!native_ || native_->display == nullptr || native_->window == 0) {
         return;
     }
@@ -342,18 +675,37 @@ void WindowX11GL::SetFullscreen(const bool enabled) {
     XSendEvent(native_->display, DefaultRootWindow(native_->display), False,
                SubstructureRedirectMask | SubstructureNotifyMask, &xev);
     XFlush(native_->display);
+#endif
 }
 
 void WindowX11GL::SetWindowSize(const int windowWidth, const int windowHeight) {
+    const int safeW = std::max(kCanvasWidth / 2, windowWidth);
+    const int safeH = std::max(kCanvasHeight / 2, windowHeight);
+#ifdef _WIN32
+    if (!native_ || native_->windowHandle == nullptr) {
+        return;
+    }
+    if (native_->isFullscreen) {
+        SetFullscreen(false);
+    }
+    RECT targetRect{0, 0, safeW, safeH};
+    AdjustWindowRectEx(&targetRect, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    SetWindowPos(
+        native_->windowHandle,
+        nullptr,
+        0, 0,
+        targetRect.right - targetRect.left,
+        targetRect.bottom - targetRect.top,
+        SWP_NOMOVE | SWP_NOZORDER);
+#else
     if (!native_ || native_->display == nullptr || native_->window == 0) {
         return;
     }
-    const int safeW = std::max(kCanvasWidth / 2, windowWidth);
-    const int safeH = std::max(kCanvasHeight / 2, windowHeight);
     XResizeWindow(native_->display, native_->window,
                   static_cast<unsigned int>(safeW),
                   static_cast<unsigned int>(safeH));
     XFlush(native_->display);
+#endif
 }
 
 } // namespace PixelDesk

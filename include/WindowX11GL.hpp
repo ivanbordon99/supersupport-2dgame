@@ -82,6 +82,18 @@ public:
     [[nodiscard]] bool ShouldClose() const noexcept { return shouldClose_; }
     [[nodiscard]] PointInt GetMouseCanvasPos() const noexcept { return mouseCanvasPos_; }
 
+#ifdef _WIN32
+    // EN: Internal Win32 window-procedure callbacks forwarded from Win32WindowProc
+    // ES: Callbacks internos del procedimiento de ventana Win32 desde Win32WindowProc
+    void HandleWin32Close() noexcept;
+    void HandleWin32Resize(int clientWidth, int clientHeight) noexcept;
+    void HandleWin32MouseMove(int posX, int posY, bool leftButtonDown);
+    void HandleWin32MouseButton(int posX, int posY, bool isRightButton);
+    void HandleWin32MouseWheel(int posX, int posY, int wheelDelta);
+    void HandleWin32KeyDown(std::uintptr_t virtualKey, bool isControlHeld);
+    void HandleWin32Char(unsigned int charCode);
+#endif
+
 private:
     struct NativeState;
     std::unique_ptr<NativeState> native_;

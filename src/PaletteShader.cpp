@@ -1,9 +1,5 @@
 #include "PaletteShader.hpp"
-
-#define GL_GLEXT_PROTOTYPES
-#include <GL/gl.h>
-#include <GL/glext.h>
-#include <GL/glx.h>
+#include "PlatformGL.hpp"
 
 #include <algorithm>
 #include <array>
