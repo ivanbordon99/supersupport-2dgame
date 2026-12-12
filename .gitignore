@@ -3,8 +3,10 @@ bin/
 *.o
 *.a
 
-# Local save snapshots
+# Local save snapshots & runtime logs
 saves/
+saves_test/
+logs/
 
 # Large local LLM weights & third_party build/git clone
 assets/ai/*.gguf

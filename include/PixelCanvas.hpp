@@ -94,23 +94,38 @@ public:
     // ES: Exporta el framebuffer actual a un archivo de imagen PPM para inspección
     [[nodiscard]] bool SaveToPpm(std::string_view filePath) const;
 
-    // EN: Load a binary P6 PPM image file into a PixelImage buffer
-    // ES: Carga un archivo de imagen PPM P6 binario en un buffer PixelImage
-    [[nodiscard]] static PixelImage LoadFromPpm(std::string_view filePath);
+    // EN: Load a PNG image file (with full RGBA alpha) into a PixelImage buffer via stb_image.h
+    // ES: Carga un archivo de imagen PNG (con canal alfa RGBA completo) en un buffer PixelImage vía stb_image.h
+    [[nodiscard]] static PixelImage LoadFromPng(std::string_view filePath);
 
-    // EN: Load a binary P6 PPM image treating pixels close to keyColor as transparent
-    // ES: Carga una imagen PPM P6 tratando píxeles cercanos a keyColor como transparentes
-    [[nodiscard]] static PixelImage LoadFromPpmWithChromaKey(std::string_view filePath,
+    // EN: Load a PNG image treating pixels close to keyColor as transparent
+    // ES: Carga una imagen PNG tratando píxeles cercanos a keyColor como transparentes
+    [[nodiscard]] static PixelImage LoadFromPngWithChromaKey(std::string_view filePath,
                                                              ColorRGBA keyColor);
+
+    // EN: Load a PNG image file into a PixelImage buffer
+    // ES: Carga un archivo de imagen PNG en un buffer PixelImage
+    [[nodiscard]] static PixelImage LoadFromImageFile(std::string_view filePath);
 
     // EN: Blit a loaded PixelImage onto the canvas at integer pixel coordinates
     // ES: Copia una PixelImage cargada sobre el lienzo en coordenadas enteras
     void BlitImage(int originPosX, int originPosY, const PixelImage& sourceImage);
 
-    // EN: Nearest-neighbor scaled blit of a PixelImage into target dimensions
-    // ES: Copia escalada nearest-neighbor de una PixelImage al tamaño destino indicado
+    // EN: Nearest-neighbor scaled blit of a PixelImage into target dimensions (with optional flip & color swap tint)
+    // ES: Copia escalada nearest-neighbor de una PixelImage al tamaño destino (con volteo y tinte opcional)
     void BlitImageScaled(int originPosX, int originPosY, int destWidth, int destHeight,
-                         const PixelImage& sourceImage);
+                         const PixelImage& sourceImage, bool flipHoriz = false,
+                         ColorRGBA tintColor = ColorRGBA{255, 255, 255, 255});
+
+    // EN: Multiply non-transparent pixels inside a rectangle by a Color Swap tint
+    // ES: Multiplica píxeles no transparentes dentro de un rectángulo por un tinte de Color Swap
+    void ApplyColorTintToRect(RectInt rect, ColorRGBA tintColor);
+
+    // EN: Affine-map a PixelImage across an arbitrary 4-corner quad (p00->p10->p11->p01) for isometric tiles/walls
+    // ES: Mapea una PixelImage sobre un cuadrilátero de 4 vértices (p00->p10->p11->p01) para pisos/paredes isométricos
+    void BlitTexturedQuad(PointInt corner00, PointInt corner10, PointInt corner11, PointInt corner01,
+                          const PixelImage& sourceImage,
+                          ColorRGBA tintColor = ColorRGBA{255, 255, 255, 255});
 
     // EN: Desaturate to gray and apply a soft 4-neighbor blur inside a rectangle
     // ES: Desatura a gris y aplica un desenfoque suave de 4 vecinos dentro de un rectángulo

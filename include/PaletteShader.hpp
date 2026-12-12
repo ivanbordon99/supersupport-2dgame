@@ -65,7 +65,17 @@ public:
     void RenderMapQuad(const Camera2D& camera,
                        const MapEngine& mapEngine,
                        MapPaletteKind activePalette,
-                       const RectInt& glViewportRect) const;
+                       const RectInt& glViewportRect,
+                       bool useDirectColorMap = false) const;
+
+    // EN: Draw animated high-contrast borders over clickable city buildings in the map viewport
+    // ES: Dibuja bordes llamativos animados sobre los edificios clicables en el viewport del mapa
+    void RenderCityLocationHighlights(const Camera2D& camera,
+                                      const RectInt& glViewportRect,
+                                      CityLocationKind selectedLocation,
+                                      CityLocationKind hoveredLocation,
+                                      bool hasHoveredLocation,
+                                      float animClockSeconds) const;
 
     [[nodiscard]] bool IsGlReady() const noexcept { return glInitialized_; }
 
@@ -77,6 +87,7 @@ private:
     unsigned int vertexShader_{0};
     unsigned int fragmentShader_{0};
     unsigned int mapTextureId_{0};
+    unsigned int colorMapTextureId_{0};
     unsigned int paletteLutTextureId_{0};
     unsigned int debugOverlayTextureId_{0};
     unsigned int routeOverlayTextureId_{0};
@@ -85,6 +96,7 @@ private:
     std::uint64_t uploadedRouteVersion_{0};
 
     int locMapTexture_{-1};
+    int locUseDirectColor_{-1};
     int locPaletteLut_{-1};
     int locDebugTexture_{-1};
     int locRouteTexture_{-1};

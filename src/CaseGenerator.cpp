@@ -1,6 +1,7 @@
 #include "CaseGenerator.hpp"
 
 #include <array>
+#include <span>
 #include <vector>
 
 namespace PixelDesk {
@@ -25,7 +26,7 @@ struct ScenarioTemplate {
     float slaSeconds;
 };
 
-constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
+constexpr std::array<ScenarioTemplate, 14> kDeliveryScenarios = {{
     {
         "Edwin Barillas", "Rider", "Restaurants", "Ending - 1 order",
         "Rider cerca del usuario", "Android", "GPS",
@@ -70,6 +71,87 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenarios = {{
         "Estoy bien aca en la vereda pero la moto no camina.",
         "Falla mecánica de unidad; despachar rider de respaldo.",
         SupportActionKind::DispatchBackupUnit, false, 50.0F
+    },
+    {
+        "Mateo Quiroga", "Rider", "Restaurants", "En Route",
+        "Cambio dirección entrega", "Android", "GPS",
+        "Calle Las Flores 845", "GTQ 95.00 (Card)",
+        "Hola! El cliente me escribio recien que se equivoco de direccion y ahora esta en Calle Las Flores 845.",
+        "Necesito que actualicen el punto de entrega para poder llevarle el pedido.",
+        "Cambio de dirección de entrega solicitado; actualizar pin GPS.",
+        SupportActionKind::FixGpsPin, true, 50.0F
+    },
+    {
+        "Brenda Castillo", "Rider", "Market", "Pickup",
+        "Cambio dirección local", "iOS", "GPS",
+        "Galería Norte Local 4", "GTQ 140.00 (Card)",
+        "Buenas! Vine al local en Av. Italia 320 pero se mudaron a la sucursal de Galeria Norte.",
+        "Me pueden corregir el punto de retiro en el mapa asi no me marca desvio?",
+        "Cambio de dirección del local/punto de retiro; corregir pin GPS.",
+        SupportActionKind::FixGpsPin, true, 52.0F
+    },
+    {
+        "Diego Morales", "Rider", "Restaurants", "Waiting at door",
+        "Usuario no responde", "Android", "Llamada",
+        "Residencial Los Pinos #22", "GTQ 68.00 (Cash)",
+        "Estoy afuera de la casa hace 8 minutos, llame 4 veces y el usuario no contesta.",
+        "La puerta esta cerrada y no hay nadie en recepcion, intentan contactarlo ustedes?",
+        "No se puede contactar al usuario en entrega; realizar llamada de soporte.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    },
+    {
+        "Valeria Paredes", "Rider", "Restaurants", "Incident",
+        "Productos incorrectos", "iOS", "Reembolso",
+        "Av. Central 910", "GTQ 165.00 (Card)",
+        "El cliente abrio la bolsa adelante mio y el local mando dos combos chicos en vez del familiar!",
+        "Esta muy molesto y pide que le ajusten o reembolsen la diferencia.",
+        "Error en productos entregados por el comercio; aplicar ajuste o reembolso.",
+        SupportActionKind::AdjustOrRefund, false, 46.0F
+    },
+    {
+        "Luciano Vega", "Rider", "Express", "Stopped",
+        "Accidente delivery", "Android", "Reasignar",
+        "Av. Colón y Sarmiento", "GTQ 110.00 (Card)",
+        "Tuve un accidente recien en Av. Colon! Me choco un auto al doblar, por suerte solo raspones.",
+        "La moto quedo tirada y el pedido no puede esperar, reasignenlo a otro repartidor urgente.",
+        "Accidente del delivery en tránsito; reasignar pedido a unidad de respaldo.",
+        SupportActionKind::DispatchBackupUnit, false, 42.0F
+    },
+    {
+        "Camila Navarro", "Rider", "Restaurants", "Alert",
+        "Zona peligrosa", "iOS", "Seguridad",
+        "Pasaje Sur Sector 4", "GTQ 84.00 (Cash)",
+        "Estoy entrando al pasaje del fondo y no hay luz, hay disturbios en la cuadra y es peligroso.",
+        "Por seguridad no puedo avanzar hasta esa puerta, necesito cancelar o marcar la zona.",
+        "Zona de entrega peligrosa reportada por el rider; cancelar por seguridad.",
+        SupportActionKind::RejectOrFlag, false, 44.0F
+    },
+    {
+        "Tomás Herrera", "Rider", "Restaurants", "Delayed",
+        "Local no prepara", "Android", "Cancelar",
+        "Burger Town Centro", "GTQ 132.00 (Card)",
+        "Llevo 25 minutos esperando y el local me dice que no tiene stock y no va a preparar el pedido.",
+        "Tampoco quieren cancelarlo desde su tablet, denle de baja porfa.",
+        "Local no prepara el pedido por falta de stock; rechazar/cancelar orden.",
+        SupportActionKind::RejectOrFlag, false, 45.0F
+    },
+    {
+        "Nicolás Ibáñez", "Rider", "Express", "Emergency",
+        "Robo al delivery", "Android", "Seguridad",
+        "Semáforo Av. Sur Km 3", "GTQ 190.00 (Card)",
+        "Me acaban de robar la mochila con el pedido y el celular de repuesto en el semaforo de Av. Sur!",
+        "Estoy bien fisicamente pero se llevaron toda la comida, necesito reportar el robo y cancelar.",
+        "Robo al delivery en ruta; reportar incidente y cancelar/marcar orden.",
+        SupportActionKind::RejectOrFlag, false, 40.0F
+    },
+    {
+        "Florencia Díaz", "Rider", "Market", "At Door",
+        "Cliente rechaza pedido", "iOS", "Cancelar",
+        "Torre Mirador Piso 6", "GTQ 98.00 (Cash)",
+        "Llegue con el pedido completo y el usuario dijo que ya compro por otro lado y no lo quiere recibir.",
+        "Me devolvio la bolsa en la puerta y no quiere pagar, que hago con la orden?",
+        "Usuario no quiere recibir el pedido; rechazar/cancelar entrega.",
+        SupportActionKind::RejectOrFlag, false, 46.0F
     }
 }};
 
@@ -217,7 +299,7 @@ constexpr std::array<ScenarioTemplate, 5> kRideBoltScenarios = {{
     }
 }};
 
-constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
+constexpr std::array<ScenarioTemplate, 14> kDeliveryScenariosEn = {{
     {
         "Edwin Barillas", "Rider", "Restaurants", "Ending - 1 order",
         "Rider near customer", "Android", "GPS",
@@ -262,6 +344,87 @@ constexpr std::array<ScenarioTemplate, 5> kDeliveryScenariosEn = {{
         "I'm safe on the sidewalk but the bike won't move.",
         "Unit mechanical failure; dispatch backup rider.",
         SupportActionKind::DispatchBackupUnit, false, 50.0F
+    },
+    {
+        "Mateo Quiroga", "Rider", "Restaurants", "En Route",
+        "Delivery address change", "Android", "GPS",
+        "845 Las Flores St", "USD 19.00 (Card)",
+        "Hi! The customer just messaged that they put the wrong address and are now at 845 Las Flores St.",
+        "I need the drop-off pin updated so I can deliver the order.",
+        "Delivery address change requested by customer; update GPS pin.",
+        SupportActionKind::FixGpsPin, true, 50.0F
+    },
+    {
+        "Brenda Castillo", "Rider", "Market", "Pickup",
+        "Pickup address change", "iOS", "GPS",
+        "Galeria Norte Suite 4", "USD 28.00 (Card)",
+        "Hey! I went to the pickup spot at 320 Italia Ave but the store moved to Galeria Norte branch.",
+        "Can you update the pickup pin on the map so it doesn't flag a detour?",
+        "Merchant/pickup address changed; update pickup GPS pin.",
+        SupportActionKind::FixGpsPin, true, 52.0F
+    },
+    {
+        "Diego Morales", "Rider", "Restaurants", "Waiting at door",
+        "User unreachable", "Android", "Call",
+        "Los Pinos Res. #22", "USD 14.00 (Cash)",
+        "I've been outside the house for 8 minutes, called 4 times and the user isn't answering.",
+        "The gate is locked and nobody is at reception, can you try reaching them?",
+        "Unable to contact customer at drop-off; place support call.",
+        SupportActionKind::ContactCustomer, false, 48.0F
+    },
+    {
+        "Valeria Paredes", "Rider", "Restaurants", "Incident",
+        "Wrong items delivered", "iOS", "Refund",
+        "910 Central Ave", "USD 33.00 (Card)",
+        "The customer opened the bag in front of me and the store packed two small combos instead of the family meal!",
+        "They're upset and asking for an adjustment or refund for the difference.",
+        "Wrong items packed/delivered by merchant; apply adjustment or refund.",
+        SupportActionKind::AdjustOrRefund, false, 46.0F
+    },
+    {
+        "Luciano Vega", "Rider", "Express", "Stopped",
+        "Rider accident", "Android", "Reassign",
+        "Colon Ave & Sarmiento", "USD 22.00 (Card)",
+        "I just had an accident at Colon Ave! A car clipped me turning, luckily just scrapes.",
+        "My bike is down and the order can't wait, please reassign it to another rider.",
+        "Delivery rider accident in transit; dispatch backup unit.",
+        SupportActionKind::DispatchBackupUnit, false, 42.0F
+    },
+    {
+        "Camila Navarro", "Rider", "Restaurants", "Alert",
+        "Unsafe delivery zone", "iOS", "Safety",
+        "South Alley Sector 4", "USD 17.00 (Cash)",
+        "I'm approaching the back alley and there are no streetlights, there's a disturbance on the block.",
+        "For my safety I can't go up to that door, I need to cancel or flag this zone.",
+        "Dangerous delivery zone reported by rider; cancel for safety.",
+        SupportActionKind::RejectOrFlag, false, 44.0F
+    },
+    {
+        "Tomas Herrera", "Rider", "Restaurants", "Delayed",
+        "Store not preparing", "Android", "Cancel",
+        "Burger Town Downtown", "USD 26.50 (Card)",
+        "I've been waiting 25 minutes at Burger Town and they just told me they ran out of stock and won't make it.",
+        "They refuse to cancel from their tablet, please cancel the order.",
+        "Store is not preparing the order due to missing stock; reject/cancel.",
+        SupportActionKind::RejectOrFlag, false, 45.0F
+    },
+    {
+        "Nicolas Ibanez", "Rider", "Express", "Emergency",
+        "Rider robbery", "Android", "Safety",
+        "South Ave Light Km 3", "USD 38.00 (Card)",
+        "I just got robbed of my delivery bag and spare phone at the South Ave traffic light!",
+        "I'm physically okay but they took all the food, I need to report the theft and cancel.",
+        "Robbery against delivery rider; log safety incident and cancel order.",
+        SupportActionKind::RejectOrFlag, false, 40.0F
+    },
+    {
+        "Florencia Diaz", "Rider", "Market", "At Door",
+        "User refuses order", "iOS", "Cancel",
+        "Mirador Tower Floor 6", "USD 19.50 (Cash)",
+        "I arrived with the full order and the user came out saying they already ordered elsewhere and refuse it.",
+        "They handed the bag back at the door and won't pay, what should I do with the order?",
+        "Customer refuses to receive the order; reject/cancel delivery.",
+        SupportActionKind::RejectOrFlag, false, 46.0F
     }
 }};
 
@@ -417,29 +580,39 @@ CaseGenerator::CaseGenerator(const std::uint32_t seed)
 SupportTicket CaseGenerator::CreateNextTicket(const ServiceVertical vertical, const int ticketId,
                                           const GameLanguage language) {
     const bool useEnglish = (language == GameLanguage::English);
-    const auto* poolPtr = useEnglish ? &kDeliveryScenariosEn : &kDeliveryScenarios;
+    std::span<const ScenarioTemplate> scenarioPool = useEnglish
+        ? std::span<const ScenarioTemplate>(kDeliveryScenariosEn)
+        : std::span<const ScenarioTemplate>(kDeliveryScenarios);
     switch (vertical) {
         case ServiceVertical::DeliveryCare:
-            poolPtr = useEnglish ? &kDeliveryScenariosEn : &kDeliveryScenarios;
+            scenarioPool = useEnglish
+                ? std::span<const ScenarioTemplate>(kDeliveryScenariosEn)
+                : std::span<const ScenarioTemplate>(kDeliveryScenarios);
             break;
         case ServiceVertical::AmbulanceEms:
-            poolPtr = useEnglish ? &kAmbulanceScenariosEn : &kAmbulanceScenarios;
+            scenarioPool = useEnglish
+                ? std::span<const ScenarioTemplate>(kAmbulanceScenariosEn)
+                : std::span<const ScenarioTemplate>(kAmbulanceScenarios);
             break;
         case ServiceVertical::Emergency911:
-            poolPtr = useEnglish ? &k911ScenariosEn : &k911Scenarios;
+            scenarioPool = useEnglish
+                ? std::span<const ScenarioTemplate>(k911ScenariosEn)
+                : std::span<const ScenarioTemplate>(k911Scenarios);
             break;
         case ServiceVertical::RideHailingBolt:
-            poolPtr = useEnglish ? &kRideBoltScenariosEn : &kRideBoltScenarios;
+            scenarioPool = useEnglish
+                ? std::span<const ScenarioTemplate>(kRideBoltScenariosEn)
+                : std::span<const ScenarioTemplate>(kRideBoltScenarios);
             break;
     }
 
-    std::uniform_int_distribution<std::size_t> scenarioDist(0, poolPtr->size() - 1);
+    std::uniform_int_distribution<std::size_t> scenarioDist(0, scenarioPool.size() - 1);
     std::uniform_int_distribution<int> coordDist(15, 85);
     std::uniform_int_distribution<int> conditionDist(0, 9);
     std::uniform_int_distribution<int> moodRollDist(0, 99);
     std::uniform_int_distribution<int> seriousWeightDist(0, 99);
     std::uniform_int_distribution<int> spamKindDist(0, 3);
-    const ScenarioTemplate& chosen = (*poolPtr)[scenarioDist(rng_)];
+    const ScenarioTemplate& chosen = scenarioPool[scenarioDist(rng_)];
 
     SupportTicket ticket{};
     ticket.ticketId = ticketId;

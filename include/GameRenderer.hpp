@@ -1,9 +1,11 @@
 #pragma once
 
+#include "IsoSpriteBatch.hpp"
 #include "PixelCanvas.hpp"
 #include "SupportGame.hpp"
 #include "Types.hpp"
 
+#include <span>
 #include <vector>
 
 namespace PixelDesk {
@@ -22,7 +24,8 @@ public:
 
     // EN: Return visible home object kinds sorted back-to-front by Painter's Algorithm (depth = tileU + tileV)
     // ES: Retorna los objetos visibles ordenados de atrás hacia adelante por algoritmo del pintor
-    [[nodiscard]] std::vector<int> GetSortedVisibleHomeObjects(const SupportGame& game) const;
+    [[nodiscard]] std::vector<int> GetSortedVisibleHomeObjects(
+        const SupportGame& game, bool includeShopPreview = false) const;
 
     // EN: Pick the frontmost home object whose opaque sprite pixel covers (roomOffsetX, roomOffsetY)
     // ES: Selecciona el objeto frontal cuyo píxel opaco cubre (roomOffsetX, roomOffsetY)
@@ -33,6 +36,10 @@ public:
     // ES: Activa composición GPU de PlayerHome (deja transparente el lienzo UI sobre la casa)
     void SetGpuHomeComposite(const bool enabled) noexcept { gpuHomeComposite_ = enabled; }
     [[nodiscard]] const PixelCanvas& GetHomeRoomCanvas() const noexcept { return homeRoomCanvas_; }
+    [[nodiscard]] std::span<const PixelImage* const> GetAtlasSourceSprites() const noexcept {
+        return atlasSourceSprites_;
+    }
+    [[nodiscard]] std::span<const GpuAtlasQuadCmd> GetGpuAtlasQuads() const noexcept { return gpuAtlasQuads_; }
 
 private:
     PixelImage logoImage_;
@@ -66,20 +73,29 @@ private:
     std::array<PixelImage, 4> homeLaptopFrames_;
     std::array<PixelImage, 4> homeChairFrames_;
     std::array<PixelImage, 4> homeBedFrames_;
+    std::array<PixelImage, 4> homeBookshelfFrames_;
+    std::array<PixelImage, 4> homePlantFrames_;
+    PixelImage homeWallPanelU_;
+    PixelImage homeWallPanelV_;
+    std::array<PixelImage, 6> homeObjectThumbs_;
     std::array<PixelImage, 6> cityCarSprites_;
     std::array<PixelImage, 3> flagEnFrames_;
     std::array<PixelImage, 3> flagEsFrames_;
     mutable PixelCanvas scratchOutlineCanvas_;
     mutable PixelCanvas homeRoomCanvas_;
+    mutable std::vector<GpuAtlasQuadCmd> gpuAtlasQuads_;
+    std::vector<const PixelImage*> atlasSourceSprites_;
     bool gpuHomeComposite_{false};
 
     void DrawSingleHomeObject(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                               const SupportGame& game, int objectKind,
-                              bool useHiRes = false) const;
+                              bool useHiRes = false,
+                              bool includeShopPreview = false) const;
 
     void DrawSortedHomeObjects(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                                const SupportGame& game, int highlightedObjectKind,
-                               bool useHiRes = false) const;
+                               bool useHiRes = false,
+                               bool includeShopPreview = false) const;
 
     void DrawSelectedObjectContour(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                                    const SupportGame& game, int objectKind,
@@ -98,6 +114,11 @@ private:
 
     void RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game,
                           PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+    void RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& game,
+                              PointInt mousePos, std::vector<UiHitBox>& hitBoxes,
+                              int gridW, int gridD, float homeZoom, int heldObject) const;
+    void RenderCityMap(PixelCanvas& canvas, const SupportGame& game,
+                       PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
 
     void RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
                         PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
@@ -116,6 +137,10 @@ private:
 
     void RenderPcDesktop(PixelCanvas& canvas, const SupportGame& game,
                          PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+    void DrawSopFlowchartWindow(PixelCanvas& canvas, const SupportGame& game,
+                                PointInt mousePos, std::vector<UiHitBox>& hitBoxes,
+                                RectInt winRect, UiHitTargetKind closeTarget,
+                                int closePayload) const;
 
     void RenderLoGClockIn(PixelCanvas& canvas, const SupportGame& game,
                           PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;

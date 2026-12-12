@@ -82,6 +82,13 @@ public:
     // ES: Carga una imagen PNG en escala de grises/RGBA y construye la grilla lógica 256x256
     [[nodiscard]] bool LoadFromPng(std::string_view pngFilePath);
 
+    // EN: Decode any 8-bit PNG file into an RGBA8 pixel buffer without mutating MapEngine state
+    // ES: Decodifica un archivo PNG de 8 bits a un buffer RGBA8 sin modificar el estado del MapEngine
+    [[nodiscard]] static bool DecodePngFileRgba(std::string_view pngFilePath,
+                                                int& outWidth,
+                                                int& outHeight,
+                                                std::vector<std::uint8_t>& outPixels);
+
     // EN: Load logical grid states from an editable CSV file (x,y,kind,walkable,cost)
     // ES: Carga estados de la grilla lógica desde un archivo CSV editable (x,y,kind,walkable,cost)
     [[nodiscard]] bool LoadLogicalGridCsv(std::string_view csvFilePath);

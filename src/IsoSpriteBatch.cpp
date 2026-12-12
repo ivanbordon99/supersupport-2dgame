@@ -46,6 +46,43 @@ void main() {
 }
 )GLSL";
 
+// EN: Analytical texel-aware AA shader with premultiplied alpha for crisp, non-blurry atlas sprites
+// ES: Shader analítico texel-aware AA con alfa premultiplicado para sprites nítidos sin borrosidad
+const char* kAtlasSpriteVertexShader = R"GLSL(
+#version 120
+varying vec2 fragTexelCoord;
+varying vec4 fragTintColor;
+uniform vec2 uniformAtlasSize;
+void main() {
+    fragTexelCoord = gl_MultiTexCoord0.xy * uniformAtlasSize;
+    fragTintColor = gl_Color;
+    gl_Position = gl_Vertex;
+}
+)GLSL";
+
+const char* kAtlasSpriteFragmentShader = R"GLSL(
+#version 120
+uniform sampler2D uniformAtlasTex;
+uniform vec2 uniformAtlasSize;
+varying vec2 fragTexelCoord;
+varying vec4 fragTintColor;
+void main() {
+    vec2 texelDeriv = max(fwidth(fragTexelCoord), vec2(0.0001));
+    float maxDeriv = max(texelDeriv.x, texelDeriv.y);
+    vec2 sampleTexel = fragTexelCoord;
+    if (maxDeriv < 1.0) {
+        vec2 nearestEdge = floor(fragTexelCoord + 0.5);
+        vec2 distToEdge = fragTexelCoord - nearestEdge;
+        sampleTexel = nearestEdge + clamp(distToEdge / texelDeriv, -0.5, 0.5);
+    }
+    vec4 sampledPremul = texture2D(uniformAtlasTex, sampleTexel / uniformAtlasSize);
+    if (sampledPremul.a <= 0.004) {
+        discard;
+    }
+    gl_FragColor = vec4(sampledPremul.rgb * fragTintColor.rgb, sampledPremul.a) * fragTintColor.a;
+}
+)GLSL";
+
 [[nodiscard]] GLuint CompileGlShader(const GLenum shaderType, const char* sourceCode) {
     const GLuint shaderObj = glCreateShader(shaderType);
     if (shaderObj == 0U) {
@@ -226,6 +263,21 @@ bool IsoSpriteBatchGl::InitializeGl() {
     uniformAtlasSizeLoc_ = glGetUniformLocation(shaderProgram_, "uniformAtlasSize");
     uniformTexelBoundsLoc_ = glGetUniformLocation(shaderProgram_, "uniformTexelClamp");
 
+    atlasVertexShader_ = CompileGlShader(GL_VERTEX_SHADER, kAtlasSpriteVertexShader);
+    atlasFragmentShader_ = CompileGlShader(GL_FRAGMENT_SHADER, kAtlasSpriteFragmentShader);
+    if (atlasVertexShader_ != 0U && atlasFragmentShader_ != 0U) {
+        atlasShaderProgram_ = glCreateProgram();
+        glAttachShader(atlasShaderProgram_, atlasVertexShader_);
+        glAttachShader(atlasShaderProgram_, atlasFragmentShader_);
+        glLinkProgram(atlasShaderProgram_);
+        GLint atlasLinkStatus = GL_FALSE;
+        glGetProgramiv(atlasShaderProgram_, GL_LINK_STATUS, &atlasLinkStatus);
+        if (atlasLinkStatus != GL_TRUE) {
+            glDeleteProgram(atlasShaderProgram_);
+            atlasShaderProgram_ = 0U;
+        }
+    }
+
     glGenTextures(1, &roomTextureId_);
     glBindTexture(GL_TEXTURE_2D, roomTextureId_);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -239,9 +291,25 @@ bool IsoSpriteBatchGl::InitializeGl() {
 }
 
 void IsoSpriteBatchGl::ShutdownGl() {
+    if (atlasTextureId_ != 0U) {
+        glDeleteTextures(1, &atlasTextureId_);
+        atlasTextureId_ = 0U;
+    }
     if (roomTextureId_ != 0U) {
         glDeleteTextures(1, &roomTextureId_);
         roomTextureId_ = 0U;
+    }
+    if (atlasShaderProgram_ != 0U) {
+        glDeleteProgram(atlasShaderProgram_);
+        atlasShaderProgram_ = 0U;
+    }
+    if (atlasVertexShader_ != 0U) {
+        glDeleteShader(atlasVertexShader_);
+        atlasVertexShader_ = 0U;
+    }
+    if (atlasFragmentShader_ != 0U) {
+        glDeleteShader(atlasFragmentShader_);
+        atlasFragmentShader_ = 0U;
     }
     if (shaderProgram_ != 0U) {
         glDeleteProgram(shaderProgram_);
@@ -257,7 +325,173 @@ void IsoSpriteBatchGl::ShutdownGl() {
     }
     roomTexWidth_ = 0;
     roomTexHeight_ = 0;
+    atlasWidth_ = 0;
+    atlasHeight_ = 0;
+    atlasReady_ = false;
+    atlasRegions_.clear();
     glReady_ = false;
+}
+
+bool IsoSpriteBatchGl::BuildSpriteAtlas(const std::span<const PixelImage* const> sourceSprites) {
+    if (!glReady_) {
+        return false;
+    }
+
+    // EN: Shelf-pack all valid sprites with 2px transparent padding to prevent UV bleeding
+    // ES: Empaqueta todos los sprites válidos por filas con 2px de margen transparente anti-bleeding
+    constexpr int kAtlasPad = 2;
+    constexpr int kMaxAtlasWidth = 2048;
+    atlasRegions_.assign(sourceSprites.size(), AtlasSpriteRegion{});
+
+    int cursorX = kAtlasPad;
+    int cursorY = kAtlasPad;
+    int shelfHeight = 0;
+    int usedWidth = kAtlasPad;
+
+    for (std::size_t idx = 0U; idx < sourceSprites.size(); ++idx) {
+        const PixelImage* img = sourceSprites[idx];
+        if (img == nullptr || !img->IsValid()) {
+            continue;
+        }
+        if (cursorX + img->imageWidth + kAtlasPad > kMaxAtlasWidth) {
+            cursorX = kAtlasPad;
+            cursorY += shelfHeight + kAtlasPad;
+            shelfHeight = 0;
+        }
+        atlasRegions_[idx] = AtlasSpriteRegion{cursorX, cursorY, img->imageWidth, img->imageHeight, true};
+        cursorX += img->imageWidth + kAtlasPad;
+        usedWidth = std::max(usedWidth, cursorX);
+        shelfHeight = std::max(shelfHeight, img->imageHeight);
+    }
+
+    const int rawHeight = cursorY + shelfHeight + kAtlasPad;
+    int pow2Width = 64;
+    while (pow2Width < usedWidth) {
+        pow2Width *= 2;
+    }
+    int pow2Height = 64;
+    while (pow2Height < rawHeight) {
+        pow2Height *= 2;
+    }
+
+    std::vector<std::uint8_t> atlasPixels(
+        static_cast<std::size_t>(pow2Width) * static_cast<std::size_t>(pow2Height) * 4U, 0U);
+
+    for (std::size_t idx = 0U; idx < sourceSprites.size(); ++idx) {
+        const AtlasSpriteRegion& region = atlasRegions_[idx];
+        if (!region.valid) {
+            continue;
+        }
+        const PixelImage* img = sourceSprites[idx];
+        for (int row = 0; row < img->imageHeight; ++row) {
+            const std::size_t srcRowOffset = static_cast<std::size_t>(row) * static_cast<std::size_t>(img->imageWidth);
+            const std::size_t dstRowOffset = (static_cast<std::size_t>(region.texelY + row) *
+                                              static_cast<std::size_t>(pow2Width) +
+                                              static_cast<std::size_t>(region.texelX)) * 4U;
+            for (int col = 0; col < img->imageWidth; ++col) {
+                const ColorRGBA px = img->pixelData[srcRowOffset + static_cast<std::size_t>(col)];
+                const std::size_t dstByte = dstRowOffset + static_cast<std::size_t>(col) * 4U;
+                const std::uint32_t alphaVal = px.alpha;
+                if (alphaVal == 255U) {
+                    atlasPixels[dstByte + 0U] = px.red;
+                    atlasPixels[dstByte + 1U] = px.green;
+                    atlasPixels[dstByte + 2U] = px.blue;
+                    atlasPixels[dstByte + 3U] = 255U;
+                } else if (alphaVal > 0U) {
+                    atlasPixels[dstByte + 0U] = static_cast<std::uint8_t>((px.red * alphaVal) / 255U);
+                    atlasPixels[dstByte + 1U] = static_cast<std::uint8_t>((px.green * alphaVal) / 255U);
+                    atlasPixels[dstByte + 2U] = static_cast<std::uint8_t>((px.blue * alphaVal) / 255U);
+                    atlasPixels[dstByte + 3U] = static_cast<std::uint8_t>(alphaVal);
+                }
+            }
+        }
+    }
+
+    if (atlasTextureId_ == 0U) {
+        glGenTextures(1, &atlasTextureId_);
+    }
+    glBindTexture(GL_TEXTURE_2D, atlasTextureId_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pow2Width, pow2Height, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, atlasPixels.data());
+
+    atlasWidth_ = pow2Width;
+    atlasHeight_ = pow2Height;
+    atlasReady_ = true;
+    return true;
+}
+
+void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> quads,
+                                        const float roomZoomLevel,
+                                        const int roomAnchorCanvasX,
+                                        const int roomAnchorCanvasY) const {
+    if (!glReady_ || !atlasReady_ || atlasTextureId_ == 0U || quads.empty() ||
+        atlasWidth_ <= 0 || atlasHeight_ <= 0) {
+        return;
+    }
+
+    const float invAtlasW = 1.0F / static_cast<float>(atlasWidth_);
+    const float invAtlasH = 1.0F / static_cast<float>(atlasHeight_);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, atlasTextureId_);
+    if (atlasShaderProgram_ != 0U) {
+        glUseProgram(atlasShaderProgram_);
+        glUniform1i(glGetUniformLocation(atlasShaderProgram_, "uniformAtlasTex"), 0);
+        glUniform2f(glGetUniformLocation(atlasShaderProgram_, "uniformAtlasSize"),
+                    static_cast<float>(atlasWidth_), static_cast<float>(atlasHeight_));
+    }
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    glBegin(GL_QUADS);
+    for (const GpuAtlasQuadCmd& cmd : quads) {
+        if (cmd.atlasSpriteId < 0 || static_cast<std::size_t>(cmd.atlasSpriteId) >= atlasRegions_.size()) {
+            continue;
+        }
+        const AtlasSpriteRegion& region = atlasRegions_[static_cast<std::size_t>(cmd.atlasSpriteId)];
+        if (!region.valid) {
+            continue;
+        }
+
+        const float leftCanvas = static_cast<float>(roomAnchorCanvasX) +
+                                 (cmd.roomOriginRelX - 140.0F) * roomZoomLevel;
+        const float topCanvas = static_cast<float>(roomAnchorCanvasY) +
+                                (cmd.roomOriginRelY - 140.0F) * roomZoomLevel;
+        const float rightCanvas = leftCanvas + cmd.widthLogical * roomZoomLevel;
+        const float bottomCanvas = topCanvas + cmd.heightLogical * roomZoomLevel;
+
+        const float ndcLeft = (leftCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
+        const float ndcRight = (rightCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
+        const float ndcTop = 1.0F - (topCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+        const float ndcBottom = 1.0F - (bottomCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+
+        const float uvLeft = static_cast<float>(region.texelX) * invAtlasW;
+        const float uvRight = static_cast<float>(region.texelX + region.width) * invAtlasW;
+        const float uvTop = static_cast<float>(region.texelY) * invAtlasH;
+        const float uvBottom = static_cast<float>(region.texelY + region.height) * invAtlasH;
+
+        glColor4f(static_cast<float>(cmd.tint.red) / 255.0F,
+                  static_cast<float>(cmd.tint.green) / 255.0F,
+                  static_cast<float>(cmd.tint.blue) / 255.0F,
+                  static_cast<float>(cmd.tint.alpha) / 255.0F);
+        glTexCoord2f(uvLeft, uvBottom);  glVertex2f(ndcLeft, ndcBottom);
+        glTexCoord2f(uvRight, uvBottom); glVertex2f(ndcRight, ndcBottom);
+        glTexCoord2f(uvRight, uvTop);    glVertex2f(ndcRight, ndcTop);
+        glTexCoord2f(uvLeft, uvTop);     glVertex2f(ndcLeft, ndcTop);
+    }
+    glEnd();
+
+    glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+    glDisable(GL_BLEND);
+    if (atlasShaderProgram_ != 0U) {
+        glUseProgram(0U);
+    }
 }
 
 void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
@@ -312,9 +546,9 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
                         GL_RGBA, GL_UNSIGNED_BYTE, premulScratchBytes_.data());
     }
 
-    // EN: Project room quad in normalized 640x360 canvas space directly to full GPU viewport
+    // EN: Project room quad in normalized canvas space directly to full GPU viewport
     // ES: Proyecta el quad de la habitación en espacio normalizado hacia el viewport GPU completo
-    const float halfSizeCanvas = 140.0F * roomZoomLevel;
+    const float halfSizeCanvas = (static_cast<float>(texW) * 0.25F) * roomZoomLevel;
     const float leftCanvas = static_cast<float>(roomCenterOffsetX) - halfSizeCanvas;
     const float rightCanvas = static_cast<float>(roomCenterOffsetX) + halfSizeCanvas;
     const float topCanvas = static_cast<float>(roomCenterOffsetY) - halfSizeCanvas;

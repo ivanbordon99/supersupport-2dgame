@@ -540,6 +540,13 @@ MapTileData MapEngine::ClassifyLuminanceToTile(const std::uint8_t luminanceValue
     return MapTileData{MapTileKind::Avenue, true, 1U, luminanceValue};
 }
 
+bool MapEngine::DecodePngFileRgba(const std::string_view pngFilePath,
+                                  int& outWidth,
+                                  int& outHeight,
+                                  std::vector<std::uint8_t>& outPixels) {
+    return DecodePngToRgba(pngFilePath, outWidth, outHeight, outPixels);
+}
+
 bool MapEngine::LoadFromPng(const std::string_view pngFilePath) {
     int loadedWidth = 0;
     int loadedHeight = 0;

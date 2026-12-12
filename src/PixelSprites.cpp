@@ -1279,7 +1279,8 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, const int roomOriginX, const int 
 void DrawCustomTileFloorGrid(
     PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
     const FloorStyleKind globalFloor,
-    const std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles>& tileFloors) {
+    const std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles>& tileFloors,
+    const int gridTilesU, const int gridTilesV, const bool drawBaseSlab) {
     // EN: Map global FloorStyleKind fallback to TileFloorKind for uncustomized cells
     // ES: Convierte el piso global en TileFloorKind para celdas sin baldosa personalizada
     auto mapGlobalFloor = [](const FloorStyleKind style) -> TileFloorKind {
@@ -1295,11 +1296,18 @@ void DrawCustomTileFloorGrid(
     };
 
     constexpr int kTileSize = 16;
-    constexpr int kFloorSpan = kHomeGridTiles * kTileSize;
+    const int clampedU = std::clamp(gridTilesU, kMinHomeGridTiles, kMaxHomeGridTiles);
+    const int clampedV = std::clamp(gridTilesV, kMinHomeGridTiles, kMaxHomeGridTiles);
+    const int spanU = clampedU * kTileSize;
+    const int spanV = clampedV * kTileSize;
+    const int startGridU = drawBaseSlab ? 0 : 2;
+    const int startGridV = drawBaseSlab ? 0 : 2;
+    const int endGridU = drawBaseSlab ? spanU : (spanU - 1);
+    const int endGridV = drawBaseSlab ? spanV : (spanV - 1);
     const TileFloorKind fallbackKind = mapGlobalFloor(globalFloor);
 
-    for (int gridV = 2; gridV < kFloorSpan - 1; ++gridV) {
-        for (int gridU = 2; gridU < kFloorSpan - 1; ++gridU) {
+    for (int gridV = startGridV; gridV < endGridV; ++gridV) {
+        for (int gridU = startGridU; gridU < endGridU; ++gridU) {
             const int tileU = gridU / kTileSize;
             const int tileV = gridV / kTileSize;
             TileFloorKind activeKind =
@@ -1307,7 +1315,7 @@ void DrawCustomTileFloorGrid(
             if (activeKind == TileFloorKind::InheritGlobal) {
                 activeKind = fallbackKind;
             }
-            if (activeKind == TileFloorKind::InheritGlobal) {
+            if (activeKind == TileFloorKind::InheritGlobal && !drawBaseSlab) {
                 continue;
             }
 
@@ -1394,24 +1402,94 @@ void DrawCustomTileFloorGrid(
                     }
                     break;
                 }
-                case TileFloorKind::InheritGlobal:
+                case TileFloorKind::GrassTurf: {
+                    const bool stripeEven = ((tileU + tileV) & 1) == 0;
+                    const bool bladeDot = ((gridU * 5 + gridV * 3) % 11 == 0);
+                    if (bladeDot) {
+                        tileColor = stripeEven ? ColorRGBA{92, 168, 72, 255} : ColorRGBA{78, 152, 62, 255};
+                    } else {
+                        tileColor = stripeEven ? ColorRGBA{74, 146, 58, 255} : ColorRGBA{64, 132, 50, 255};
+                    }
                     break;
+                }
+                case TileFloorKind::StadiumTrack: {
+                    const bool laneLine = (localU == 0 || localV == 0) && ((tileU % 2 == 0) || (tileV % 2 == 0));
+                    if (laneLine) {
+                        tileColor = ColorRGBA{236, 232, 224, 255};
+                    } else {
+                        tileColor = (((gridU + gridV) % 7) == 0)
+                            ? ColorRGBA{182, 74, 54, 255}
+                            : ColorRGBA{196, 84, 62, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::AsphaltRoad: {
+                    const bool speckle = ((gridU * 7 + gridV * 13) % 17 == 0);
+                    if (isSeam && ((localU + localV) % 4 == 0)) {
+                        tileColor = ColorRGBA{68, 72, 82, 255};
+                    } else {
+                        tileColor = speckle ? ColorRGBA{82, 86, 98, 255} : ColorRGBA{58, 62, 72, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::WaterPool: {
+                    const bool ripple = ((localU + localV * 2) % 9 == 0) && ((gridU % 3) != 0);
+                    if (isSeam) {
+                        tileColor = ColorRGBA{42, 128, 186, 255};
+                    } else if (ripple) {
+                        tileColor = ColorRGBA{162, 226, 252, 255};
+                    } else {
+                        tileColor = ColorRGBA{56, 156, 214, 255};
+                    }
+                    break;
+                }
+                case TileFloorKind::InheritGlobal: {
+                    const bool isOuterBorder = (gridU == 0 || gridV == 0 ||
+                                                gridU == spanU - 1 || gridV == spanV - 1);
+                    if (isOuterBorder) {
+                        tileColor = ColorRGBA{58, 62, 74, 255};
+                    } else if (isSeam) {
+                        tileColor = ColorRGBA{128, 132, 142, 255};
+                    } else {
+                        tileColor = (((tileU + tileV) & 1) == 0)
+                            ? ColorRGBA{152, 156, 166, 255}
+                            : ColorRGBA{144, 148, 158, 255};
+                    }
+                    break;
+                }
             }
 
             const PointInt floorPt = IsoGridEdgeToRoomOffset(
                 static_cast<double>(gridU) / static_cast<double>(kTileSize),
-                static_cast<double>(gridV) / static_cast<double>(kTileSize));
+                static_cast<double>(gridV) / static_cast<double>(kTileSize),
+                clampedU, clampedV);
             const int pxX = roomOriginX + floorPt.posX;
             const int pxY = roomOriginY + floorPt.posY;
             canvas.PutPixel(pxX, pxY, tileColor);
             canvas.PutPixel(pxX + 1, pxY, tileColor);
+            if (drawBaseSlab && (gridU == spanU - 1 || gridV == spanV - 1)) {
+                // EN: Draw 4px isometric slab thickness along the front perimeter
+                // ES: Dibuja el grosor de losa de 4px en el perímetro frontal
+                constexpr int kSlabThicknessPx = 4;
+                const ColorRGBA slabCol = (gridU == spanU - 1)
+                    ? ColorRGBA{78, 82, 96, 255}
+                    : ColorRGBA{94, 98, 114, 255};
+                for (int slabZ = 1; slabZ <= kSlabThicknessPx; ++slabZ) {
+                    const ColorRGBA drawCol = (slabZ == kSlabThicknessPx)
+                        ? ColorRGBA{46, 50, 60, 255}
+                        : slabCol;
+                    canvas.PutPixel(pxX, pxY + slabZ, drawCol);
+                    canvas.PutPixel(pxX + 1, pxY + slabZ, drawCol);
+                }
+            }
         }
     }
 }
 
 void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
                         const bool isVerticalV, const int edgeIndex, const int spanIndex,
-                        const HomeWallSegment& segment, const bool isHoveredPreview) {
+                        const HomeWallSegment& segment, const bool isHoveredPreview,
+                        const int gridTilesU, const int gridTilesV) {
     if (segment.kind == WallSegmentKind::None) {
         return;
     }
@@ -1495,18 +1573,49 @@ void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int ro
                                          : (static_cast<double>(spanIndex) + frac);
         const double gridV = isVerticalV ? (static_cast<double>(spanIndex) + frac)
                                          : static_cast<double>(edgeIndex);
-        const PointInt basePt = IsoGridEdgeToRoomOffset(gridU, gridV);
+        const PointInt basePt = IsoGridEdgeToRoomOffset(gridU, gridV, gridTilesU, gridTilesV);
         const int pxX = roomOriginX + basePt.posX;
 
         // EN: Match room_empty.ppm back-wall top slope (97px at center corner -> 104.5px at outer corners)
         // ES: Iguala el ángulo superior de room_empty.ppm (97px en el centro -> 104.5px en extremos)
+        const int activeSpanTiles = isVerticalV ? gridTilesV : gridTilesU;
         const int localWallHeight = (edgeIndex == 0 && segment.kind != WallSegmentKind::HalfWall)
             ? static_cast<int>(97.0 + (7.5 * (static_cast<double>(spanIndex) + frac)) /
-                                          static_cast<double>(kHomeGridTiles) + 0.5)
+                                          static_cast<double>(std::max(1, activeSpanTiles)) + 0.5)
             : wallHeight;
 
         for (int elevZ = 0; elevZ <= localWallHeight; ++elevZ) {
             const int pxY = roomOriginY + basePt.posY - elevZ;
+
+            // EN: Structural column: cylindrical shaft with pedestal and capital
+            // ES: Columna estructural: fuste cilíndrico con pedestal y capitel
+            if (segment.kind == WallSegmentKind::ColumnWall) {
+                const bool isPedestal = (elevZ <= 6);
+                const bool isCapital = (elevZ >= localWallHeight - 6);
+                const int colMinStep = (isPedestal || isCapital) ? 4 : 5;
+                const int colMaxStep = (isPedestal || isCapital) ? 12 : 11;
+                if (stepIdx < colMinStep || stepIdx > colMaxStep) {
+                    continue;
+                }
+                const bool isEdgeOutline = (stepIdx == colMinStep || stepIdx == colMaxStep ||
+                                            elevZ == 0 || elevZ == 6 ||
+                                            elevZ == localWallHeight - 6 || elevZ == localWallHeight);
+                ColorRGBA colShade = shiftTone(218, 214, 206);
+                if (isEdgeOutline) {
+                    colShade = shiftTone(98, 94, 88);
+                } else if (stepIdx == colMinStep + 1) {
+                    colShade = shiftTone(244, 240, 232);
+                } else if (stepIdx >= colMaxStep - 1) {
+                    colShade = shiftTone(164, 158, 148);
+                } else if (!isPedestal && !isCapital && (stepIdx % 2 == 0)) {
+                    // EN: Subtle vertical fluting on column shaft
+                    // ES: Acanalado vertical sutil en el fuste de la columna
+                    colShade = shiftTone(196, 192, 184);
+                }
+                canvas.PutPixel(pxX, pxY, colShade);
+                canvas.PutPixel(pxX + 1, pxY, colShade);
+                continue;
+            }
 
             // EN: Top cap rail / wall crown (for back walls, keep room_empty.ppm's dark top border intact)
             // ES: Remate superior / moldura (en paredes traseras respeta el borde oscuro de room_empty.ppm)
@@ -1600,6 +1709,17 @@ void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int ro
                         const ColorRGBA archTrim = shiftTone(188, 174, 152);
                         canvas.PutPixel(pxX, pxY, archTrim);
                         canvas.PutPixel(pxX + 1, pxY, archTrim);
+                    } else {
+                        // EN: Exterior perimeter archways render a black void in the opening; interior archways stay transparent
+                        // ES: Los arcos en paredes exteriores muestran negro en el medio; los arcos interiores quedan transparentes
+                        const bool isExteriorWall = isVerticalV
+                            ? (edgeIndex == 0 || edgeIndex == gridTilesU)
+                            : (edgeIndex == 0 || edgeIndex == gridTilesV);
+                        if (isExteriorWall) {
+                            constexpr ColorRGBA kExteriorArchBlack{0, 0, 0, 255};
+                            canvas.PutPixel(pxX, pxY, kExteriorArchBlack);
+                            canvas.PutPixel(pxX + 1, pxY, kExteriorArchBlack);
+                        }
                     }
                     continue;
                 }
@@ -2015,6 +2135,319 @@ void DrawDialoguePortrait(PixelCanvas& canvas, const int centerX, const int bott
     if (!isPlayer) {
         rect(5, -18, 1, 4, ColorRGBA{30, 41, 59, 255});
         rect(2, -14, 3, 1, ColorRGBA{56, 189, 248, 255});
+    }
+}
+
+void DrawBuilderIcon12(PixelCanvas& canvas, const int originPosX, const int originPosY,
+                       const BuilderToolbarIconKind iconKind, const ColorRGBA inkColor,
+                       const bool drawHalo) {
+    // EN: 12x12 pixel-art icon bitmaps ('#' = ink, 'A'/'B'/'C' = accent tones, '.' = transparent)
+    // ES: Mapas de bits pixel-art 12x12 ('#' = tinta, 'A'/'B'/'C' = acentos, '.' = transparente)
+    using IconBitmap12 = std::array<const char*, 12>;
+    static constexpr std::array<IconBitmap12, 17> kIconBitmaps = {{
+        // 0: MoveArrows (4-way directional arrows)
+        {{
+            ".....##.....",
+            "....####....",
+            "...#.##.#...",
+            ".....##.....",
+            ".#...##...#.",
+            "############",
+            "############",
+            ".#...##...#.",
+            ".....##.....",
+            "...#.##.#...",
+            "....####....",
+            ".....##....."
+        }},
+        // 1: Eyedropper (diagonal pipette with droplet)
+        {{
+            "........###.",
+            ".......#####",
+            "......######",
+            ".....######.",
+            "....###.##..",
+            "...###......",
+            "..###.......",
+            ".###........",
+            ".##.........",
+            "#...........",
+            ".A..........",
+            "............"
+        }},
+        // 2: RotateArrow (circular clockwise arrow)
+        {{
+            "....#####...",
+            "..##....##..",
+            ".#.......#..",
+            "#........###",
+            "#.......####",
+            "#.........#.",
+            "#...........",
+            "#........#..",
+            ".#.......#..",
+            "..##....##..",
+            "....#####...",
+            "............"
+        }},
+        // 3: HammerDelete (Sims-style sledgehammer)
+        {{
+            "......###...",
+            ".....#####..",
+            "....#######.",
+            "....######..",
+            ".....####...",
+            "....B.##....",
+            "...BB.......",
+            "..BB........",
+            ".BB.........",
+            "BB..........",
+            "............",
+            "............"
+        }},
+        // 4: ColorPalette (painter palette with pigment dots)
+        {{
+            "...######...",
+            ".##......##.",
+            "#..AA..BB..#",
+            "#..AA..BB..#",
+            "#..........#",
+            "#..CC...###.",
+            "#..CC..#...#",
+            "#.......###.",
+            ".##......##.",
+            "...######...",
+            "............",
+            "............"
+        }},
+        // 5: UndoArrow (curved left arrow)
+        {{
+            "....#.......",
+            "...##.......",
+            "..######....",
+            ".########...",
+            "..##....##..",
+            "...#.....##.",
+            "..........#.",
+            "..........#.",
+            ".........##.",
+            "......####..",
+            "............",
+            "............"
+        }},
+        // 6: RedoArrow (curved right arrow)
+        {{
+            ".......#....",
+            ".......##...",
+            "....######..",
+            "...########.",
+            "..##....##..",
+            ".##.....#...",
+            ".#..........",
+            ".#..........",
+            ".##.........",
+            "..####......",
+            "............",
+            "............"
+        }},
+        // 7: CopySheets (two overlapping sheets)
+        {{
+            "######......",
+            "#....#......",
+            "#..######...",
+            "#..#....#...",
+            "#..#.##.#...",
+            "####....#...",
+            "...#.##.#...",
+            "...#....#...",
+            "...######...",
+            "............",
+            "............",
+            "............"
+        }},
+        // 8: PasteBoard (clipboard with sheet)
+        {{
+            "...####.....",
+            ".########...",
+            ".#......#...",
+            ".#.####.#...",
+            ".#......#...",
+            ".#.####.#...",
+            ".#......#...",
+            ".#.####.#...",
+            ".#......#...",
+            ".########...",
+            "............",
+            "............"
+        }},
+        // 9: DuplicatePlus (overlapping tiles + plus)
+        {{
+            "######......",
+            "#....#......",
+            "#..######...",
+            "#..#..#.#...",
+            "####.###....",
+            "...#..#.#...",
+            "...#....#...",
+            "...######...",
+            "............",
+            "............",
+            "............",
+            "............"
+        }},
+        // 10: SaveDisk (classic 3.5" floppy disk)
+        {{
+            ".#########..",
+            ".#..####.##.",
+            ".#..####..#.",
+            ".#..####..#.",
+            ".#........#.",
+            ".#.######.#.",
+            ".#.#AAAA#.#.",
+            ".#.#AAAA#.#.",
+            ".#.######.#.",
+            ".##########.",
+            "............",
+            "............"
+        }},
+        // 11: LoadFolder (open folder with up arrow)
+        {{
+            ".....##.....",
+            "....####....",
+            ".....##.....",
+            ".####.......",
+            "##########..",
+            "#........#..",
+            "#..####..#..",
+            "#........#..",
+            "#........#..",
+            "##########..",
+            "............",
+            "............"
+        }},
+        // 12: SwitchPlace (left-right swap arrows)
+        {{
+            ".......#....",
+            "......##....",
+            "..#########.",
+            "......##....",
+            ".......#....",
+            "....#.......",
+            "...##.......",
+            ".#########..",
+            "...##.......",
+            "....#.......",
+            "............",
+            "............"
+        }},
+        // 13: ResetCycle (circular reset arrow)
+        {{
+            "....#####...",
+            "..##....##..",
+            ".#........#.",
+            "#.........#.",
+            "#....###..#.",
+            "#.....##.##.",
+            ".#.....###..",
+            "..##........",
+            "....#####...",
+            "............",
+            "............",
+            "............"
+        }},
+        // 14: CloseCross (crisp pixel X)
+        {{
+            ".#........#.",
+            ".##......##.",
+            "..##....##..",
+            "...##..##...",
+            "....####....",
+            "....####....",
+            "...##..##...",
+            "..##....##..",
+            ".##......##.",
+            ".#........#.",
+            "............",
+            "............"
+        }},
+        // 15: BuildWall (brick wall trowel)
+        {{
+            "............",
+            ".##########.",
+            ".#..#..#..#.",
+            ".##########.",
+            ".##..#..#.#.",
+            ".##########.",
+            ".#..#..#..#.",
+            ".##########.",
+            "............",
+            "............",
+            "............",
+            "............"
+        }},
+        // 16: PaintBrush (diagonal paint brush with color tip)
+        {{
+            "........###.",
+            ".......####.",
+            "......####..",
+            ".....####...",
+            "....#B#.....",
+            "...#B#......",
+            "..BBB.......",
+            ".AAA........",
+            "AAA.........",
+            "AA..........",
+            "............",
+            "............"
+        }}
+    }};
+
+    const std::size_t iconIdx = static_cast<std::size_t>(iconKind);
+    if (iconIdx >= kIconBitmaps.size()) {
+        return;
+    }
+
+    constexpr ColorRGBA kAccentCyan{56, 189, 248, 255};
+    constexpr ColorRGBA kAccentCoral{239, 68, 68, 255};
+    constexpr ColorRGBA kAccentWood{168, 110, 64, 255};
+    constexpr ColorRGBA kAccentGold{234, 179, 8, 255};
+
+    const IconBitmap12& rows = kIconBitmaps[iconIdx];
+    if (drawHalo) {
+        constexpr ColorRGBA kHaloColor{255, 255, 255, 240};
+        for (int rowY = 0; rowY < 12; ++rowY) {
+            const char* rowChars = rows[static_cast<std::size_t>(rowY)];
+            for (int colX = 0; colX < 12; ++colX) {
+                if (rowChars[colX] == '.') {
+                    continue;
+                }
+                for (int offY = -1; offY <= 1; ++offY) {
+                    for (int offX = -1; offX <= 1; ++offX) {
+                        if (offX != 0 || offY != 0) {
+                            canvas.PutPixel(originPosX + colX + offX, originPosY + rowY + offY, kHaloColor);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (int rowY = 0; rowY < 12; ++rowY) {
+        const char* rowChars = rows[static_cast<std::size_t>(rowY)];
+        for (int colX = 0; colX < 12; ++colX) {
+            const char glyph = rowChars[colX];
+            if (glyph == '.') {
+                continue;
+            }
+            ColorRGBA pixelColor = inkColor;
+            if (glyph == 'A') {
+                pixelColor = kAccentCyan;
+            } else if (glyph == 'B') {
+                pixelColor = (iconKind == BuilderToolbarIconKind::HammerDelete) ? kAccentWood : kAccentCoral;
+            } else if (glyph == 'C') {
+                pixelColor = kAccentGold;
+            }
+            canvas.PutPixel(originPosX + colX, originPosY + rowY, pixelColor);
+        }
     }
 }
 

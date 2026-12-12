@@ -12,29 +12,29 @@ namespace PixelDesk {
 
 namespace {
 
-// EN: Warm cozy UI color palette inspired by Stardew Valley + support desk layout
-// ES: Paleta de colores cálida inspirada en Stardew Valley + interfaz de soporte
-constexpr ColorRGBA kNavySidebar{68, 42, 28, 255};
-constexpr ColorRGBA kNavyLight{98, 62, 40, 255};
-constexpr ColorRGBA kActiveBlue{44, 118, 178, 255};
-constexpr ColorRGBA kActiveBlueHover{66, 146, 206, 255};
-constexpr ColorRGBA kSkyBubble{204, 238, 242, 255};
-constexpr ColorRGBA kSkyPillBg{248, 236, 204, 255};
-constexpr ColorRGBA kSkyPillBorder{196, 144, 72, 255};
-constexpr ColorRGBA kPanelWhite{252, 246, 230, 255};
-constexpr ColorRGBA kChatBg{238, 224, 196, 255};
-constexpr ColorRGBA kBorderGray{182, 146, 108, 255};
-constexpr ColorRGBA kTextDark{62, 38, 24, 255};
-constexpr ColorRGBA kTextMuted{128, 96, 68, 255};
+// EN: Unified SNES blue-globe UI color palette matching the main title menu
+// ES: Paleta de colores unificada SNES del globo azul acorde al menú principal
+constexpr ColorRGBA kNavySidebar{22, 39, 81, 255};
+constexpr ColorRGBA kNavyLight{48, 108, 184, 255};
+constexpr ColorRGBA kActiveBlue{71, 171, 219, 255};
+constexpr ColorRGBA kActiveBlueHover{96, 192, 234, 255};
+constexpr ColorRGBA kSkyBubble{218, 244, 255, 255};
+constexpr ColorRGBA kSkyPillBg{224, 242, 252, 255};
+constexpr ColorRGBA kSkyPillBorder{96, 192, 234, 255};
+constexpr ColorRGBA kPanelWhite{240, 248, 255, 255};
+constexpr ColorRGBA kChatBg{214, 232, 248, 255};
+constexpr ColorRGBA kBorderGray{96, 148, 204, 255};
+constexpr ColorRGBA kTextDark{22, 39, 81, 255};
+constexpr ColorRGBA kTextMuted{71, 98, 145, 255};
 constexpr ColorRGBA kGreenOnline{78, 164, 78, 255};
 constexpr ColorRGBA kAmberWarning{234, 152, 48, 255};
 constexpr ColorRGBA kRedDanger{214, 68, 62, 255};
 constexpr ColorRGBA kYellowWidget{248, 196, 72, 255};
-constexpr ColorRGBA kWoodHighlight{222, 182, 134, 255};
-constexpr ColorRGBA kWoodShadow{108, 68, 42, 255};
+constexpr ColorRGBA kWoodHighlight{176, 224, 240, 255};
+constexpr ColorRGBA kWoodShadow{30, 68, 136, 255};
 
-// EN: Draw a Stardew-inspired wooden beveled frame around a parchment or dark card
-// ES: Dibuja un marco biselado de madera inspirado en Stardew alrededor de un panel
+// EN: Draw a crisp SNES blue-beveled frame around a card or panel
+// ES: Dibuja un marco biselado azul SNES alrededor de una tarjeta o panel
 void DrawCozyWoodFrame(PixelCanvas& canvas, const RectInt bounds, const ColorRGBA fillColor) {
     canvas.FillRoundedRect(bounds, fillColor);
     canvas.DrawRoundedRect(bounds, kWoodShadow);
@@ -77,13 +77,33 @@ constexpr ColorRGBA kSnesGlobeSlotHover{48, 102, 178, 255};
 constexpr ColorRGBA kSnesGlobeCardBg{224, 242, 252, 255};
 constexpr ColorRGBA kSnesGlobeCardHover{192, 230, 248, 255};
 
-[[nodiscard]] ColorRGBA SampleSnesGlobePixel(const int posX, const int posY,
-                                             const int innerLeft, const int innerTop,
-                                             const int innerH, const bool isHovered) noexcept {
-    const ColorRGBA specCol = isHovered ? kSnesGlobeHoverSpec : kSnesGlobeSpecular;
-    const ColorRGBA lightCol = isHovered ? kSnesGlobeHoverLight : kSnesGlobeSkyLight;
-    const ColorRGBA baseCol = isHovered ? kSnesGlobeHoverBase : kSnesGlobeSkyBase;
-    const ColorRGBA midCol = isHovered ? kSnesGlobeHoverMid : kSnesGlobeRoyalMid;
+// EN: Derive a 5-tone SNES Hi-Bit shading ramp from any arbitrary base color
+// ES: Deriva una rampa de sombreado SNES Hi-Bit de 5 tonos desde cualquier color base
+[[nodiscard]] ColorRGBA AdjustSnesTone(const ColorRGBA baseColor, const float factor) noexcept {
+    auto scaleChannel = [&](const std::uint8_t channel) noexcept -> std::uint8_t {
+        if (factor >= 0.0F) {
+            const float val = static_cast<float>(channel) + (255.0F - static_cast<float>(channel)) * factor;
+            return static_cast<std::uint8_t>(std::clamp(static_cast<int>(val + 0.5F), 0, 255));
+        }
+        const float val = static_cast<float>(channel) * (1.0F + factor);
+        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(val + 0.5F), 0, 255));
+    };
+    return ColorRGBA{
+        scaleChannel(baseColor.red),
+        scaleChannel(baseColor.green),
+        scaleChannel(baseColor.blue),
+        baseColor.alpha
+    };
+}
+
+[[nodiscard]] ColorRGBA SampleSnesRampPixel(const int posX, const int posY,
+                                            const int innerLeft, const int innerTop,
+                                            const int innerH,
+                                            const ColorRGBA specCol,
+                                            const ColorRGBA lightCol,
+                                            const ColorRGBA baseCol,
+                                            const ColorRGBA midCol,
+                                            const ColorRGBA deepCol) noexcept {
     const int relY = posY - innerTop;
     const float ratioY = static_cast<float>(relY) / static_cast<float>(std::max(1, innerH));
     const int ditherParity = (posX + posY) & 1;
@@ -94,9 +114,9 @@ constexpr ColorRGBA kSnesGlobeCardHover{192, 230, 248, 255};
     } else if (relY == 1) {
         pixelCol = (ditherParity == 0) ? specCol : lightCol;
     } else if (relY == innerH - 1) {
-        pixelCol = kSnesGlobeDeepShade;
+        pixelCol = deepCol;
     } else if (relY == innerH - 2) {
-        pixelCol = (ditherParity == 0) ? kSnesGlobeDeepShade : midCol;
+        pixelCol = (ditherParity == 0) ? deepCol : midCol;
     } else if (ratioY < 0.28F) {
         pixelCol = lightCol;
     } else if (ratioY < 0.38F) {
@@ -114,6 +134,57 @@ constexpr ColorRGBA kSnesGlobeCardHover{192, 230, 248, 255};
         pixelCol = (ditherParity == 0) ? specCol : lightCol;
     }
     return pixelCol;
+}
+
+[[nodiscard]] ColorRGBA SampleSnesGlobePixel(const int posX, const int posY,
+                                             const int innerLeft, const int innerTop,
+                                             const int innerH, const bool isHovered) noexcept {
+    const ColorRGBA specCol = isHovered ? kSnesGlobeHoverSpec : kSnesGlobeSpecular;
+    const ColorRGBA lightCol = isHovered ? kSnesGlobeHoverLight : kSnesGlobeSkyLight;
+    const ColorRGBA baseCol = isHovered ? kSnesGlobeHoverBase : kSnesGlobeSkyBase;
+    const ColorRGBA midCol = isHovered ? kSnesGlobeHoverMid : kSnesGlobeRoyalMid;
+    return SampleSnesRampPixel(posX, posY, innerLeft, innerTop, innerH,
+                               specCol, lightCol, baseCol, midCol, kSnesGlobeDeepShade);
+}
+
+// EN: Draw a SNES textured panel/button using any custom base color (green, gold, red, etc.)
+// ES: Dibuja un panel o botón con la textura SNES usando cualquier color base (verde, dorado, rojo, etc.)
+void DrawSnesTintedPanel(PixelCanvas& canvas, const RectInt bounds,
+                         const ColorRGBA baseColor, const bool isHovered) {
+    if (bounds.width < 4 || bounds.height < 4) {
+        canvas.FillRoundedRect(bounds, baseColor);
+        return;
+    }
+    const ColorRGBA lifted = isHovered ? AdjustSnesTone(baseColor, 0.16F) : baseColor;
+    const ColorRGBA specCol = AdjustSnesTone(lifted, 0.58F);
+    const ColorRGBA lightCol = AdjustSnesTone(lifted, 0.28F);
+    const ColorRGBA midCol = AdjustSnesTone(lifted, -0.26F);
+    const ColorRGBA deepCol = AdjustSnesTone(lifted, -0.52F);
+    const ColorRGBA outlineCol = AdjustSnesTone(baseColor, -0.64F);
+
+    canvas.FillRoundedRect(RectInt{bounds.posX + 2, bounds.posY + 2, bounds.width, bounds.height},
+                           ColorRGBA{12, 20, 48, 155});
+    const int innerLeft = bounds.posX + 1;
+    const int innerRight = bounds.posX + bounds.width - 1;
+    const int innerTop = bounds.posY + 1;
+    const int innerBottom = bounds.posY + bounds.height - 1;
+    const int innerH = std::max(1, innerBottom - innerTop);
+
+    for (int posY = innerTop; posY < innerBottom; ++posY) {
+        for (int posX = innerLeft; posX < innerRight; ++posX) {
+            const bool isCornerInset = ((posY == innerTop || posY == innerBottom - 1) &&
+                                        (posX == innerLeft || posX == innerRight - 1));
+            if (isCornerInset) {
+                continue;
+            }
+            canvas.PutPixel(posX, posY,
+                            SampleSnesRampPixel(posX, posY, innerLeft, innerTop, innerH,
+                                                specCol, lightCol, lifted, midCol, deepCol));
+        }
+    }
+    canvas.DrawRoundedRect(bounds, isHovered ? specCol : outlineCol);
+    canvas.PutPixel(bounds.posX + 2, bounds.posY + 2, ColorRGBA{255, 255, 255, 220});
+    canvas.PutPixel(bounds.posX + 3, bounds.posY + 2, specCol);
 }
 
 void DrawSnesGlobePanel(PixelCanvas& canvas, const RectInt bounds, const bool isHovered) {
@@ -145,6 +216,36 @@ void DrawSnesShadowText(PixelCanvas& canvas, const int posX, const int posY,
                         const int scale = 1) {
     canvas.DrawText(posX + 1, posY + 1, text, kSnesGlobeOutline, scale);
     canvas.DrawText(posX, posY, text, textColor, scale);
+}
+
+// EN: Shared SNES blue-globe top header bar with optional Back button for all game screens
+// ES: Barra superior compartida SNES del globo azul con botón Volver para todas las pantallas
+void DrawSnesHeaderBar(PixelCanvas& canvas,
+                       const std::string_view titleText,
+                       const std::string_view subtitleText,
+                       const PointInt mousePos,
+                       std::vector<UiHitBox>& hitBoxes,
+                       const UiHitTargetKind backTarget,
+                       const GameLanguage lang) {
+    const RectInt headerBar{8, 4, kCanvasWidth - 16, 40};
+    DrawSnesGlobePanel(canvas, headerBar, false);
+    DrawSnesShadowText(canvas, headerBar.posX + 12, headerBar.posY + 7,
+                       titleText, ColorRGBA{255, 255, 255, 255});
+    if (!subtitleText.empty()) {
+        DrawSnesShadowText(canvas, headerBar.posX + 12, headerBar.posY + 22,
+                           subtitleText, kSnesGlobeSpecular);
+    }
+    if (backTarget != UiHitTargetKind::None) {
+        const RectInt backBtn{headerBar.posX + headerBar.width - 78, headerBar.posY + 9, 68, 22};
+        const bool hovered = backBtn.Contains(mousePos.posX, mousePos.posY);
+        canvas.FillRoundedRect(backBtn, hovered ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+        canvas.DrawRoundedRect(backBtn, hovered ? kSnesGlobeSpecular : kSnesGlobeOutline);
+        const std::string_view backLabel = PickLangText(lang, "< Volver", "< Back");
+        const int labelW = canvas.MeasureTextWidth(backLabel, 1);
+        DrawSnesShadowText(canvas, backBtn.posX + (backBtn.width - labelW) / 2, backBtn.posY + 7,
+                           backLabel, ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{backBtn, backTarget, 0});
+    }
 }
 
 // EN: Scale2x (EPX) 280x280 -> 560x560 blit that smooths diagonal pixel staircases without blur
@@ -211,104 +312,174 @@ void BlitCanvasScale2x(PixelCanvas& dstCanvas, const int dstOriginX, const int d
 } // namespace
 
 GameRenderer::GameRenderer()
-    : logoImage_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo.ppm", ColorRGBA{255, 0, 255, 255})),
-      lauraImage_(PixelCanvas::LoadFromPpm("assets/images/laura.ppm")),
-      kevinImage_(PixelCanvas::LoadFromPpm("assets/images/kevin.ppm")),
-      sergiImage_(PixelCanvas::LoadFromPpm("assets/images/sergi.ppm")),
-      titleBgImage_(PixelCanvas::LoadFromPpm("assets/images/title_bg.ppm")),
-      pressStartBgImage_(PixelCanvas::LoadFromPpm("assets/images/press_start_bg.ppm")),
-      cleanLogoImage_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/supersupport_logo_clean.ppm", ColorRGBA{255, 0, 255, 255})),
-      zCorpLogo24_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/z_corp_logo_24.ppm", ColorRGBA{255, 0, 255, 255})),
-      zCorpLogo48_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/z_corp_logo_48.ppm", ColorRGBA{255, 0, 255, 255})),
+    : logoImage_(PixelCanvas::LoadFromPng("assets/images/logo.png")),
+      lauraImage_(PixelCanvas::LoadFromPng("assets/images/laura.png")),
+      kevinImage_(PixelCanvas::LoadFromPng("assets/images/kevin.png")),
+      sergiImage_(PixelCanvas::LoadFromPng("assets/images/sergi.png")),
+      titleBgImage_(PixelCanvas::LoadFromPng("assets/images/title_bg.png")),
+      pressStartBgImage_(PixelCanvas::LoadFromPng("assets/images/press_start_bg.png")),
+      cleanLogoImage_(PixelCanvas::LoadFromPng("assets/images/supersupport_logo_clean.png")),
+      zCorpLogo24_(PixelCanvas::LoadFromPng("assets/images/z_corp_logo_24.png")),
+      zCorpLogo48_(PixelCanvas::LoadFromPng("assets/images/z_corp_logo_48.png")),
       desktopWallpapers_{{
-          PixelCanvas::LoadFromPpm("assets/images/zita_os_wallpaper_0.ppm"),
-          PixelCanvas::LoadFromPpm("assets/images/zita_os_wallpaper_1.ppm")
+          PixelCanvas::LoadFromPng("assets/images/zita_os_wallpaper_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/zita_os_wallpaper_1.png")
       }},
       dockAppIcons_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/dock_icon_cal.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/dock_icon_notes.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/dock_icon_calc.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/dock_icon_mail.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/dock_icon_browser.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/dock_icon_cal.png"),
+          PixelCanvas::LoadFromPng("assets/images/dock_icon_notes.png"),
+          PixelCanvas::LoadFromPng("assets/images/dock_icon_calc.png"),
+          PixelCanvas::LoadFromPng("assets/images/dock_icon_mail.png"),
+          PixelCanvas::LoadFromPng("assets/images/dock_icon_browser.png")
       }},
-      dockPowerIcon_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/dock_icon_power.ppm", ColorRGBA{255, 0, 255, 255})),
-      desktopFolderIcon_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/desktop_icon_folder.ppm", ColorRGBA{255, 0, 255, 255})),
-      desktopDiskIcon_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/desktop_icon_disk.ppm", ColorRGBA{255, 0, 255, 255})),
-      desktopTerminalIcon_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/desktop_icon_terminal.ppm", ColorRGBA{255, 0, 255, 255})),
-      logLogo36_(PixelCanvas::LoadFromPpmWithChromaKey("assets/images/log_logo_36.ppm", ColorRGBA{255, 0, 255, 255})),
-      logLogo22_(PixelCanvas::LoadFromPpmWithChromaKey("assets/images/log_logo_22.ppm", ColorRGBA{255, 0, 255, 255})),
-      roomEmptyImage_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/room_empty.ppm", ColorRGBA{255, 0, 255, 255})),
-      shopCartIcon_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/shop_icon_cart.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoFood20_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_food_20.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoHealth20_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_health_20.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoGuard20_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_guard_20.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoVehicle20_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_vehicle_20.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoFood32_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_food_32.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoHealth32_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_health_32.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoGuard32_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_guard_32.ppm", ColorRGBA{255, 0, 255, 255})),
-      logoVehicle32_(PixelCanvas::LoadFromPpmWithChromaKey(
-          "assets/images/logo_vehicle_32.ppm", ColorRGBA{255, 0, 255, 255})),
+      dockPowerIcon_(PixelCanvas::LoadFromPng("assets/images/dock_icon_power.png")),
+      desktopFolderIcon_(PixelCanvas::LoadFromPng("assets/images/desktop_icon_folder.png")),
+      desktopDiskIcon_(PixelCanvas::LoadFromPng("assets/images/desktop_icon_disk.png")),
+      desktopTerminalIcon_(PixelCanvas::LoadFromPng("assets/images/desktop_icon_terminal.png")),
+      logLogo36_(PixelCanvas::LoadFromPng("assets/images/log_logo_36.png")),
+      logLogo22_(PixelCanvas::LoadFromPng("assets/images/log_logo_22.png")),
+      roomEmptyImage_(PixelCanvas::LoadFromPng("assets/images/room_empty.png")),
+      shopCartIcon_(PixelCanvas::LoadFromPng("assets/images/shop_icon_cart.png")),
+      logoFood20_(PixelCanvas::LoadFromPng("assets/images/logo_food_20.png")),
+      logoHealth20_(PixelCanvas::LoadFromPng("assets/images/logo_health_20.png")),
+      logoGuard20_(PixelCanvas::LoadFromPng("assets/images/logo_guard_20.png")),
+      logoVehicle20_(PixelCanvas::LoadFromPng("assets/images/logo_vehicle_20.png")),
+      logoFood32_(PixelCanvas::LoadFromPng("assets/images/logo_food_32.png")),
+      logoHealth32_(PixelCanvas::LoadFromPng("assets/images/logo_health_32.png")),
+      logoGuard32_(PixelCanvas::LoadFromPng("assets/images/logo_guard_32.png")),
+      logoVehicle32_(PixelCanvas::LoadFromPng("assets/images/logo_vehicle_32.png")),
       homeDeskFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_desk_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_desk_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_desk_2.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_desk_3.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/home_desk_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_desk_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_desk_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_desk_3.png")
       }},
       homeLaptopFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_laptop_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_laptop_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_laptop_2.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_laptop_3.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/home_laptop_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_laptop_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_laptop_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_laptop_3.png")
       }},
       homeChairFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_chair_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_chair_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_chair_2.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_chair_3.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/home_chair_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_chair_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_chair_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_chair_3.png")
       }},
       homeBedFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_bed_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_bed_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_bed_2.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/home_bed_3.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/home_bed_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bed_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bed_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bed_3.png")
       }},
+      homeBookshelfFrames_{{
+          PixelCanvas::LoadFromPng("assets/images/home_bookshelf_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bookshelf_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bookshelf_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_bookshelf_3.png")
+      }},
+      homePlantFrames_{{
+          PixelCanvas::LoadFromPng("assets/images/home_plant_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_plant_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_plant_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/home_plant_3.png")
+      }},
+      homeWallPanelU_(PixelCanvas::LoadFromPng("assets/images/home_wall_u.png")),
+      homeWallPanelV_(PixelCanvas::LoadFromPng("assets/images/home_wall_v.png")),
       cityCarSprites_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_red_left.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_police_left.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_police_right.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_ambulance_right.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_taxi_right.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/car_green_right.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/car_red_left.png"),
+          PixelCanvas::LoadFromPng("assets/images/car_police_left.png"),
+          PixelCanvas::LoadFromPng("assets/images/car_police_right.png"),
+          PixelCanvas::LoadFromPng("assets/images/car_ambulance_right.png"),
+          PixelCanvas::LoadFromPng("assets/images/car_taxi_right.png"),
+          PixelCanvas::LoadFromPng("assets/images/car_green_right.png")
       }},
       flagEnFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_en_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_en_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_en_2.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/flag_en_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/flag_en_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/flag_en_2.png")
       }},
       flagEsFrames_{{
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_es_0.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_es_1.ppm", ColorRGBA{255, 0, 255, 255}),
-          PixelCanvas::LoadFromPpmWithChromaKey("assets/images/flag_es_2.ppm", ColorRGBA{255, 0, 255, 255})
+          PixelCanvas::LoadFromPng("assets/images/flag_es_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/flag_es_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/flag_es_2.png")
       }},
-      scratchOutlineCanvas_(280, 280),
-      homeRoomCanvas_(560, 560) {}
+      scratchOutlineCanvas_(kHomeStageCanvasSize, kHomeStageCanvasSize),
+      homeRoomCanvas_(kHomeStageCanvasSize * 2, kHomeStageCanvasSize * 2) {
+    gpuAtlasQuads_.reserve(64);
+    atlasSourceSprites_.reserve(26);
+    for (const PixelImage& frame : homeDeskFrames_)      { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeLaptopFrames_)    { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeChairFrames_)     { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeBedFrames_)       { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeBookshelfFrames_) { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homePlantFrames_)     { atlasSourceSprites_.push_back(&frame); }
+    atlasSourceSprites_.push_back(&homeWallPanelU_);
+    atlasSourceSprites_.push_back(&homeWallPanelV_);
+
+    // EN: Precompute crisp aspect-preserving 24x24 area-averaged thumbnails once at startup
+    // ES: Precalcula miniaturas nítidas 24x24 con promedio de área y proporción al iniciar
+    auto buildCrispThumb = [](const PixelImage& srcImg) -> PixelImage {
+        if (!srcImg.IsValid()) {
+            return PixelImage{};
+        }
+        constexpr int kThumbBox = 24;
+        const float scaleFactor = std::min(
+            static_cast<float>(kThumbBox) / static_cast<float>(srcImg.imageWidth),
+            static_cast<float>(kThumbBox) / static_cast<float>(srcImg.imageHeight));
+        const int fitW = std::max(1, static_cast<int>(std::lround(static_cast<float>(srcImg.imageWidth) * scaleFactor)));
+        const int fitH = std::max(1, static_cast<int>(std::lround(static_cast<float>(srcImg.imageHeight) * scaleFactor)));
+        const int padX = (kThumbBox - fitW) / 2;
+        const int padY = (kThumbBox - fitH) / 2;
+
+        PixelImage thumb;
+        thumb.imageWidth = kThumbBox;
+        thumb.imageHeight = kThumbBox;
+        thumb.pixelData.assign(static_cast<std::size_t>(kThumbBox * kThumbBox), ColorRGBA{0, 0, 0, 0});
+
+        for (int dy = 0; dy < fitH; ++dy) {
+            const int srcY0 = (dy * srcImg.imageHeight) / fitH;
+            const int srcY1 = std::max(srcY0 + 1, ((dy + 1) * srcImg.imageHeight) / fitH);
+            for (int dx = 0; dx < fitW; ++dx) {
+                const int srcX0 = (dx * srcImg.imageWidth) / fitW;
+                const int srcX1 = std::max(srcX0 + 1, ((dx + 1) * srcImg.imageWidth) / fitW);
+
+                std::uint64_t sumR = 0U;
+                std::uint64_t sumG = 0U;
+                std::uint64_t sumB = 0U;
+                std::uint64_t sumA = 0U;
+                std::uint64_t sampleCount = 0U;
+                for (int sy = srcY0; sy < srcY1; ++sy) {
+                    const std::size_t rowOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(srcImg.imageWidth);
+                    for (int sx = srcX0; sx < srcX1; ++sx) {
+                        const ColorRGBA px = srcImg.pixelData[rowOff + static_cast<std::size_t>(sx)];
+                        sumR += static_cast<std::uint64_t>(px.red) * static_cast<std::uint64_t>(px.alpha);
+                        sumG += static_cast<std::uint64_t>(px.green) * static_cast<std::uint64_t>(px.alpha);
+                        sumB += static_cast<std::uint64_t>(px.blue) * static_cast<std::uint64_t>(px.alpha);
+                        sumA += static_cast<std::uint64_t>(px.alpha);
+                        ++sampleCount;
+                    }
+                }
+                if (sampleCount == 0U || sumA == 0U) {
+                    continue;
+                }
+                const std::uint8_t outA = static_cast<std::uint8_t>(std::min<std::uint64_t>(255U, sumA / sampleCount));
+                const std::uint8_t outR = static_cast<std::uint8_t>(std::min<std::uint64_t>(255U, sumR / sumA));
+                const std::uint8_t outG = static_cast<std::uint8_t>(std::min<std::uint64_t>(255U, sumG / sumA));
+                const std::uint8_t outB = static_cast<std::uint8_t>(std::min<std::uint64_t>(255U, sumB / sumA));
+                thumb.pixelData[static_cast<std::size_t>((padY + dy) * kThumbBox + (padX + dx))] =
+                    ColorRGBA{outR, outG, outB, outA};
+            }
+        }
+        return thumb;
+    };
+    homeObjectThumbs_[0] = buildCrispThumb(homeDeskFrames_[0]);
+    homeObjectThumbs_[1] = buildCrispThumb(homeLaptopFrames_[0]);
+    homeObjectThumbs_[2] = buildCrispThumb(homeChairFrames_[0]);
+    homeObjectThumbs_[3] = buildCrispThumb(homeBedFrames_[0]);
+    homeObjectThumbs_[4] = buildCrispThumb(homeBookshelfFrames_[0]);
+    homeObjectThumbs_[5] = buildCrispThumb(homePlantFrames_[0]);
+}
 
 const PixelImage& GameRenderer::GetCompanyLogo20(const ServiceVertical vertical) const noexcept {
     switch (vertical) {
@@ -330,7 +501,8 @@ const PixelImage& GameRenderer::GetCompanyLogo32(const ServiceVertical vertical)
     return logoFood32_;
 }
 
-std::vector<int> GameRenderer::GetSortedVisibleHomeObjects(const SupportGame& game) const {
+std::vector<int> GameRenderer::GetSortedVisibleHomeObjects(const SupportGame& game,
+                                                           const bool includeShopPreview) const {
     struct SortEntry {
         int objectKind;
         int layerGroup;
@@ -372,29 +544,40 @@ std::vector<int> GameRenderer::GetSortedVisibleHomeObjects(const SupportGame& ga
 
     // EN: Floor and wall layers always sit behind standing 3D furniture
     // ES: Las capas de suelo y pared siempre van detrás de los muebles 3D
-    if (game.IsHomeItemOwned(HomeItemKind::WovenRug)) {
+    auto isItemShown = [&](const HomeItemKind itemKind) noexcept -> bool {
+        if (game.IsStandaloneBuilder()) {
+            return game.IsHomeItemOwned(itemKind);
+        }
+        return game.CanUseHomeItemInRoom(itemKind) ||
+               (includeShopPreview && game.GetShopPreviewItemKind() == static_cast<int>(itemKind));
+    };
+    if (isItemShown(HomeItemKind::WovenRug)) {
         addIfVisible(static_cast<int>(HomeItemKind::WovenRug), 0, 0);
     }
-    if (game.IsHomeItemOwned(HomeItemKind::NightWindow)) {
+    if (isItemShown(HomeItemKind::NightWindow)) {
         addIfVisible(static_cast<int>(HomeItemKind::NightWindow), 1, 0);
     }
-    if (game.IsHomeItemOwned(HomeItemKind::Bookshelf)) {
+    if (isItemShown(HomeItemKind::Bookshelf)) {
         addIfVisible(static_cast<int>(HomeItemKind::Bookshelf), 2, 0);
     }
-    if (game.IsHomeItemOwned(HomeItemKind::CozyBed)) {
+    if (isItemShown(HomeItemKind::CozyBed)) {
         addIfVisible(static_cast<int>(HomeItemKind::CozyBed), 2, 0);
     }
-    if (game.IsHomeItemOwned(HomeItemKind::PottedPlant)) {
+    if (isItemShown(HomeItemKind::PottedPlant)) {
         addIfVisible(static_cast<int>(HomeItemKind::PottedPlant), 2, 0);
     }
     // EN: Desk, chair, laptop, and custom character sort by isometric depth (tileU + tileV), then sub-layer
     // ES: Escritorio, silla, laptop y personaje se ordenan por profundidad isométrica y subcapa
-    addIfVisible(static_cast<int>(HomeItemKind::ProDeskPc), 2, 1);
-    addIfVisible(kHomePlacementChair, 2, 2);
+    if (!game.IsStandaloneBuilder() || game.IsHomeItemOwned(HomeItemKind::ProDeskPc)) {
+        addIfVisible(static_cast<int>(HomeItemKind::ProDeskPc), 2, 1);
+    }
+    if (!game.IsStandaloneBuilder() || game.IsBuilderLaptopChairShown()) {
+        addIfVisible(kHomePlacementChair, 2, 2);
+        addIfVisible(kHomePlacementLaptop, 2, 3);
+    }
     if (game.IsCharacterInHome()) {
         addIfVisible(kHomePlacementCharacter, 2, 2);
     }
-    addIfVisible(kHomePlacementLaptop, 2, 3);
 
     std::stable_sort(entries.begin(), entries.end(),
                      [](const SortEntry& lhs, const SortEntry& rhs) {
@@ -420,8 +603,10 @@ int GameRenderer::PickHomeObjectAtPixel(const SupportGame& game,
                                         const int roomOffsetY) const {
     const int scratchWidth = scratchOutlineCanvas_.GetWidth();
     const int scratchHeight = scratchOutlineCanvas_.GetHeight();
-    if (roomOffsetX < 0 || roomOffsetX >= scratchWidth ||
-        roomOffsetY < 0 || roomOffsetY >= scratchHeight) {
+    const int sampleX = roomOffsetX + kHomeStageMarginPx;
+    const int sampleY = roomOffsetY + kHomeStageMarginPx;
+    if (sampleX < 0 || sampleX >= scratchWidth ||
+        sampleY < 0 || sampleY >= scratchHeight) {
         return -1;
     }
 
@@ -429,12 +614,12 @@ int GameRenderer::PickHomeObjectAtPixel(const SupportGame& game,
     // ES: Evalúa objetos visibles de adelante hacia atrás para que gane el píxel opaco frontal
     const std::vector<int> sortedKinds = GetSortedVisibleHomeObjects(game);
     const std::size_t pixelOffset =
-        static_cast<std::size_t>((roomOffsetY * scratchWidth + roomOffsetX) * 4 + 3);
+        static_cast<std::size_t>((sampleY * scratchWidth + sampleX) * 4 + 3);
     const std::uint8_t* rawRgba = scratchOutlineCanvas_.GetRawRgbaData();
 
     for (auto it = sortedKinds.rbegin(); it != sortedKinds.rend(); ++it) {
         scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-        DrawSingleHomeObject(scratchOutlineCanvas_, 0, 0, game, *it);
+        DrawSingleHomeObject(scratchOutlineCanvas_, kHomeStageMarginPx, kHomeStageMarginPx, game, *it);
         if (rawRgba[pixelOffset] > 0) {
             return *it;
         }
@@ -447,40 +632,101 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
                                         const int roomOriginY,
                                         const SupportGame& game,
                                         const int objectKind,
-                                        const bool useHiRes) const {
+                                        const bool useHiRes,
+                                        const bool includeShopPreview) const {
     if (objectKind < 0 || static_cast<std::size_t>(objectKind) >= kHomePlacementCount) {
         return;
     }
 
     const HomeObjectPlacement placement = game.GetHomePlacementByIndex(objectKind);
     const HomeFootprint footprint = GetHomeObjectFootprint(objectKind, placement.rotationStep);
-    const PointInt centerPt = IsoFootprintToRoomCenter(placement.tileU, placement.tileV, footprint);
-    const PointInt frontCornerPt = IsoFootprintToFrontCorner(placement.tileU, placement.tileV, footprint);
+    const int gridW = game.GetHomeGridWidth();
+    const int gridD = game.GetHomeGridDepth();
+    const PointInt centerPt = IsoFootprintToRoomCenter(placement.tileU, placement.tileV, footprint, gridW, gridD);
+    const PointInt frontCornerPt = IsoFootprintToFrontCorner(placement.tileU, placement.tileV, footprint, gridW, gridD);
     const std::size_t frameIdx = static_cast<std::size_t>(placement.rotationStep & 3);
     const int hiScale = useHiRes ? 2 : 1;
+    const ColorRGBA objectTint = game.GetHomeObjectTint(objectKind);
 
-    if (objectKind == static_cast<int>(HomeItemKind::ProDeskPc)) {
-        const PixelImage& img = homeDeskFrames_[frameIdx];
-        if (img.IsValid()) {
-            const int destW = 63 * hiScale;
-            const int destH = 54 * hiScale;
+    if (const int customObjSpriteId = game.GetHomeObjectCustomSprite(objectKind); customObjSpriteId > 0) {
+        if (const PixelImage* customImg = game.GetCustomSpriteImage(customObjSpriteId)) {
+            const int maxSpan = std::max(footprint.spanU, footprint.spanV);
+            const int destW = std::clamp(customImg->imageWidth, 24, 34 * maxSpan) * hiScale;
+            const int destH = std::max(20 * hiScale,
+                                       (destW * customImg->imageHeight) / std::max(1, customImg->imageWidth));
             canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
                                    roomOriginY + frontCornerPt.posY * hiScale - destH,
-                                   destW, destH, img);
-        } else if (game.IsHomeItemOwned(HomeItemKind::ProDeskPc)) {
+                                   destW, destH, *customImg, (placement.rotationStep & 1) != 0, objectTint);
+            return;
+        }
+    }
+
+    // EN: Emit a full-resolution GPU atlas quad when GPU composite is active, or software-blit fallback
+    // ES: Emite un quad del atlas GPU en resolución completa si está activo, o blit por software de respaldo
+    auto emitAtlasOrBlit = [&](const int atlasBaseId, const PixelImage& img,
+                               const float destWLogical, const float destHLogical,
+                               const float anchorYLogical) {
+        if (useHiRes && gpuHomeComposite_) {
+            gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
+                atlasBaseId + static_cast<int>(frameIdx),
+                static_cast<float>(centerPt.posX) - destWLogical * 0.5F,
+                anchorYLogical - destHLogical,
+                destWLogical,
+                destHLogical,
+                objectTint
+            });
+            return;
+        }
+        const int destW = static_cast<int>(destWLogical * static_cast<float>(hiScale) + 0.5F);
+        const int destH = static_cast<int>(destHLogical * static_cast<float>(hiScale) + 0.5F);
+        canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
+                               roomOriginY + static_cast<int>(anchorYLogical * static_cast<float>(hiScale)) - destH,
+                               destW, destH, img, false, objectTint);
+    };
+
+    // EN: Fit sprite width exactly to the isometric footprint span (spanU + spanV) while preserving aspect ratio
+    // ES: Ajusta el ancho del sprite exactamente al rombo de celdas (spanU + spanV) manteniendo su proporción
+    auto drawFootprintFittedSprite = [&](const int atlasBaseId, const PixelImage& img) {
+        const double tileStepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+        const float destWLogical = static_cast<float>(
+            static_cast<double>(footprint.spanU + footprint.spanV) * tileStepX);
+        const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
+                                   static_cast<float>(std::max(1, img.imageWidth));
+        emitAtlasOrBlit(atlasBaseId, img, destWLogical, destHLogical, static_cast<float>(frontCornerPt.posY));
+    };
+
+    if (objectKind == static_cast<int>(HomeItemKind::ProDeskPc)) {
+        const bool showProDesk = game.CanUseHomeItemInRoom(HomeItemKind::ProDeskPc) ||
+                                 (includeShopPreview &&
+                                  game.GetShopPreviewItemKind() == static_cast<int>(HomeItemKind::ProDeskPc));
+        const PixelImage& img = homeDeskFrames_[frameIdx];
+        if (img.IsValid()) {
+            drawFootprintFittedSprite(0, img);
+        } else if (showProDesk) {
             PixelSprites::DrawHomeFurnitureItem(canvas, roomOriginX, roomOriginY,
                                                 HomeItemKind::ProDeskPc, game.GetAnimationClockSeconds());
         }
         return;
     }
+
     if (objectKind == static_cast<int>(HomeItemKind::CozyBed)) {
         const PixelImage& img = homeBedFrames_[frameIdx];
         if (img.IsValid()) {
-            const int destW = 63 * hiScale;
-            const int destH = 54 * hiScale;
-            canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
-                                   roomOriginY + frontCornerPt.posY * hiScale - destH,
-                                   destW, destH, img);
+            drawFootprintFittedSprite(12, img);
+            return;
+        }
+    }
+    if (objectKind == static_cast<int>(HomeItemKind::Bookshelf)) {
+        const PixelImage& img = homeBookshelfFrames_[frameIdx];
+        if (img.IsValid()) {
+            drawFootprintFittedSprite(16, img);
+            return;
+        }
+    }
+    if (objectKind == static_cast<int>(HomeItemKind::PottedPlant)) {
+        const PixelImage& img = homePlantFrames_[frameIdx];
+        if (img.IsValid()) {
+            drawFootprintFittedSprite(20, img);
             return;
         }
     }
@@ -495,11 +741,11 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
                                    placement.tileV >= deskPos.tileV &&
                                    placement.tileV < deskPos.tileV + deskFoot.spanV);
             const int laptopOffsetY = isOnDesk ? -12 : 4;
-            const int destW = 14 * hiScale;
-            const int destH = 15 * hiScale;
-            canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
-                                   roomOriginY + (centerPt.posY + laptopOffsetY) * hiScale - destH,
-                                   destW, destH, img);
+            const float destWLogical = 14.0F;
+            const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
+                                       static_cast<float>(std::max(1, img.imageWidth));
+            emitAtlasOrBlit(4, img, destWLogical, destHLogical,
+                            static_cast<float>(centerPt.posY + laptopOffsetY));
         } else {
             PixelSprites::DrawStarterLaptop(canvas, roomOriginX, roomOriginY, game.GetAnimationClockSeconds());
         }
@@ -508,11 +754,10 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
     if (objectKind == kHomePlacementChair) {
         const PixelImage& img = homeChairFrames_[frameIdx];
         if (img.IsValid()) {
-            const int destW = 16 * hiScale;
-            const int destH = 24 * hiScale;
-            canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
-                                   roomOriginY + (centerPt.posY + 4) * hiScale - destH,
-                                   destW, destH, img);
+            const float destWLogical = 19.0F;
+            const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
+                                       static_cast<float>(std::max(1, img.imageWidth));
+            emitAtlasOrBlit(8, img, destWLogical, destHLogical, static_cast<float>(centerPt.posY + 4));
         }
         return;
     }
@@ -556,14 +801,91 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
                                          const int roomOriginY,
                                          const SupportGame& game,
                                          const int highlightedObjectKind,
-                                         const bool useHiRes) const {
+                                         const bool useHiRes,
+                                         const bool includeShopPreview) const {
     const HomeWallEdgeTarget hoveredEdge = game.IsHomeBuildMode()
         ? game.GetHoveredBuildEdge()
         : HomeWallEdgeTarget{};
 
+    const int gridW = game.GetHomeGridWidth();
+    const int gridD = game.GetHomeGridDepth();
     const bool isHiRes = useHiRes;
     auto blitScratch2x = [&]() {
-        BlitCanvasScale2x(canvas, roomOriginX, roomOriginY, scratchOutlineCanvas_);
+        BlitCanvasScale2x(canvas, isHiRes ? 0 : roomOriginX, isHiRes ? 0 : roomOriginY, scratchOutlineCanvas_);
+    };
+
+    auto drawWallWithCustomSprites = [&](PixelCanvas& targetCanvas, const int originX, const int originY,
+                                         const bool isVerticalV, const int edgeIdx, const int spanIdx,
+                                         const HomeWallSegment& wallSeg, const bool isHovered) {
+        if (wallSeg.kind == WallSegmentKind::None) {
+            return;
+        }
+        const double startU = isVerticalV ? static_cast<double>(edgeIdx) : static_cast<double>(spanIdx);
+        const double startV = isVerticalV ? static_cast<double>(spanIdx) : static_cast<double>(edgeIdx);
+        const double endU = isVerticalV ? static_cast<double>(edgeIdx) : static_cast<double>(spanIdx + 1);
+        const double endV = isVerticalV ? static_cast<double>(spanIdx + 1) : static_cast<double>(edgeIdx);
+        const PointInt botLeftOff = IsoGridEdgeToRoomOffset(startU, startV, gridW, gridD);
+        const PointInt botRightOff = IsoGridEdgeToRoomOffset(endU, endV, gridW, gridD);
+
+        if (isHiRes && gpuHomeComposite_ && !isHovered &&
+            wallSeg.kind == WallSegmentKind::SolidWall &&
+            wallSeg.wallpaper == WallpaperStyleKind::CreamPlaster &&
+            wallSeg.customWallSpriteId == 0 && wallSeg.customWallpaperSpriteId == 0) {
+            const PixelImage& panelImg = isVerticalV ? homeWallPanelV_ : homeWallPanelU_;
+            if (panelImg.IsValid()) {
+                const float midXLogical = 0.5F * static_cast<float>(botLeftOff.posX + botRightOff.posX);
+                const float maxBotYLogical = static_cast<float>(std::max(botLeftOff.posY, botRightOff.posY));
+                constexpr float kPanelWidthLogical = 14.8F;
+                const float panelHeightLogical = (static_cast<float>(panelImg.imageHeight) * kPanelWidthLogical) /
+                                                 static_cast<float>(std::max(1, panelImg.imageWidth));
+                gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
+                    isVerticalV ? 25 : 24,
+                    midXLogical - kPanelWidthLogical * 0.5F,
+                    maxBotYLogical - panelHeightLogical,
+                    kPanelWidthLogical,
+                    panelHeightLogical,
+                    wallSeg.wallTint
+                });
+                return;
+            }
+        }
+
+        PixelSprites::DrawIsoWallSegment(
+            targetCanvas, originX, originY, isVerticalV, edgeIdx, spanIdx,
+            wallSeg, isHovered, gridW, gridD);
+        const int wallH = (wallSeg.kind == WallSegmentKind::HalfWall) ? kHomeHalfWallHeightPx : kHomeWallHeightPx;
+        const PointInt botLeft{originX + botLeftOff.posX, originY + botLeftOff.posY};
+        const PointInt botRight{originX + botRightOff.posX, originY + botRightOff.posY};
+        const PointInt topLeft{botLeft.posX, botLeft.posY - wallH};
+        const PointInt topRight{botRight.posX, botRight.posY - wallH};
+        const ColorRGBA activeTint = (wallSeg.customWallpaperSpriteId > 0)
+            ? wallSeg.wallpaperTint
+            : wallSeg.wallTint;
+        const ColorRGBA wallTint{
+            static_cast<std::uint8_t>((activeTint.red * (isVerticalV ? 225 : 255)) / 255),
+            static_cast<std::uint8_t>((activeTint.green * (isVerticalV ? 225 : 255)) / 255),
+            static_cast<std::uint8_t>((activeTint.blue * (isVerticalV ? 232 : 255)) / 255),
+            activeTint.alpha
+        };
+        const int spriteId = (wallSeg.customWallpaperSpriteId > 0)
+            ? wallSeg.customWallpaperSpriteId
+            : wallSeg.customWallSpriteId;
+        if (spriteId > 0) {
+            if (const PixelImage* wallImg = game.GetCustomSpriteImage(spriteId)) {
+                targetCanvas.BlitTexturedQuad(topLeft, topRight, botRight, botLeft, *wallImg, wallTint);
+                return;
+            }
+        }
+        // EN: Apply Color Swap tint to procedural wall segment bounding box
+        // ES: Aplica tinte de Color Swap al segmento de pared procedural
+        if (activeTint.red != 255 || activeTint.green != 255 || activeTint.blue != 255) {
+            const int minX = std::min(topLeft.posX, topRight.posX);
+            const int maxX = std::max(botLeft.posX, botRight.posX);
+            const int minY = std::min(topLeft.posY, topRight.posY);
+            const int maxY = std::max(botLeft.posY, botRight.posY);
+            targetCanvas.ApplyColorTintToRect(
+                RectInt{minX, minY, maxX - minX + 1, maxY - minY + 1}, activeTint);
+        }
     };
 
     // EN: Draw back perimeter walls (v=0 and u=0) behind rugs, windows, and all furniture
@@ -572,40 +894,41 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
     }
     PixelCanvas& backWallTarget = isHiRes ? scratchOutlineCanvas_ : canvas;
-    const int backWallOriginX = isHiRes ? 0 : roomOriginX;
-    const int backWallOriginY = isHiRes ? 0 : roomOriginY;
-    for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+    const int backWallOriginX = roomOriginX;
+    const int backWallOriginY = roomOriginY;
+    for (int spanIdx = 0; spanIdx < gridW; ++spanIdx) {
         const bool hoverBackU = hoveredEdge.isValid && !hoveredEdge.isVerticalV &&
                                 hoveredEdge.edgeIndex == 0 && hoveredEdge.spanIndex == spanIdx;
-        PixelSprites::DrawIsoWallSegment(
-            backWallTarget, backWallOriginX, backWallOriginY, false, 0, spanIdx,
-            game.GetHomeWallU(0, spanIdx), hoverBackU);
-
+        drawWallWithCustomSprites(backWallTarget, backWallOriginX, backWallOriginY,
+                                  false, 0, spanIdx, game.GetHomeWallU(0, spanIdx), hoverBackU);
+    }
+    for (int spanIdx = 0; spanIdx < gridD; ++spanIdx) {
         const bool hoverBackV = hoveredEdge.isValid && hoveredEdge.isVerticalV &&
                                 hoveredEdge.edgeIndex == 0 && hoveredEdge.spanIndex == spanIdx;
-        PixelSprites::DrawIsoWallSegment(
-            backWallTarget, backWallOriginX, backWallOriginY, true, 0, spanIdx,
-            game.GetHomeWallV(0, spanIdx), hoverBackV);
+        drawWallWithCustomSprites(backWallTarget, backWallOriginX, backWallOriginY,
+                                  true, 0, spanIdx, game.GetHomeWallV(0, spanIdx), hoverBackV);
     }
     if (isHiRes) {
         blitScratch2x();
     }
 
-    // EN: Build unified Painter's Algorithm list mixing furniture objects and interior walls
-    // ES: Construye lista unificada del algoritmo del pintor mezclando muebles y paredes interiores
+    // EN: Build unified Painter's Algorithm list mixing furniture objects, custom sprite objects, and interior walls
+    // ES: Construye lista unificada del algoritmo del pintor mezclando muebles, sprites y paredes interiores
     struct RenderDrawEntry {
         bool isWall{false};
         bool isVerticalV{false};
         int edgeIndex{0};
         int spanIndex{0};
         int objectKind{-1};
+        int customSpriteObjectIndex{-1};
         int layerGroup{0};
         int isoDepth{0};
     };
 
     std::vector<RenderDrawEntry> drawQueue;
-    const std::vector<int> sortedKinds = GetSortedVisibleHomeObjects(game);
-    drawQueue.reserve(sortedKinds.size() + 32);
+    const std::vector<int> sortedKinds = GetSortedVisibleHomeObjects(game, includeShopPreview);
+    const auto& customObjects = game.GetCustomSpriteObjects();
+    drawQueue.reserve(sortedKinds.size() + customObjects.size() + 32);
 
     for (const int objectKind : sortedKinds) {
         const HomeObjectPlacement placement = game.GetHomePlacementByIndex(objectKind);
@@ -615,20 +938,30 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         const int layerGroup = (objectKind == static_cast<int>(HomeItemKind::WovenRug))
             ? 0
             : (objectKind == static_cast<int>(HomeItemKind::NightWindow) ? 1 : 2);
-        drawQueue.push_back(RenderDrawEntry{false, false, 0, 0, objectKind, layerGroup, depth});
+        drawQueue.push_back(RenderDrawEntry{false, false, 0, 0, objectKind, -1, layerGroup, depth});
+    }
+    for (std::size_t customIdx = 0; customIdx < customObjects.size(); ++customIdx) {
+        const CustomSpriteObjectPlacement& customObj = customObjects[customIdx];
+        const int depth = 2 * customObj.tileU + 2 * customObj.tileV + 2 + 4 * customObj.layerOffset;
+        drawQueue.push_back(RenderDrawEntry{
+            false, false, 0, 0, -1, static_cast<int>(customIdx), 2, depth});
     }
 
-    for (int edgeIdx = 1; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
-        for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+    for (int edgeIdx = 1; edgeIdx <= gridD; ++edgeIdx) {
+        for (int spanIdx = 0; spanIdx < gridW; ++spanIdx) {
             const HomeWallSegment wallU = game.GetHomeWallU(edgeIdx, spanIdx);
             if (wallU.kind != WallSegmentKind::None) {
                 const int depth = 2 * spanIdx + 2 * edgeIdx + 1;
-                drawQueue.push_back(RenderDrawEntry{true, false, edgeIdx, spanIdx, -1, 2, depth});
+                drawQueue.push_back(RenderDrawEntry{true, false, edgeIdx, spanIdx, -1, -1, 2, depth});
             }
+        }
+    }
+    for (int edgeIdx = 1; edgeIdx <= gridW; ++edgeIdx) {
+        for (int spanIdx = 0; spanIdx < gridD; ++spanIdx) {
             const HomeWallSegment wallV = game.GetHomeWallV(edgeIdx, spanIdx);
             if (wallV.kind != WallSegmentKind::None) {
                 const int depth = 2 * edgeIdx + 2 * spanIdx + 1;
-                drawQueue.push_back(RenderDrawEntry{true, true, edgeIdx, spanIdx, -1, 2, depth});
+                drawQueue.push_back(RenderDrawEntry{true, true, edgeIdx, spanIdx, -1, -1, 2, depth});
             }
         }
     }
@@ -655,23 +988,46 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
                                    hoveredEdge.spanIndex == entry.spanIndex;
             if (isHiRes) {
                 scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-                PixelSprites::DrawIsoWallSegment(
-                    scratchOutlineCanvas_, 0, 0,
-                    entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
-                    wallSeg, isHovered);
+                drawWallWithCustomSprites(scratchOutlineCanvas_, roomOriginX, roomOriginY,
+                                          entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
+                                          wallSeg, isHovered);
                 blitScratch2x();
             } else {
-                PixelSprites::DrawIsoWallSegment(
-                    canvas, roomOriginX, roomOriginY,
-                    entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
-                    wallSeg, isHovered);
+                drawWallWithCustomSprites(canvas, roomOriginX, roomOriginY,
+                                          entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
+                                          wallSeg, isHovered);
+            }
+        } else if (entry.customSpriteObjectIndex >= 0) {
+            const CustomSpriteObjectPlacement& customObj =
+                customObjects[static_cast<std::size_t>(entry.customSpriteObjectIndex)];
+            if (const PixelImage* customImg = game.GetCustomSpriteImage(customObj.spriteId)) {
+                const int hiScale = isHiRes ? 2 : 1;
+                const HomeFootprint singleTile{1, 1};
+                const PointInt centerPt = IsoFootprintToRoomCenter(
+                    customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
+                const PointInt frontCornerPt = IsoFootprintToFrontCorner(
+                    customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
+                const int destW = std::clamp(
+                    (customImg->imageWidth * customObj.scalePercent) / 100, 18, 48) * hiScale;
+                const int destH = std::max(18 * hiScale,
+                    (destW * customImg->imageHeight) / std::max(1, customImg->imageWidth));
+                const int drawX = roomOriginX * hiScale + centerPt.posX * hiScale - destW / 2;
+                const int drawY = roomOriginY * hiScale + frontCornerPt.posY * hiScale - destH;
+                canvas.BlitImageScaled(drawX, drawY, destW, destH, *customImg,
+                                       (customObj.rotationStep & 1) != 0, customObj.tintColor);
+                if (entry.customSpriteObjectIndex == game.GetSelectedCustomObjectIndex()) {
+                    canvas.DrawRect(RectInt{drawX - 1, drawY - 1, destW + 2, destH + 2}, kSnesGlobeSpecular);
+                }
             }
         } else {
-            DrawSingleHomeObject(canvas, roomOriginX, roomOriginY, game, entry.objectKind, isHiRes);
+            const int hiScale = isHiRes ? 2 : 1;
+            DrawSingleHomeObject(canvas, roomOriginX * hiScale, roomOriginY * hiScale,
+                                 game, entry.objectKind, isHiRes, includeShopPreview);
             // EN: Draw contour immediately after its object so foreground objects occlude hidden parts
             // ES: Dibuja el contorno justo tras el objeto para que objetos frontales oculten lo tapado
             if (entry.objectKind == highlightedObjectKind) {
-                DrawSelectedObjectContour(canvas, roomOriginX, roomOriginY, game, entry.objectKind, isHiRes);
+                DrawSelectedObjectContour(canvas, roomOriginX * hiScale, roomOriginY * hiScale,
+                                          game, entry.objectKind, isHiRes);
             }
         }
     }
@@ -690,7 +1046,7 @@ void GameRenderer::DrawSelectedObjectContour(PixelCanvas& canvas,
     // EN: Render only the selected object onto a transparent scratch buffer to extract its exact silhouette
     // ES: Renderiza solo el objeto seleccionado en un lienzo temporal para extraer su silueta exacta
     scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    DrawSingleHomeObject(scratchOutlineCanvas_, 0, 0, game, objectKind);
+    DrawSingleHomeObject(scratchOutlineCanvas_, kHomeStageMarginPx, kHomeStageMarginPx, game, objectKind);
 
     // EN: Draw a delicate half-alpha white 1px outer contour around every opaque pixel of the silhouette
     // ES: Dibuja un contorno blanco fino semitransparente alrededor de toda la silueta del objeto
@@ -713,9 +1069,13 @@ void GameRenderer::DrawSelectedObjectContour(PixelCanvas& canvas,
             if (hasOpaqueAlpha(pyX - 1, pyY) || hasOpaqueAlpha(pyX + 1, pyY) ||
                 hasOpaqueAlpha(pyX, pyY - 1) || hasOpaqueAlpha(pyX, pyY + 1)) {
                 if (hiScale == 2) {
-                    canvas.FillRect(RectInt{roomOriginX + pyX * 2, roomOriginY + pyY * 2, 2, 2}, kThinWhiteContour);
+                    canvas.FillRect(
+                        RectInt{roomOriginX + (pyX - kHomeStageMarginPx) * 2,
+                                roomOriginY + (pyY - kHomeStageMarginPx) * 2, 2, 2},
+                        kThinWhiteContour);
                 } else {
-                    canvas.PutPixel(roomOriginX + pyX, roomOriginY + pyY, kThinWhiteContour);
+                    canvas.PutPixel(roomOriginX + (pyX - kHomeStageMarginPx),
+                                    roomOriginY + (pyY - kHomeStageMarginPx), kThinWhiteContour);
                 }
             }
         }
@@ -726,50 +1086,96 @@ std::vector<UiHitBox> GameRenderer::Render(PixelCanvas& canvas,
                                            const SupportGame& game,
                                            const PointInt mouseCanvasPos) const {
     std::vector<UiHitBox> hitBoxes;
+    const auto& stack = game.GetWindowStack();
+    if (stack.empty()) {
+        return hitBoxes;
+    }
 
-    const GameScreenState activeScreen = game.GetScreenState();
-    if (activeScreen == GameScreenState::PressAnyKey) {
-        RenderPressAnyKey(canvas, game, hitBoxes);
-    } else if (activeScreen == GameScreenState::LanguageSelect) {
-        RenderLanguageSelect(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::TitleScreen) {
-        RenderTitleScreen(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::PlayerHome) {
-        RenderPlayerHome(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::HomeShop) {
-        RenderHomeShop(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::SaveSlots) {
-        RenderSaveSlots(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::NewGameMenu) {
-        RenderNewGameMenu(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::CreationMode) {
-        RenderCreationMode(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::OptionsMenu) {
-        RenderOptionsMenu(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::PcDesktop) {
-        RenderPcDesktop(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::LoGClockIn) {
-        RenderLoGClockIn(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::LoGDashboard) {
-        RenderLoGDashboard(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::FreeModeSetup) {
-        RenderFreeModeSetup(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::StoryMode) {
-        RenderStoryMode(canvas, game, mouseCanvasPos, hitBoxes);
-    } else if (activeScreen == GameScreenState::VisualDialogue) {
-        RenderVisualDialogue(canvas, game, mouseCanvasPos, hitBoxes);
-    } else {
-        RenderShiftWorkspace(canvas, game, mouseCanvasPos, hitBoxes);
+    // EN: Find the bottommost opaque window in the stack so transparent modals composite over it
+    // ES: Busca la ventana opaca inferior en la pila para componer modales transparentes encima
+    std::size_t startLayerIdx = stack.size() - 1;
+    while (startLayerIdx > 0 && stack[startLayerIdx].transparentOverlay) {
+        --startLayerIdx;
+    }
 
-        if (game.GetActiveNavTab() == 0 || game.GetActiveNavTab() == 2) {
-            RenderMetricsOverlay(canvas, game, mouseCanvasPos, hitBoxes);
+    auto renderLayerScreen = [&](const GameScreenState screenToRender) {
+        switch (screenToRender) {
+            case GameScreenState::PressAnyKey:
+                RenderPressAnyKey(canvas, game, hitBoxes);
+                break;
+            case GameScreenState::LanguageSelect:
+                RenderLanguageSelect(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::TitleScreen:
+                RenderTitleScreen(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::PlayerHome:
+            case GameScreenState::CityLocationView:
+            case GameScreenState::RoomBuilder:
+                RenderPlayerHome(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::CityMap:
+                RenderCityMap(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::HomeShop:
+                RenderHomeShop(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::SaveSlots:
+                RenderSaveSlots(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::NewGameMenu:
+                RenderNewGameMenu(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::CreationMode:
+                RenderCreationMode(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::OptionsMenu:
+                RenderOptionsMenu(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::PcDesktop:
+                RenderPcDesktop(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::LoGClockIn:
+                RenderLoGClockIn(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::LoGDashboard:
+                RenderLoGDashboard(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::FreeModeSetup:
+                RenderFreeModeSetup(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::StoryMode:
+                RenderStoryMode(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::VisualDialogue:
+                RenderVisualDialogue(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
+            case GameScreenState::PlayingShift:
+                RenderShiftWorkspace(canvas, game, mouseCanvasPos, hitBoxes);
+                if (game.GetActiveNavTab() == 0 || game.GetActiveNavTab() == 2) {
+                    RenderMetricsOverlay(canvas, game, mouseCanvasPos, hitBoxes);
+                } else if (game.GetActiveNavTab() == 3) {
+                    DrawSopFlowchartWindow(
+                        canvas, game, mouseCanvasPos, hitBoxes,
+                        RectInt{kNavSidebarWidth + 8, 22, 522, 286},
+                        UiHitTargetKind::NavTab, 1);
+                }
+                break;
+            case GameScreenState::Paused:
+            case GameScreenState::ShiftSummary:
+            case GameScreenState::WeeklySummary:
+                RenderModalOverlay(canvas, game, mouseCanvasPos, hitBoxes);
+                break;
         }
+    };
 
-        if (activeScreen == GameScreenState::Paused ||
-            activeScreen == GameScreenState::ShiftSummary ||
-            activeScreen == GameScreenState::WeeklySummary) {
-            RenderModalOverlay(canvas, game, mouseCanvasPos, hitBoxes);
+    for (std::size_t layerIdx = startLayerIdx; layerIdx < stack.size(); ++layerIdx) {
+        if (stack[layerIdx].blocksInputBelow) {
+            // EN: Topmost blocking layer clears lower hitBoxes so clicks never bleed through
+            // ES: La capa superior bloqueante limpia hitBoxes inferiores para evitar clics fantasmas
+            hitBoxes.clear();
         }
+        renderLayerScreen(stack[layerIdx].screenState);
     }
 
     RenderCheatConsoleOverlay(canvas, game);
@@ -951,12 +1357,12 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
     }
 
     constexpr int kMenuBaseX = 28;
-    constexpr int kMenuBaseY = 79;
+    constexpr int kMenuBaseY = 66;
     constexpr int kCollapsedW = 172;
     constexpr int kExpandedW = 256;
-    constexpr int kBtnH = 34;
-    constexpr int kBtnGap = 8;
-    constexpr int kMenuTotalH = 5 * kBtnH + 4 * kBtnGap;
+    constexpr int kBtnH = 31;
+    constexpr int kBtnGap = 6;
+    constexpr int kMenuTotalH = 6 * kBtnH + 5 * kBtnGap;
     constexpr int kMenuCenterY = kMenuBaseY + kMenuTotalH / 2;
 
     // EN: Floating transparent SuperSupport logo to the right of options, vertically centered with them
@@ -978,12 +1384,13 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
         std::string_view englishSubtitle;
         UiHitTargetKind targetKind;
     };
-    static constexpr std::array<TitleMenuOption, 5> kMenuOptions = {{
-        {"NUEVA PARTIDA",  "NEW GAME",       "Modo Libre o Modo Historia",   "Free Mode or Story Mode",      UiHitTargetKind::OpenNewGameMenu},
-        {"CARGAR PARTIDA", "LOAD GAME",      "Elige entre tus snapshots",    "Choose from your snapshots",   UiHitTargetKind::OpenSaveSlots},
-        {"MODO CREACIÓN",  "CREATION MODE",  "Mi Casa, Tienda y escenarios", "Home, Shop and scenarios",     UiHitTargetKind::OpenCreationMode},
-        {"OPCIONES",       "OPTIONS",        "Audio y ajustes del sistema",  "Audio and system settings",    UiHitTargetKind::OpenOptionsMenu},
-        {"SALIR",          "QUIT",           "Cerrar SuperSupport",          "Close SuperSupport",           UiHitTargetKind::QuitGameBtn}
+    static constexpr std::array<TitleMenuOption, 6> kMenuOptions = {{
+        {"NUEVA PARTIDA",  "NEW GAME",       "Modo Libre o Modo Historia",     "Free Mode or Story Mode",      UiHitTargetKind::OpenNewGameMenu},
+        {"CARGAR PARTIDA", "LOAD GAME",      "Elige entre tus snapshots",      "Choose from your snapshots",   UiHitTargetKind::OpenSaveSlots},
+        {"CONSTRUCTOR",    "BUILDER",        "Crear lugares, parques y salas", "Build places, parks & rooms",  UiHitTargetKind::OpenRoomBuilder},
+        {"MODO CREACIÓN",  "CREATION MODE",  "Mi Casa, Tienda y escenarios",   "Home, Shop and scenarios",     UiHitTargetKind::OpenCreationMode},
+        {"OPCIONES",       "OPTIONS",        "Audio y ajustes del sistema",    "Audio and system settings",    UiHitTargetKind::OpenOptionsMenu},
+        {"SALIR",          "QUIT",           "Cerrar SuperSupport",            "Close SuperSupport",           UiHitTargetKind::QuitGameBtn}
     }};
 
     const GameLanguage lang = game.GetLanguage();
@@ -1028,22 +1435,12 @@ void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& g
     }
 
     const GameLanguage lang = game.GetLanguage();
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 46}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 46, kCanvasWidth, 2}, kActiveBlue);
-    canvas.DrawText(20, 10,
-                    PickLangText(lang, "MODO LIBRE - CREA TU PERSONAJE Y REGLAS", "FREE MODE - CREATE CHARACTER & RULES"),
-                    ColorRGBA{248, 250, 252, 255}, 1);
-    canvas.DrawText(20, 26,
-                    PickLangText(lang, "Personaliza tu agente, servicio y parámetros de la partida.",
-                                 "Customize your agent, service vertical and match parameters."),
-                    ColorRGBA{148, 163, 184, 255}, 1);
-
-    const RectInt backBtn{kCanvasWidth - 84, 12, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, ColorRGBA{148, 163, 184, 255});
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{248, 250, 252, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackToTitle, 0});
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "MODO LIBRE - CREA TU PERSONAJE Y REGLAS", "FREE MODE - CREATE CHARACTER & RULES"),
+        PickLangText(lang, "Personaliza tu agente, servicio y parámetros de la partida.",
+                     "Customize your agent, service vertical and match parameters."),
+        mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
 
     const FreeModeSettings& cfg = game.GetFreeSettings();
 
@@ -1210,21 +1607,12 @@ void GameRenderer::RenderStoryMode(PixelCanvas& canvas, const SupportGame& game,
     canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, ColorRGBA{10, 15, 36, 150});
 
     const GameLanguage lang = game.GetLanguage();
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 50}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 50, kCanvasWidth, 2}, kYellowWidget);
-    canvas.DrawText(24, 12, PickLangText(lang, "MODO HISTORIA - ELIGE TU PERSONAJE", "STORY MODE - CHOOSE YOUR CHARACTER"),
-                    kYellowWidget, 1);
-    canvas.DrawText(24, 28,
-                    PickLangText(lang, "Cada protagonista tiene su propia historia y motivación para trabajar.",
-                                 "Each protagonist has their own backstory and motivation to work."),
-                    ColorRGBA{203, 213, 225, 255}, 1);
-
-    const RectInt backBtn{kCanvasWidth - 88, 14, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, ColorRGBA{148, 163, 184, 255});
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{248, 250, 252, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackToTitle, 0});
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "MODO HISTORIA - ELIGE TU PERSONAJE", "STORY MODE - CHOOSE YOUR CHARACTER"),
+        PickLangText(lang, "Cada protagonista tiene su propia historia y motivación para trabajar.",
+                     "Each protagonist has their own backstory and motivation to work."),
+        mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
 
     struct StoryCharCard {
         StoryCharacter character;
@@ -1324,22 +1712,21 @@ void GameRenderer::RenderVisualDialogue(PixelCanvas& canvas, const SupportGame& 
 
     // EN: Top bar with scene progress and Skip Entire Scene button
     // ES: Barra superior con progreso de la escena y botón para saltar toda la conversación
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 34}, ColorRGBA{15, 23, 42, 225});
-    canvas.FillRect(RectInt{0, 34, kCanvasWidth, 2}, kYellowWidget);
+    const RectInt topBar{8, 4, kCanvasWidth - 16, 32};
+    DrawSnesGlobePanel(canvas, topBar, false);
     const std::string progressText =
         std::string(PickLangText(lang, "HISTORIA  •  Diálogo ", "STORY  •  Dialogue ")) +
         std::to_string(engine.GetCurrentNodeNumber()) + "/" +
         std::to_string(engine.GetTotalNodes());
-    canvas.DrawText(16, 12, progressText, kYellowWidget, 1);
+    DrawSnesShadowText(canvas, topBar.posX + 12, topBar.posY + 11, progressText, kYellowWidget);
 
-    const RectInt skipAllBtn{kCanvasWidth - 108, 6, 94, 22};
+    const RectInt skipAllBtn{topBar.posX + topBar.width - 104, topBar.posY + 5, 94, 22};
     const bool skipHover = skipAllBtn.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(skipAllBtn, skipHover ? kRedDanger : ColorRGBA{51, 65, 85, 255});
-    canvas.DrawRoundedRect(skipAllBtn, ColorRGBA{148, 163, 184, 255});
+    DrawSnesTintedPanel(canvas, skipAllBtn, skipHover ? kRedDanger : kSnesGlobeSlotFill, skipHover);
     const std::string_view skipAllLabel = PickLangText(lang, "SALTAR >>", "SKIP >>");
     const int skipAllW = canvas.MeasureTextWidth(skipAllLabel, 1);
-    canvas.DrawText(skipAllBtn.posX + (skipAllBtn.width - skipAllW) / 2, skipAllBtn.posY + 7,
-                    skipAllLabel, ColorRGBA{255, 255, 255, 255}, 1);
+    DrawSnesShadowText(canvas, skipAllBtn.posX + (skipAllBtn.width - skipAllW) / 2, skipAllBtn.posY + 7,
+                       skipAllLabel, ColorRGBA{255, 255, 255, 255});
     hitBoxes.push_back(UiHitBox{skipAllBtn, UiHitTargetKind::DialogueSkipAllBtn, 0});
 
     if (node == nullptr) {
@@ -1472,36 +1859,91 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             }
         }
     }
-    // EN: Render the 280x280 base room & floor into scratch, upscale 2x into 560x560 homeRoomCanvas_ for Hi-Bit sprites
-    // ES: Renderiza la habitación base 280x280, la escala 2x a homeRoomCanvas_ 560x560 y dibuja sprites Hi-Bit
+    gpuAtlasQuads_.clear();
+    // EN: Render the room & floor into 420x420 scratch, upscale 2x into 840x840 homeRoomCanvas_
+    // ES: Renderiza la habitación base en 420x420, la escala 2x a homeRoomCanvas_ 840x840
     const float homeZoom = game.GetHomeZoomLevel();
-    const int roomOriginX = 0;
-    const int roomOriginY = 0;
+    const int gridW = game.GetHomeGridWidth();
+    const int gridD = game.GetHomeGridDepth();
+    const bool useClosedBaseImage = (!game.IsRoomOpenArea() && gridW == kHomeGridTiles && gridD == kHomeGridTiles);
+    const int roomOriginX = kHomeStageMarginPx;
+    const int roomOriginY = kHomeStageMarginPx;
     scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    if (roomEmptyImage_.IsValid()) {
+    if (useClosedBaseImage && roomEmptyImage_.IsValid()) {
         scratchOutlineCanvas_.BlitImage(roomOriginX, roomOriginY, roomEmptyImage_);
     }
     PixelSprites::DrawCustomTileFloorGrid(scratchOutlineCanvas_, roomOriginX, roomOriginY,
-                                          game.GetEquippedFloor(), game.GetHomeTileFloorGrid());
+                                          game.GetEquippedFloor(), game.GetHomeTileFloorGrid(),
+                                          gridW, gridD, !useClosedBaseImage);
+
+    // EN: Overlay any per-tile custom image sprites & Color Swap tints mapped onto the isometric floor diamonds
+    // ES: Superpone sprites personalizados y tintes de Color Swap sobre los rombos isométricos del suelo
+    for (int tileU = 0; tileU < gridW; ++tileU) {
+        for (int tileV = 0; tileV < gridD; ++tileV) {
+            const int tileSpriteId = game.GetHomeCustomTileSprite(tileU, tileV);
+            const ColorRGBA tileTint = game.GetHomeTileTint(tileU, tileV);
+            const bool hasTint = (tileTint.red != 255 || tileTint.green != 255 || tileTint.blue != 255);
+            if (tileSpriteId <= 0 && !hasTint) {
+                continue;
+            }
+            const PointInt offTop = IsoGridEdgeToRoomOffset(static_cast<double>(tileU), static_cast<double>(tileV), gridW, gridD);
+            const PointInt offRight = IsoGridEdgeToRoomOffset(static_cast<double>(tileU + 1), static_cast<double>(tileV), gridW, gridD);
+            const PointInt offBot = IsoGridEdgeToRoomOffset(static_cast<double>(tileU + 1), static_cast<double>(tileV + 1), gridW, gridD);
+            const PointInt offLeft = IsoGridEdgeToRoomOffset(static_cast<double>(tileU), static_cast<double>(tileV + 1), gridW, gridD);
+            const PointInt pTop{roomOriginX + offTop.posX, roomOriginY + offTop.posY};
+            const PointInt pRight{roomOriginX + offRight.posX, roomOriginY + offRight.posY};
+            const PointInt pBot{roomOriginX + offBot.posX, roomOriginY + offBot.posY};
+            const PointInt pLeft{roomOriginX + offLeft.posX, roomOriginY + offLeft.posY};
+            if (tileSpriteId > 0) {
+                if (const PixelImage* tileImg = game.GetCustomSpriteImage(tileSpriteId)) {
+                    scratchOutlineCanvas_.BlitTexturedQuad(pTop, pRight, pBot, pLeft, *tileImg, tileTint);
+                    continue;
+                }
+            }
+            if (hasTint) {
+                const int minX = std::max(0, pLeft.posX);
+                const int maxX = std::min(scratchOutlineCanvas_.GetWidth() - 1, pRight.posX);
+                const int minY = std::max(0, pTop.posY);
+                const int maxY = std::min(scratchOutlineCanvas_.GetHeight() - 1, pBot.posY);
+                const float halfW = std::max(1.0F, static_cast<float>(pRight.posX - pLeft.posX) * 0.5F);
+                const float halfH = std::max(1.0F, static_cast<float>(pBot.posY - pTop.posY) * 0.5F);
+                const float centerX = static_cast<float>(pTop.posX);
+                const float centerY = static_cast<float>(pLeft.posY);
+                for (int py = minY; py <= maxY; ++py) {
+                    for (int px = minX; px <= maxX; ++px) {
+                        const float normDist = std::abs(static_cast<float>(px) - centerX) / halfW +
+                                               std::abs(static_cast<float>(py) - centerY) / halfH;
+                        if (normDist <= 1.02F) {
+                            scratchOutlineCanvas_.ApplyColorTintToRect(RectInt{px, py, 1, 1}, tileTint);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     const bool editMode = game.IsHomeEditMode();
     const bool buildMode = game.IsHomeBuildMode();
     const int heldObject = game.GetSelectedEditObject();
     if (editMode || buildMode) {
-        // EN: Render strict 9x9 isometric tile grid on the floor beneath objects and highlight active tile/edge
-        // ES: Renderiza la cuadrícula isométrica 9x9 sobre el suelo y resalta la celda o borde activo
+        // EN: Render isometric tile grid on the floor beneath objects and highlight active tile/edge
+        // ES: Renderiza la cuadrícula isométrica sobre el suelo y resalta la celda o borde activo
         auto isoVertex = [&](const int edgeU, const int edgeV) -> PointInt {
             const PointInt offset = IsoGridEdgeToRoomOffset(
-                static_cast<double>(edgeU), static_cast<double>(edgeV));
+                static_cast<double>(edgeU), static_cast<double>(edgeV), gridW, gridD);
             return PointInt{roomOriginX + offset.posX, roomOriginY + offset.posY};
         };
-        for (int lineIdx = 0; lineIdx <= kHomeGridTiles; ++lineIdx) {
-            const PointInt uStart = isoVertex(lineIdx, 0);
-            const PointInt uEnd = isoVertex(lineIdx, kHomeGridTiles);
-            scratchOutlineCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{96, 192, 234, 110});
-            const PointInt vStart = isoVertex(0, lineIdx);
-            const PointInt vEnd = isoVertex(kHomeGridTiles, lineIdx);
-            scratchOutlineCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{96, 192, 234, 110});
+        if (game.GetScreenState() != GameScreenState::RoomBuilder || game.IsBuilderGridVisible()) {
+            for (int lineIdx = 0; lineIdx <= gridW; ++lineIdx) {
+                const PointInt uStart = isoVertex(lineIdx, 0);
+                const PointInt uEnd = isoVertex(lineIdx, gridD);
+                scratchOutlineCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{96, 192, 234, 110});
+            }
+            for (int lineIdx = 0; lineIdx <= gridD; ++lineIdx) {
+                const PointInt vStart = isoVertex(0, lineIdx);
+                const PointInt vEnd = isoVertex(gridW, lineIdx);
+                scratchOutlineCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{96, 192, 234, 110});
+            }
         }
         if (editMode && heldObject >= 0) {
             // EN: Highlight the full multi-tile footprint occupied by the held object
@@ -1517,7 +1959,12 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             scratchOutlineCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
             scratchOutlineCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
         } else if (buildMode && roomPanel.Contains(mousePos.posX, mousePos.posY)) {
-            if (game.GetHomeBuildCategory() == HomeBuildCategory::FloorTiles) {
+            const bool isTileTargeted =
+                (game.GetHomeBuildCategory() == HomeBuildCategory::FloorTiles) ||
+                (game.GetHomeBuildCategory() == HomeBuildCategory::CustomSprites &&
+                 (game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::FreeObject ||
+                  game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::FloorTile));
+            if (isTileTargeted) {
                 const PointInt hoveredTile = game.GetHoveredBuildTile();
                 const PointInt pTop = isoVertex(hoveredTile.posX, hoveredTile.posY);
                 const PointInt pRight = isoVertex(hoveredTile.posX + 1, hoveredTile.posY);
@@ -1527,6 +1974,41 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 scratchOutlineCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
                 scratchOutlineCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
                 scratchOutlineCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
+            } else if (game.HasWallDragLine()) {
+                // EN: Render live orthogonal wall preview from point A to point B
+                // ES: Renderiza la vista previa ortogonal en vivo desde el punto A al punto B
+                const std::vector<HomeWallEdgeTarget> previewEdges = game.GetWallDragPreviewEdges();
+                const int previewWallHeight = (game.GetSelectedWallTool() == WallSegmentKind::HalfWall)
+                    ? kHomeHalfWallHeightPx
+                    : kHomeWallHeightPx;
+                const ColorRGBA previewGhostColor = (game.GetSelectedWallTool() == WallSegmentKind::None)
+                    ? ColorRGBA{248, 113, 113, 255}
+                    : ColorRGBA{56, 189, 248, 255};
+                for (const HomeWallEdgeTarget& edge : previewEdges) {
+                    const PointInt pStart = edge.isVerticalV
+                        ? isoVertex(edge.edgeIndex, edge.spanIndex)
+                        : isoVertex(edge.spanIndex, edge.edgeIndex);
+                    const PointInt pEnd = edge.isVerticalV
+                        ? isoVertex(edge.edgeIndex, edge.spanIndex + 1)
+                        : isoVertex(edge.spanIndex + 1, edge.edgeIndex);
+                    scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY, pEnd.posX, pEnd.posY, kYellowWidget);
+                    scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY - 1, pEnd.posX, pEnd.posY - 1, kYellowWidget);
+                    scratchOutlineCanvas_.DrawLine(
+                        pStart.posX, pStart.posY - previewWallHeight,
+                        pEnd.posX, pEnd.posY - previewWallHeight, previewGhostColor);
+                    scratchOutlineCanvas_.DrawLine(
+                        pStart.posX, pStart.posY, pStart.posX, pStart.posY - previewWallHeight, previewGhostColor);
+                    scratchOutlineCanvas_.DrawLine(
+                        pEnd.posX, pEnd.posY, pEnd.posX, pEnd.posY - previewWallHeight, previewGhostColor);
+                    scratchOutlineCanvas_.FillCircle(pStart.posX, pStart.posY, 2, kYellowWidget);
+                    scratchOutlineCanvas_.FillCircle(pEnd.posX, pEnd.posY, 2, kYellowWidget);
+                }
+                const PointInt startVertex = game.GetWallDragStartVertex();
+                const PointInt endVertex = game.GetWallDragSnappedEndVertex();
+                const PointInt startPt = isoVertex(startVertex.posX, startVertex.posY);
+                const PointInt endPt = isoVertex(endVertex.posX, endVertex.posY);
+                scratchOutlineCanvas_.FillCircle(startPt.posX, startPt.posY, 3, previewGhostColor);
+                scratchOutlineCanvas_.FillCircle(endPt.posX, endPt.posY, 3, kYellowWidget);
             } else if (game.GetHoveredBuildEdge().isValid) {
                 const HomeWallEdgeTarget edge = game.GetHoveredBuildEdge();
                 const PointInt pStart = edge.isVerticalV
@@ -1541,8 +2023,12 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 scratchOutlineCanvas_.FillCircle(pEnd.posX, pEnd.posY, 2, kYellowWidget);
             }
         } else if (roomPanel.Contains(mousePos.posX, mousePos.posY)) {
-            const PointInt roomLocalMouse = CanvasToHomeRoomOffset(mousePos.posX, mousePos.posY, homeZoom);
-            const PointInt hoveredTile = RoomOffsetToIsoTile(roomLocalMouse.posX, roomLocalMouse.posY);
+            const bool isRoomBuilderStage = (game.GetScreenState() == GameScreenState::RoomBuilder);
+            const int roomShiftX = isRoomBuilderStage
+                ? 88
+                : ((game.IsHomeObjectsDrawerOpen() || editMode || buildMode) ? -90 : 0);
+            const PointInt roomLocalMouse = CanvasToHomeRoomOffset(mousePos.posX, mousePos.posY, homeZoom, roomShiftX);
+            const PointInt hoveredTile = RoomOffsetToIsoTile(roomLocalMouse.posX, roomLocalMouse.posY, gridW, gridD);
             const PointInt pTop = isoVertex(hoveredTile.posX, hoveredTile.posY);
             const PointInt pRight = isoVertex(hoveredTile.posX + 1, hoveredTile.posY);
             const PointInt pBot = isoVertex(hoveredTile.posX + 1, hoveredTile.posY + 1);
@@ -1567,9 +2053,9 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         // ES: Muestra el punto ancla en el centro de la huella y su profundidad
         const HomeObjectPlacement heldPos = game.GetHomePlacementByIndex(heldObject);
         const HomeFootprint heldFoot = GetHomeObjectFootprint(heldObject, heldPos.rotationStep);
-        const PointInt anchorPt = IsoFootprintToRoomCenter(heldPos.tileU, heldPos.tileV, heldFoot);
-        homeRoomCanvas_.FillCircle(roomOriginX + anchorPt.posX * 2, roomOriginY + anchorPt.posY * 2, 5, ColorRGBA{15, 23, 42, 220});
-        homeRoomCanvas_.FillCircle(roomOriginX + anchorPt.posX * 2, roomOriginY + anchorPt.posY * 2, 3, kYellowWidget);
+        const PointInt anchorPt = IsoFootprintToRoomCenter(heldPos.tileU, heldPos.tileV, heldFoot, gridW, gridD);
+        homeRoomCanvas_.FillCircle((roomOriginX + anchorPt.posX) * 2, (roomOriginY + anchorPt.posY) * 2, 5, ColorRGBA{15, 23, 42, 220});
+        homeRoomCanvas_.FillCircle((roomOriginX + anchorPt.posX) * 2, (roomOriginY + anchorPt.posY) * 2, 3, kYellowWidget);
     }
 
     // EN: Supersampled area-average CPU fallback (skipped when GPU Hi-Res shader composite is active)
@@ -1579,7 +2065,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         const int srcH = homeRoomCanvas_.GetHeight();
         const std::uint8_t* srcRgba = homeRoomCanvas_.GetRawRgbaData();
         const float effectiveZoom = homeZoom * 0.5F;
-        const int dstSize = static_cast<int>(280.0F * homeZoom + 0.5F);
+        const int dstSize = static_cast<int>(static_cast<float>(srcW) * 0.5F * homeZoom + 0.5F);
         const int dstOriginX = kHomeRoomOriginX + 140 - dstSize / 2;
         const int dstOriginY = kHomeRoomOriginY + 140 - dstSize / 2;
         const int minDstY = std::max(0, dstOriginY);
@@ -1731,55 +2217,75 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         return true;
     };
 
-    // EN: Drop shadow and SNES blue-globe pixel texture clipped to the top-flush rounded-bottom notch
-    // ES: Sombra proyectada y textura SNES del globo azul recortada a la forma redondeada del notch
-    for (int relY = 0; relY < kNotchH; ++relY) {
-        for (int relX = 0; relX < kNotchW; ++relX) {
-            if (!isInsidePhoneNotch(relX, relY, kNotchW, kNotchH, kNotchRadius)) {
-                continue;
-            }
-            if (relY + 2 < kNotchH + 2 && !isInsidePhoneNotch(relX, relY + 2, kNotchW, kNotchH, kNotchRadius)) {
-                canvas.PutPixel(notchLeft + relX + 1, relY + 2, ColorRGBA{12, 20, 48, 165});
-            }
-            const bool isBorder = (relY > 0) && (
-                !isInsidePhoneNotch(relX - 1, relY, kNotchW, kNotchH, kNotchRadius) ||
-                !isInsidePhoneNotch(relX + 1, relY, kNotchW, kNotchH, kNotchRadius) ||
-                !isInsidePhoneNotch(relX, relY + 1, kNotchW, kNotchH, kNotchRadius));
-            const ColorRGBA texCol = SampleSnesGlobePixel(notchLeft + relX, relY, notchLeft + 1, 0, kNotchH - 1, false);
-            canvas.PutPixel(notchLeft + relX, relY, isBorder ? kSnesGlobeOutline : texCol);
-        }
+    const GameScreenState activeView = game.GetScreenState();
+    const bool isCityLocationView = (activeView == GameScreenState::CityLocationView);
+    const bool isRoomBuilderView = (activeView == GameScreenState::RoomBuilder);
+
+    if (isRoomBuilderView) {
+        // EN: Render the Sims-inspired floating Build Mode HUD and return early
+        // ES: Renderiza la interfaz flotante inspirada en Los Sims para el Constructor y retorna
+        RenderSimsBuilderHud(canvas, game, mousePos, hitBoxes, gridW, gridD, homeZoom, heldObject);
+        return;
     }
 
-    const std::string homeClockStr = game.GetFormattedInGameTime();
-    const int clockTextW = canvas.MeasureTextWidth(homeClockStr, 2);
-    DrawSnesShadowText(canvas, notchLeft + (kNotchW - clockTextW) / 2, 6,
-                       homeClockStr, ColorRGBA{255, 255, 255, 255}, 2);
+    if (!isRoomBuilderView) {
+        // EN: Drop shadow and SNES blue-globe pixel texture clipped to the top-flush rounded-bottom notch
+        // ES: Sombra proyectada y textura SNES del globo azul recortada a la forma redondeada del notch
+        for (int relY = 0; relY < kNotchH; ++relY) {
+            for (int relX = 0; relX < kNotchW; ++relX) {
+                if (!isInsidePhoneNotch(relX, relY, kNotchW, kNotchH, kNotchRadius)) {
+                    continue;
+                }
+                if (relY + 2 < kNotchH + 2 && !isInsidePhoneNotch(relX, relY + 2, kNotchW, kNotchH, kNotchRadius)) {
+                    canvas.PutPixel(notchLeft + relX + 1, relY + 2, ColorRGBA{12, 20, 48, 165});
+                }
+                const bool isBorder = (relY > 0) && (
+                    !isInsidePhoneNotch(relX - 1, relY, kNotchW, kNotchH, kNotchRadius) ||
+                    !isInsidePhoneNotch(relX + 1, relY, kNotchW, kNotchH, kNotchRadius) ||
+                    !isInsidePhoneNotch(relX, relY + 1, kNotchW, kNotchH, kNotchRadius));
+                const ColorRGBA texCol = SampleSnesGlobePixel(notchLeft + relX, relY, notchLeft + 1, 0, kNotchH - 1, false);
+                canvas.PutPixel(notchLeft + relX, relY, isBorder ? kSnesGlobeOutline : texCol);
+            }
+        }
 
-    const std::string dateWeekText = game.GetFormattedInGameDate() + " | " +
-        std::string(PickLangText(lang, "Sem ", "Wk ")) + std::to_string(game.GetCurrentWeekIndex());
+        const std::string homeClockStr = game.GetFormattedInGameTime();
+        const int clockTextW = canvas.MeasureTextWidth(homeClockStr, 2);
+        DrawSnesShadowText(canvas, notchLeft + (kNotchW - clockTextW) / 2, 6,
+                           homeClockStr, ColorRGBA{255, 255, 255, 255}, 2);
+    }
+
+    const std::string dateWeekText = isRoomBuilderView
+        ? std::string(PickLangText(lang, "CONSTRUCTOR (.room)", "BUILDER (.room)"))
+        : (game.GetFormattedInGameDate() + " | " +
+           std::string(PickLangText(lang, "Sem ", "Wk ")) + std::to_string(game.GetCurrentWeekIndex()));
     const int dateBoxW = std::max(122, canvas.MeasureTextWidth(dateWeekText, 1) + 16);
-    const RectInt dateBox{(kCanvasWidth - dateBoxW) / 2, kNotchH + 2, dateBoxW, 16};
+    const RectInt dateBox{(kCanvasWidth - dateBoxW) / 2, isRoomBuilderView ? 10 : (kNotchH + 2), dateBoxW, 16};
     DrawSnesGlobePanel(canvas, dateBox, false);
     const int dateTextW = canvas.MeasureTextWidth(dateWeekText, 1);
     DrawSnesShadowText(canvas, dateBox.posX + (dateBox.width - dateTextW) / 2, dateBox.posY + 4,
                        dateWeekText, ColorRGBA{255, 255, 255, 255});
 
-    // EN: Bottom-center player money pill in SNES blue-globe style
-    // ES: Dinero del jugador bien abajo al centro con estilo del globo azul SNES
-    const std::string moneyHudText = std::string(PickLangText(lang, "Dinero: $", "Money: $")) +
-                                     std::to_string(game.GetPlayerMoney());
-    const int moneyPillW = std::max(112, canvas.MeasureTextWidth(moneyHudText, 1) + 20);
-    const RectInt moneyPill{(kCanvasWidth - moneyPillW) / 2, kCanvasHeight - 24, moneyPillW, 18};
-    DrawSnesGlobePanel(canvas, moneyPill, false);
-    const int moneyTextW = canvas.MeasureTextWidth(moneyHudText, 1);
-    DrawSnesShadowText(canvas, moneyPill.posX + (moneyPill.width - moneyTextW) / 2, moneyPill.posY + 5,
-                       moneyHudText, ColorRGBA{255, 255, 255, 255});
+    // EN: Bottom-center player money pill (hidden in standalone Room Builder)
+    // ES: Dinero del jugador abajo al centro (oculto en el Constructor independiente)
+    if (!isRoomBuilderView) {
+        const std::string moneyHudText = std::string(PickLangText(lang, "Dinero: $", "Money: $")) +
+                                         std::to_string(game.GetPlayerMoney());
+        const int moneyPillW = std::max(112, canvas.MeasureTextWidth(moneyHudText, 1) + 20);
+        const RectInt moneyPill{(kCanvasWidth - moneyPillW) / 2, kCanvasHeight - 24, moneyPillW, 18};
+        DrawSnesGlobePanel(canvas, moneyPill, false);
+        const int moneyTextW = canvas.MeasureTextWidth(moneyHudText, 1);
+        DrawSnesShadowText(canvas, moneyPill.posX + (moneyPill.width - moneyTextW) / 2, moneyPill.posY + 5,
+                           moneyHudText, ColorRGBA{255, 255, 255, 255});
+    }
 
-    // EN: Left-side vertical "Game Tools" dock styled with SNES blue-globe texture
-    // ES: Panel vertical izquierdo de "Herramientas de juego" con textura SNES del globo azul
-    const RectInt leftToolsPanel{12, 16, 96, 246};
+    // EN: Left-side vertical tools dock sized to the active view (Home / City Location / Room Builder)
+    // ES: Panel vertical izquierdo ajustado a la vista activa (Casa / Lugar de Ciudad / Constructor)
+    const int leftDockHeight = isCityLocationView ? 98 : (isRoomBuilderView ? 228 : 272);
+    const RectInt leftToolsPanel{12, 16, 96, leftDockHeight};
     DrawSnesGlobePanel(canvas, leftToolsPanel, false);
-    const std::string_view toolsTitle = PickLangText(lang, "HERRAMIENTAS", "GAME TOOLS");
+    const std::string_view toolsTitle = isCityLocationView
+        ? PickLangText(lang, "LUGAR", "PLACE")
+        : PickLangText(lang, "HERRAMIENTAS", "GAME TOOLS");
     const int toolsTitleW = canvas.MeasureTextWidth(toolsTitle, 1);
     DrawSnesShadowText(canvas, leftToolsPanel.posX + (leftToolsPanel.width - toolsTitleW) / 2, leftToolsPanel.posY + 6,
                        toolsTitle, ColorRGBA{255, 255, 255, 255});
@@ -1833,55 +2339,206 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         toolY += 24;
     };
 
-    drawLeftToolButton(
-        objectsDrawerOpen ? PickLangText(lang, "OBJETOS ^", "OBJECTS ^")
-                          : PickLangText(lang, "OBJETOS v", "OBJECTS v"),
-        UiHitTargetKind::ToggleHomeObjectsDrawer, objectsDrawerOpen);
+    // EN: Left dock buttons separated strictly by view: CityLocationView (nav only), RoomBuilder (editor), PlayerHome (life sim)
+    // ES: Botones del dock izquierdo separados estrictamente por vista: CityLocationView (solo navegación), RoomBuilder (editor), PlayerHome (casa)
+    if (isCityLocationView) {
+        drawLeftToolButton(PickLangText(lang, "< Mapa", "< Map"), UiHitTargetKind::LeaveHomeToCityMap, false);
+        drawLeftToolButton(PickLangText(lang, "< Volver", "< Back"), UiHitTargetKind::BackFromHome, false);
+    } else {
+        drawLeftToolButton(
+            objectsDrawerOpen ? PickLangText(lang, "OBJETOS ^", "OBJECTS ^")
+                              : PickLangText(lang, "OBJETOS v", "OBJECTS v"),
+            UiHitTargetKind::ToggleHomeObjectsDrawer, objectsDrawerOpen);
 
-    drawLeftToolButton(
-        editMode ? PickLangText(lang, "LISTO ^", "DONE ^")
-                 : PickLangText(lang, "EDITAR v", "EDIT v"),
-        UiHitTargetKind::ToggleHomeEditBtn, editMode);
+        drawLeftToolButton(
+            editMode ? PickLangText(lang, "LISTO ^", "DONE ^")
+                     : PickLangText(lang, "EDITAR v", "EDIT v"),
+            UiHitTargetKind::ToggleHomeEditBtn, editMode);
 
-    drawLeftToolButton(
-        buildMode ? PickLangText(lang, "LISTO ^", "DONE ^")
-                  : PickLangText(lang, "CONSTRUIR v", "BUILD v"),
-        UiHitTargetKind::ToggleHomeBuildBtn, buildMode);
+        drawLeftToolButton(
+            buildMode ? PickLangText(lang, "LISTO ^", "DONE ^")
+                      : PickLangText(lang, "CONSTRUIR v", "BUILD v"),
+            UiHitTargetKind::ToggleHomeBuildBtn, buildMode);
 
-    canvas.FillRect(RectInt{toolItemX, toolY + 1, toolItemW, 1}, kSnesGlobeOutline);
-    toolY += 6;
+        canvas.FillRect(RectInt{toolItemX, toolY + 1, toolItemW, 1}, kSnesGlobeOutline);
+        toolY += 6;
 
-    {
-        // EN: Shop button with centered custom pixel-art shopping cart icon
-        // ES: Botón de tienda con icono pixel-art del carrito centrado
-        const RectInt shopBtnRect{toolItemX, toolY, toolItemW, 21};
-        const bool shopHovered = shopBtnRect.Contains(mousePos.posX, mousePos.posY);
-        if (shopHovered) {
-            DrawSnesGlobePanel(canvas, shopBtnRect, true);
+        if (isRoomBuilderView) {
+            drawLeftToolButton(PickLangText(lang, "NUEVO", "NEW FILE"), UiHitTargetKind::NewBuilderFile, false);
+            drawLeftToolButton(PickLangText(lang, "GUARDAR .RM", "SAVE .RM"), UiHitTargetKind::SaveExternalRoomFile, false);
+            drawLeftToolButton(PickLangText(lang, "CARGAR .RM", "LOAD .RM"), UiHitTargetKind::ReloadExternalRoomFile, false);
+            drawLeftToolButton(PickLangText(lang, "< Volver", "< Back"), UiHitTargetKind::BackFromHome, false);
         } else {
-            canvas.FillRoundedRect(shopBtnRect, kSnesGlobeSlotFill);
-            canvas.DrawRoundedRect(shopBtnRect, kSnesGlobeOutline);
-            canvas.FillRect(RectInt{shopBtnRect.posX + 2, shopBtnRect.posY + 1, shopBtnRect.width - 4, 1}, kSnesGlobeRoyalMid);
+            {
+                // EN: Shop button with centered custom pixel-art shopping cart icon
+                // ES: Botón de tienda con icono pixel-art del carrito centrado
+                const RectInt shopBtnRect{toolItemX, toolY, toolItemW, 21};
+                const bool shopHovered = shopBtnRect.Contains(mousePos.posX, mousePos.posY);
+                if (shopHovered) {
+                    DrawSnesGlobePanel(canvas, shopBtnRect, true);
+                } else {
+                    canvas.FillRoundedRect(shopBtnRect, kSnesGlobeSlotFill);
+                    canvas.DrawRoundedRect(shopBtnRect, kSnesGlobeOutline);
+                    canvas.FillRect(RectInt{shopBtnRect.posX + 2, shopBtnRect.posY + 1, shopBtnRect.width - 4, 1}, kSnesGlobeRoyalMid);
+                }
+                if (shopCartIcon_.IsValid()) {
+                    const int iconX = shopBtnRect.posX + (shopCartIcon_.imageWidth < shopBtnRect.width ? (shopBtnRect.width - shopCartIcon_.imageWidth) / 2 : 0);
+                    const int iconY = shopBtnRect.posY + (shopBtnRect.height - shopCartIcon_.imageHeight) / 2;
+                    canvas.BlitImage(iconX, iconY, shopCartIcon_);
+                } else {
+                    const std::string_view shopLabel = PickLangText(lang, "TIENDA", "SHOP");
+                    const int shopTextW = canvas.MeasureTextWidth(shopLabel, 1);
+                    DrawSnesShadowText(canvas, shopBtnRect.posX + (shopBtnRect.width - shopTextW) / 2, shopBtnRect.posY + 7,
+                                       shopLabel, ColorRGBA{255, 255, 255, 255});
+                }
+                hitBoxes.push_back(UiHitBox{shopBtnRect, UiHitTargetKind::OpenHomeShop, 0});
+                toolY += 24;
+            }
+
+            drawLeftToolButton(PickLangText(lang, "GUARDAR", "SAVE"), UiHitTargetKind::QuickSaveSnapshot, false);
+            drawLeftToolButton(PickLangText(lang, "PARTIDAS", "SAVES"), UiHitTargetKind::OpenSaveSlots, false);
+
+            // EN: Highlighted "Go Outside" button to open the interactive city map
+            // ES: Botón destacado "Salir de Casa" para abrir el mapa interactivo de la ciudad
+            {
+                const RectInt leaveBtn{toolItemX, toolY, toolItemW, 21};
+                const bool leaveHovered = leaveBtn.Contains(mousePos.posX, mousePos.posY);
+                DrawSnesTintedPanel(canvas, leaveBtn, ColorRGBA{202, 138, 4, 255}, leaveHovered);
+                const std::string_view leaveText = PickLangText(lang, "SALIR CASA", "GO OUTSIDE");
+                const int leaveTextW = canvas.MeasureTextWidth(leaveText, 1);
+                DrawSnesShadowText(canvas, leaveBtn.posX + (leaveBtn.width - leaveTextW) / 2, leaveBtn.posY + 7,
+                                   leaveText, ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{leaveBtn, UiHitTargetKind::LeaveHomeToCityMap, 0});
+                toolY += 24;
+            }
+
+            drawLeftToolButton(PickLangText(lang, "< Volver", "< Back"), UiHitTargetKind::BackFromHome, false);
         }
-        if (shopCartIcon_.IsValid()) {
-            const int iconX = shopBtnRect.posX + (shopBtnRect.width - shopCartIcon_.imageWidth) / 2;
-            const int iconY = shopBtnRect.posY + (shopBtnRect.height - shopCartIcon_.imageHeight) / 2;
-            canvas.BlitImage(iconX, iconY, shopCartIcon_);
-        } else {
-            const std::string_view shopLabel = PickLangText(lang, "TIENDA", "SHOP");
-            const int shopTextW = canvas.MeasureTextWidth(shopLabel, 1);
-            DrawSnesShadowText(canvas, shopBtnRect.posX + (shopBtnRect.width - shopTextW) / 2, shopBtnRect.posY + 7,
-                               shopLabel, ColorRGBA{255, 255, 255, 255});
-        }
-        hitBoxes.push_back(UiHitBox{shopBtnRect, UiHitTargetKind::OpenHomeShop, 0});
-        toolY += 24;
     }
 
-    drawLeftToolButton(PickLangText(lang, "GUARDAR", "SAVE"), UiHitTargetKind::QuickSaveSnapshot, false);
-    drawLeftToolButton(PickLangText(lang, "PARTIDAS", "SAVES"), UiHitTargetKind::OpenSaveSlots, false);
-    drawLeftToolButton(PickLangText(lang, "< Volver", "< Back"), UiHitTargetKind::BackFromHome, false);
+    // EN: Top-right place badge (CityLocationView) or external .room toolbar (RoomBuilder only)
+    // ES: Etiqueta superior derecha del lugar (CityLocationView) o barra .room (solo Constructor)
+    if (isCityLocationView) {
+        const RectInt locBadge{kCanvasWidth - 224, 10, 212, 22};
+        DrawSnesGlobePanel(canvas, locBadge, false);
+        const std::string locTitle = game.GetActiveRoomTitle();
+        const int locW = canvas.MeasureTextWidth(locTitle, 1);
+        DrawSnesShadowText(canvas, locBadge.posX + (locBadge.width - locW) / 2, locBadge.posY + 7,
+                           TruncateLabel(locTitle, 30), kYellowWidget);
+    } else if (isRoomBuilderView) {
+        const RectInt undoBtn{114, 10, 60, 20};
+        const bool canUndo = game.CanUndoRoomCommand();
+        DrawSnesTintedPanel(canvas, undoBtn, canUndo ? kSnesGlobeSlotFill : kSnesGlobeCardBg,
+                            canUndo && undoBtn.Contains(mousePos.posX, mousePos.posY));
+        DrawSnesShadowText(canvas, undoBtn.posX + 8, undoBtn.posY + 6,
+                           PickLangText(lang, "< UNDO", "< UNDO"),
+                           canUndo ? ColorRGBA{255, 255, 255, 255} : ColorRGBA{150, 160, 180, 255});
+        hitBoxes.push_back(UiHitBox{undoBtn, UiHitTargetKind::BuilderUndo, 0});
 
-    if (!anyDrawerOpen) {
+        const RectInt redoBtn{178, 10, 60, 20};
+        const bool canRedo = game.CanRedoRoomCommand();
+        DrawSnesTintedPanel(canvas, redoBtn, canRedo ? kSnesGlobeSlotFill : kSnesGlobeCardBg,
+                            canRedo && redoBtn.Contains(mousePos.posX, mousePos.posY));
+        DrawSnesShadowText(canvas, redoBtn.posX + 8, redoBtn.posY + 6,
+                           PickLangText(lang, "REDO >", "REDO >"),
+                           canRedo ? ColorRGBA{255, 255, 255, 255} : ColorRGBA{150, 160, 180, 255});
+        hitBoxes.push_back(UiHitBox{redoBtn, UiHitTargetKind::BuilderRedo, 0});
+
+        const RectInt roomBar{kCanvasWidth - 224, 10, 212, 22};
+        DrawSnesGlobePanel(canvas, roomBar, false);
+        DrawSnesShadowText(canvas, roomBar.posX + 8, roomBar.posY + 7,
+                           TruncateLabel(game.GetActiveRoomTitle(), 17), kYellowWidget);
+
+        const RectInt switchPlaceBtn{roomBar.posX + 118, roomBar.posY + 3, 28, 16};
+        DrawSnesTintedPanel(canvas, switchPlaceBtn, kSnesGlobeSlotFill,
+                            switchPlaceBtn.Contains(mousePos.posX, mousePos.posY));
+        DrawSnesShadowText(canvas, switchPlaceBtn.posX + 8, switchPlaceBtn.posY + 4, "<>",
+                           ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{switchPlaceBtn, UiHitTargetKind::CycleExternalRoomPlace, 0});
+
+        const RectInt saveRoomBtn{roomBar.posX + 149, roomBar.posY + 3, 28, 16};
+        DrawSnesTintedPanel(canvas, saveRoomBtn, kGreenOnline,
+                            saveRoomBtn.Contains(mousePos.posX, mousePos.posY));
+        DrawSnesShadowText(canvas, saveRoomBtn.posX + 4, saveRoomBtn.posY + 4, ".RM",
+                           ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{saveRoomBtn, UiHitTargetKind::SaveExternalRoomFile, 0});
+
+        const RectInt reloadRoomBtn{roomBar.posX + 180, roomBar.posY + 3, 26, 16};
+        DrawSnesTintedPanel(canvas, reloadRoomBtn, ColorRGBA{202, 138, 4, 255},
+                            reloadRoomBtn.Contains(mousePos.posX, mousePos.posY));
+        DrawSnesShadowText(canvas, reloadRoomBtn.posX + 4, reloadRoomBtn.posY + 4, "LD",
+                           ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{reloadRoomBtn, UiHitTargetKind::ReloadExternalRoomFile, 0});
+    }
+
+    auto drawRoomSizeControls = [&](const int panelX, const int startY) {
+        // EN: Room size selector (Width x Depth in cells, 4..20) + quick square presets
+        // ES: Selector de tamaño del lugar (Ancho x Largo en celdas, 4..20) + presets rápidos
+        const std::string sizeLabel = std::string(PickLangText(lang, "CELDAS:", "CELLS:")) + " " +
+                                      std::to_string(gridW) + "x" + std::to_string(gridD);
+        DrawSnesShadowText(canvas, panelX + 12, startY + 4, sizeLabel, ColorRGBA{255, 255, 255, 255});
+
+        auto drawStepBtn = [&](const int btnX, const int btnY, const int btnW,
+                               const std::string_view text, const UiHitTargetKind target,
+                               const int payload, const bool highlighted) {
+            const RectInt btnRect{btnX, btnY, btnW, 16};
+            canvas.FillRoundedRect(btnRect,
+                                   highlighted ? kSnesGlobeSkyLight
+                                               : (btnRect.Contains(mousePos.posX, mousePos.posY)
+                                                      ? kSnesGlobeSlotHover
+                                                      : kSnesGlobeSlotFill));
+            canvas.DrawRoundedRect(btnRect, highlighted ? kSnesGlobeSpecular : kSnesGlobeOutline);
+            const int txtW = canvas.MeasureTextWidth(text, 1);
+            DrawSnesShadowText(canvas, btnRect.posX + (btnRect.width - txtW) / 2, btnRect.posY + 4,
+                               text, ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{btnRect, target, payload});
+        };
+        DrawSnesShadowText(canvas, panelX + 114, startY + 4, "U", ColorRGBA{186, 232, 252, 255});
+        drawStepBtn(panelX + 124, startY, 18, "-", UiHitTargetKind::RoomSizeDecWidth, 0, false);
+        drawStepBtn(panelX + 144, startY, 18, "+", UiHitTargetKind::RoomSizeIncWidth, 0, false);
+        DrawSnesShadowText(canvas, panelX + 174, startY + 4, "V", ColorRGBA{186, 232, 252, 255});
+        drawStepBtn(panelX + 184, startY, 18, "-", UiHitTargetKind::RoomSizeDecDepth, 0, false);
+        drawStepBtn(panelX + 204, startY, 18, "+", UiHitTargetKind::RoomSizeIncDepth, 0, false);
+
+        const int presetY = startY + 17;
+        DrawSnesShadowText(canvas, panelX + 12, presetY + 4,
+                           PickLangText(lang, "BASE:", "PRESET:"), ColorRGBA{186, 232, 252, 255});
+        constexpr std::array<int, 5> kSizePresets = {5, 9, 12, 16, 20};
+        for (int pIdx = 0; pIdx < 5; ++pIdx) {
+            const int pVal = kSizePresets[static_cast<std::size_t>(pIdx)];
+            const std::string pLabel = std::to_string(pVal);
+            drawStepBtn(panelX + 66 + pIdx * 38, presetY, 34, pLabel,
+                        UiHitTargetKind::RoomSizeSetPreset, pVal,
+                        gridW == pVal && gridD == pVal);
+        }
+
+        // EN: Open-Air vs Closed toggle + quick venue templates (Park, Stadium, Cafeteria, Home)
+        // ES: Botón Abierto/Cerrado + plantillas rápidas de lugares (Parque, Estadio, Café, Casa)
+        const int openRowY = startY + 34;
+        const bool isOpenNow = game.IsRoomOpenArea();
+        drawStepBtn(panelX + 12, openRowY, 54,
+                    isOpenNow ? PickLangText(lang, "ABIERTO", "OPEN")
+                              : PickLangText(lang, "CERRADO", "CLOSED"),
+                    UiHitTargetKind::ToggleRoomOpenArea, 0, isOpenNow);
+        drawStepBtn(panelX + 70, openRowY, 46, PickLangText(lang, "PARQUE", "PARK"),
+                    UiHitTargetKind::ApplyRoomTemplate, 1, false);
+        drawStepBtn(panelX + 119, openRowY, 52, PickLangText(lang, "ESTADIO", "STADIUM"),
+                    UiHitTargetKind::ApplyRoomTemplate, 2, false);
+        drawStepBtn(panelX + 174, openRowY, 40, PickLangText(lang, "CAFÉ", "CAFE"),
+                    UiHitTargetKind::ApplyRoomTemplate, 3, false);
+        drawStepBtn(panelX + 217, openRowY, 40, PickLangText(lang, "CASA", "HOME"),
+                    UiHitTargetKind::ApplyRoomTemplate, 0, false);
+    };
+
+    if (isCityLocationView || !anyDrawerOpen) {
+        if (isRoomBuilderView) {
+            // EN: Always expose room cell-size & open-place controls in standalone Room Builder
+            // ES: Muestra siempre los controles de celdas y lugar abierto en el Constructor
+            const RectInt sizeBar{kCanvasWidth - 280, 36, 268, 63};
+            DrawSnesGlobePanel(canvas, sizeBar, false);
+            drawRoomSizeControls(sizeBar.posX, sizeBar.posY + 5);
+        }
+
         // EN: Show compact floating feedback/interaction banner at bottom-right when drawers are collapsed
         // ES: Muestra aviso flotante compacto abajo a la derecha cuando los paneles están cerrados
         const std::string_view floatingStatus = !game.GetFeedbackBanner().empty()
@@ -1896,7 +2553,9 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         return;
     }
 
-    const RectInt objPanel{kCanvasWidth - 280, editMode ? 48 : 56, 268, editMode ? 284 : 260};
+    const int panelTopY = isRoomBuilderView ? 34 : 14;
+    const int panelHeight = kCanvasHeight - panelTopY - 4;
+    const RectInt objPanel{kCanvasWidth - 280, panelTopY, 268, panelHeight};
     DrawSnesGlobePanel(canvas, objPanel, false);
     const std::string_view panelHeader = buildMode
         ? PickLangText(lang, "CONSTRUCCIÓN", "BUILD HOME")
@@ -1905,24 +2564,47 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     DrawSnesShadowText(canvas, objPanel.posX + 12, objPanel.posY + 10,
                        panelHeader, ColorRGBA{255, 255, 255, 255});
 
+    // EN: Creative / Free Construction toggle button
+    // ES: Botón de Modo Creativo / Construcción Gratis
+    const bool freeBuildOn = game.IsFreeConstructionActive();
+    const RectInt creativeBtn{objPanel.posX + objPanel.width - 124, objPanel.posY + 6, 66, 16};
+    canvas.FillRoundedRect(creativeBtn,
+                           freeBuildOn ? kSnesGlobeSkyLight
+                                       : (creativeBtn.Contains(mousePos.posX, mousePos.posY)
+                                              ? kSnesGlobeSlotHover
+                                              : kSnesGlobeSlotFill));
+    canvas.DrawRoundedRect(creativeBtn, freeBuildOn ? kSnesGlobeSpecular : kSnesGlobeOutline);
+    const std::string_view creativeLbl = freeBuildOn
+        ? PickLangText(lang, "GRATIS:SI", "FREE:ON")
+        : PickLangText(lang, "CREATIVO", "CREATIVE");
+    const int creativeW = canvas.MeasureTextWidth(creativeLbl, 1);
+    DrawSnesShadowText(canvas, creativeBtn.posX + (creativeBtn.width - creativeW) / 2, creativeBtn.posY + 4,
+                       creativeLbl, ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{creativeBtn, UiHitTargetKind::ToggleCreativeBuildFree, 0});
+
     const RectInt resetBtn{objPanel.posX + objPanel.width - 54, objPanel.posY + 6, 44, 16};
     canvas.FillRoundedRect(resetBtn, resetBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
     canvas.DrawRoundedRect(resetBtn, kSnesGlobeOutline);
     DrawSnesShadowText(canvas, resetBtn.posX + 6, resetBtn.posY + 4, "Reset", ColorRGBA{255, 255, 255, 255});
     hitBoxes.push_back(UiHitBox{resetBtn, UiHitTargetKind::ResetHomeLayoutBtn, 0});
 
-    int listY = objPanel.posY + 26;
+    int listY = objPanel.posY + 25;
+    if (isRoomBuilderView) {
+        drawRoomSizeControls(objPanel.posX, listY);
+        listY += 52;
+    }
     if (buildMode) {
-        // EN: Category tabs: Structure (Walls/Windows/Doors), Wallpaper, Floor Tiles
-        // ES: Pestañas de categoría: Estructura (Paredes/Ventanas/Puertas), Tapiz, Baldosas
+        // EN: Category tabs: Structure, Wallpaper, Floor Tiles, Custom Image Sprites
+        // ES: Pestañas de categoría: Estructura, Tapiz, Baldosas, Sprites de Imagen
         const HomeBuildCategory activeCat = game.GetHomeBuildCategory();
-        const std::array<std::pair<HomeBuildCategory, std::string_view>, 3> kBuildTabs = {{
-            {HomeBuildCategory::Structure,  PickLangText(lang, "Estructura", "Structure")},
-            {HomeBuildCategory::Wallpaper,  PickLangText(lang, "Tapiz",      "Wallpaper")},
-            {HomeBuildCategory::FloorTiles, PickLangText(lang, "Baldosas",   "Tiles")}
+        const std::array<std::pair<HomeBuildCategory, std::string_view>, 4> kBuildTabs = {{
+            {HomeBuildCategory::Structure,     PickLangText(lang, "Pared",   "Wall")},
+            {HomeBuildCategory::Wallpaper,     PickLangText(lang, "Tapiz",   "Paper")},
+            {HomeBuildCategory::FloorTiles,    PickLangText(lang, "Suelo",   "Floor")},
+            {HomeBuildCategory::CustomSprites, PickLangText(lang, "Sprites", "Sprites")}
         }};
-        for (int tabIdx = 0; tabIdx < 3; ++tabIdx) {
-            const RectInt tabRect{objPanel.posX + 10 + tabIdx * 84, listY, 80, 18};
+        for (int tabIdx = 0; tabIdx < 4; ++tabIdx) {
+            const RectInt tabRect{objPanel.posX + 8 + tabIdx * 63, listY, 60, 18};
             const bool isTabSel = (activeCat == kBuildTabs[static_cast<std::size_t>(tabIdx)].first);
             canvas.FillRoundedRect(tabRect, isTabSel ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
             canvas.DrawRoundedRect(tabRect, isTabSel ? kSnesGlobeSpecular : kSnesGlobeOutline);
@@ -1937,21 +2619,22 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         auto drawBuildToolCard = [&](const int toolIdx, const std::string_view title,
                                      const int priceDollars, const bool isSelected,
                                      const ColorRGBA swatchColor) {
-            const RectInt cardRect{objPanel.posX + 10, listY, objPanel.width - 20, 19};
+            const RectInt cardRect{objPanel.posX + 10, listY, objPanel.width - 20, 15};
             const bool hovered = cardRect.Contains(mousePos.posX, mousePos.posY);
             canvas.FillRoundedRect(cardRect, isSelected ? kSnesGlobeSpecular : (hovered ? kSnesGlobeCardHover : kSnesGlobeCardBg));
             canvas.DrawRoundedRect(cardRect, isSelected ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
-            canvas.FillRoundedRect(RectInt{cardRect.posX + 5, cardRect.posY + 3, 13, 13}, swatchColor);
-            canvas.DrawRoundedRect(RectInt{cardRect.posX + 5, cardRect.posY + 3, 13, 13}, kSnesGlobeOutline);
-            canvas.DrawText(cardRect.posX + 24, cardRect.posY + 6, title, kSnesGlobeOutline, 1);
-            const std::string priceStr = (priceDollars > 0)
-                ? ("$" + std::to_string(priceDollars))
+            canvas.FillRoundedRect(RectInt{cardRect.posX + 5, cardRect.posY + 2, 11, 11}, swatchColor);
+            canvas.DrawRoundedRect(RectInt{cardRect.posX + 5, cardRect.posY + 2, 11, 11}, kSnesGlobeOutline);
+            canvas.DrawText(cardRect.posX + 22, cardRect.posY + 4, title, kSnesGlobeOutline, 1);
+            const int effectivePrice = game.IsFreeConstructionActive() ? 0 : priceDollars;
+            const std::string priceStr = (effectivePrice > 0)
+                ? ("$" + std::to_string(effectivePrice))
                 : std::string(PickLangText(lang, "Gratis", "Free"));
             const int priceW = canvas.MeasureTextWidth(priceStr, 1);
-            canvas.DrawText(cardRect.posX + cardRect.width - priceW - 8, cardRect.posY + 6,
-                            priceStr, priceDollars > 0 ? kSnesGlobeDeepShade : kSnesGlobeRoyalMid, 1);
+            canvas.DrawText(cardRect.posX + cardRect.width - priceW - 8, cardRect.posY + 4,
+                            priceStr, effectivePrice > 0 ? kSnesGlobeDeepShade : kSnesGlobeRoyalMid, 1);
             hitBoxes.push_back(UiHitBox{cardRect, UiHitTargetKind::HomeBuildSelectTool, toolIdx});
-            listY += 21;
+            listY += 16;
         };
 
         if (activeCat == HomeBuildCategory::Structure) {
@@ -1962,6 +2645,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 ColorRGBA{148, 92, 52, 255},   // DoorWall
                 ColorRGBA{196, 182, 162, 255}, // ArchWall
                 ColorRGBA{168, 128, 88, 255},  // HalfWall
+                ColorRGBA{214, 210, 204, 255}, // ColumnWall
                 ColorRGBA{220, 68, 68, 255}    // Demolish
             }};
             for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
@@ -2000,26 +2684,43 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             DrawSnesShadowText(canvas, fillAllBtn.posX + (fillAllBtn.width - fillW) / 2, fillAllBtn.posY + 6,
                                fillLabel, ColorRGBA{255, 255, 255, 255});
             hitBoxes.push_back(UiHitBox{fillAllBtn, UiHitTargetKind::HomeBuildFillAll, 0});
-        } else {
+        } else if (activeCat == HomeBuildCategory::FloorTiles) {
             const auto catalog = GetTileFloorCatalog();
             const std::array<ColorRGBA, kTileFloorKindCount> kTileSwatches = {{
-                ColorRGBA{164, 110, 64, 255},
-                ColorRGBA{236, 236, 242, 255},
-                ColorRGBA{188, 98, 72, 255},
-                ColorRGBA{58, 108, 168, 255},
-                ColorRGBA{118, 124, 138, 255},
-                ColorRGBA{168, 78, 96, 255},
-                ColorRGBA{140, 144, 152, 255}
+                ColorRGBA{164, 110, 64, 255},  // OakWood
+                ColorRGBA{236, 236, 242, 255}, // MarbleTile
+                ColorRGBA{188, 98, 72, 255},   // Terracotta
+                ColorRGBA{58, 108, 168, 255},  // Azulejo
+                ColorRGBA{118, 124, 138, 255}, // Cobblestone
+                ColorRGBA{168, 78, 96, 255},   // PlushCarpet
+                ColorRGBA{74, 146, 58, 255},   // GrassTurf
+                ColorRGBA{196, 84, 62, 255},   // StadiumTrack
+                ColorRGBA{58, 62, 72, 255},    // AsphaltRoad
+                ColorRGBA{56, 156, 214, 255},  // WaterPool
+                ColorRGBA{140, 144, 152, 255}  // InheritGlobal
             }};
+            // EN: 2-column compact tile grid so indoor & outdoor terrain tiles fit cleanly
+            // ES: Grilla compacta de 2 columnas para que quepan baldosas de interior y exterior
+            constexpr int kColWidth = 122;
             for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
                 const auto& entry = catalog[idx];
-                drawBuildToolCard(
-                    static_cast<int>(idx),
-                    PickLangText(lang, entry.titleEs, entry.titleEn),
-                    entry.priceDollars,
-                    game.GetSelectedTileFloor() == entry.tileKind,
-                    kTileSwatches[idx]);
+                const int colIdx = static_cast<int>(idx & 1U);
+                const int rowIdx = static_cast<int>(idx / 2U);
+                const RectInt cardRect{objPanel.posX + 10 + colIdx * (kColWidth + 4),
+                                       listY + rowIdx * 17, kColWidth, 16};
+                const bool isSelected = (game.GetSelectedTileFloor() == entry.tileKind);
+                const bool hovered = cardRect.Contains(mousePos.posX, mousePos.posY);
+                canvas.FillRoundedRect(cardRect, isSelected ? kSnesGlobeSpecular : (hovered ? kSnesGlobeCardHover : kSnesGlobeCardBg));
+                canvas.DrawRoundedRect(cardRect, isSelected ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
+                canvas.FillRoundedRect(RectInt{cardRect.posX + 4, cardRect.posY + 2, 12, 12}, kTileSwatches[idx]);
+                canvas.DrawRoundedRect(RectInt{cardRect.posX + 4, cardRect.posY + 2, 12, 12}, kSnesGlobeOutline);
+                canvas.DrawText(cardRect.posX + 20, cardRect.posY + 4,
+                                TruncateLabel(PickLangText(lang, entry.titleEs, entry.titleEn), 13),
+                                kSnesGlobeOutline, 1);
+                hitBoxes.push_back(UiHitBox{cardRect, UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx)});
             }
+            const int totalRows = static_cast<int>((catalog.size() + 1U) / 2U);
+            listY += totalRows * 17;
             const RectInt fillAllBtn{objPanel.posX + 12, listY + 2, objPanel.width - 24, 20};
             canvas.FillRoundedRect(fillAllBtn, fillAllBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
             canvas.DrawRoundedRect(fillAllBtn, kSnesGlobeOutline);
@@ -2028,6 +2729,106 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             DrawSnesShadowText(canvas, fillAllBtn.posX + (fillAllBtn.width - fillW) / 2, fillAllBtn.posY + 6,
                                fillLabel, ColorRGBA{255, 255, 255, 255});
             hitBoxes.push_back(UiHitBox{fillAllBtn, UiHitTargetKind::HomeBuildFillAll, 0});
+        } else {
+            // EN: Custom Image Sprites panel (import .png/.ppm, choose target, select sprite, apply/delete)
+            // ES: Panel de Sprites Personalizados (importar .png/.ppm, elegir destino, seleccionar sprite)
+            const RectInt importBtn{objPanel.posX + 10, listY, 122, 19};
+            const RectInt refreshBtn{objPanel.posX + 136, listY, 122, 19};
+            canvas.FillRoundedRect(importBtn, importBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : ColorRGBA{22, 118, 86, 255});
+            canvas.DrawRoundedRect(importBtn, kSnesGlobeOutline);
+            DrawSnesShadowText(canvas, importBtn.posX + 12, importBtn.posY + 6,
+                               PickLangText(lang, "+ AGREGAR IMG", "+ ADD IMAGE"), ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{importBtn, UiHitTargetKind::ImportCustomSpriteFile, 0});
+
+            canvas.FillRoundedRect(refreshBtn, refreshBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+            canvas.DrawRoundedRect(refreshBtn, kSnesGlobeOutline);
+            DrawSnesShadowText(canvas, refreshBtn.posX + 18, refreshBtn.posY + 6,
+                               PickLangText(lang, "RECARGAR", "RESCAN"), ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{refreshBtn, UiHitTargetKind::RefreshCustomSprites, 0});
+            listY += 23;
+
+            const CustomSpriteApplyTarget activeTarget = game.GetSelectedCustomSpriteTarget();
+            const std::array<std::pair<CustomSpriteApplyTarget, std::string_view>, 5> kTargetPills = {{
+                {CustomSpriteApplyTarget::FreeObject,        PickLangText(lang, "Obj",    "Obj")},
+                {CustomSpriteApplyTarget::FloorTile,         PickLangText(lang, "Suelo",  "Floor")},
+                {CustomSpriteApplyTarget::WallSegment,       PickLangText(lang, "Pared",  "Wall")},
+                {CustomSpriteApplyTarget::WallpaperFace,     PickLangText(lang, "Tapiz",  "Paper")},
+                {CustomSpriteApplyTarget::ReplaceHomeObject, PickLangText(lang, "Base",   "Base")}
+            }};
+            for (int pillIdx = 0; pillIdx < 5; ++pillIdx) {
+                const RectInt pillRect{objPanel.posX + 8 + pillIdx * 51, listY, 49, 16};
+                const bool isPillSel = (activeTarget == kTargetPills[static_cast<std::size_t>(pillIdx)].first);
+                canvas.FillRoundedRect(pillRect, isPillSel ? kSnesGlobeSpecular : kSnesGlobeCardBg);
+                canvas.DrawRoundedRect(pillRect, isPillSel ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
+                const std::string_view pillTxt = kTargetPills[static_cast<std::size_t>(pillIdx)].second;
+                const int pillW = canvas.MeasureTextWidth(pillTxt, 1);
+                canvas.DrawText(pillRect.posX + (pillRect.width - pillW) / 2, pillRect.posY + 4,
+                                pillTxt, kSnesGlobeOutline, 1);
+                hitBoxes.push_back(UiHitBox{pillRect, UiHitTargetKind::SelectCustomSpriteTarget, pillIdx});
+            }
+            listY += 20;
+
+            // EN: Option 0 clears/restores the target back to procedural rendering
+            // ES: La opción 0 limpia o restaura el destino al renderizado procedural
+            {
+                const RectInt clearCard{objPanel.posX + 10, listY, objPanel.width - 20, 16};
+                const bool isClearSel = (game.GetSelectedCustomSpriteId() == 0);
+                canvas.FillRoundedRect(clearCard, isClearSel ? kSnesGlobeSpecular : kSnesGlobeCardBg);
+                canvas.DrawRoundedRect(clearCard, isClearSel ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
+                canvas.DrawText(clearCard.posX + 8, clearCard.posY + 4,
+                                PickLangText(lang, "0: Limpiar / Por defecto", "0: Clear / Default"),
+                                kSnesGlobeOutline, 1);
+                hitBoxes.push_back(UiHitBox{clearCard, UiHitTargetKind::SelectCustomSpriteSlot, 0});
+                listY += 18;
+            }
+
+            const int spriteCount = game.GetCustomSpriteCount();
+            if (spriteCount == 0) {
+                canvas.DrawText(objPanel.posX + 12, listY + 4,
+                                PickLangText(lang, "Sin imagenes en assets/sprites/custom", "No images in assets/sprites/custom"),
+                                kSnesGlobeDeepShade, 1);
+                listY += 18;
+            } else {
+                const int maxVisible = std::min(spriteCount, 5);
+                for (int slotIdx = 1; slotIdx <= maxVisible; ++slotIdx) {
+                    const RectInt spriteCard{objPanel.posX + 10, listY, objPanel.width - 20, 16};
+                    const bool isSpriteSel = (game.GetSelectedCustomSpriteId() == slotIdx);
+                    const bool hovered = spriteCard.Contains(mousePos.posX, mousePos.posY);
+                    canvas.FillRoundedRect(spriteCard, isSpriteSel ? kSnesGlobeSpecular : (hovered ? kSnesGlobeCardHover : kSnesGlobeCardBg));
+                    canvas.DrawRoundedRect(spriteCard, isSpriteSel ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
+                    if (const PixelImage* thumb = game.GetCustomSpriteImage(slotIdx)) {
+                        canvas.BlitImageScaled(spriteCard.posX + 4, spriteCard.posY + 2, 12, 12, *thumb);
+                    }
+                    canvas.DrawText(spriteCard.posX + 20, spriteCard.posY + 4,
+                                    TruncateLabel(game.GetCustomSpriteName(slotIdx), 26),
+                                    kSnesGlobeOutline, 1);
+                    hitBoxes.push_back(UiHitBox{spriteCard, UiHitTargetKind::SelectCustomSpriteSlot, slotIdx});
+                    listY += 17;
+                }
+            }
+
+            if (activeTarget == CustomSpriteApplyTarget::FloorTile ||
+                activeTarget == CustomSpriteApplyTarget::WallSegment ||
+                activeTarget == CustomSpriteApplyTarget::WallpaperFace) {
+                const RectInt fillAllBtn{objPanel.posX + 12, listY + 2, objPanel.width - 24, 18};
+                canvas.FillRoundedRect(fillAllBtn, fillAllBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+                canvas.DrawRoundedRect(fillAllBtn, kSnesGlobeOutline);
+                const std::string_view fillLabel = PickLangText(lang, "Aplicar sprite a todo", "Apply sprite to all");
+                const int fillW = canvas.MeasureTextWidth(fillLabel, 1);
+                DrawSnesShadowText(canvas, fillAllBtn.posX + (fillAllBtn.width - fillW) / 2, fillAllBtn.posY + 5,
+                                   fillLabel, ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{fillAllBtn, UiHitTargetKind::HomeBuildFillAll, 0});
+                listY += 22;
+            } else if (game.GetSelectedCustomObjectIndex() >= 0) {
+                const RectInt delBtn{objPanel.posX + 12, listY + 2, objPanel.width - 24, 18};
+                canvas.FillRoundedRect(delBtn, ColorRGBA{176, 48, 56, 255});
+                canvas.DrawRoundedRect(delBtn, kSnesGlobeOutline);
+                const std::string_view delLabel = PickLangText(lang, "Eliminar sprite seleccionado", "Delete selected sprite");
+                const int delW = canvas.MeasureTextWidth(delLabel, 1);
+                DrawSnesShadowText(canvas, delBtn.posX + (delBtn.width - delW) / 2, delBtn.posY + 5,
+                                   delLabel, ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{delBtn, UiHitTargetKind::DeleteCustomSpriteObject, 0});
+            }
         }
     } else {
     const RectInt laptopBtn{objPanel.posX + 12, listY, objPanel.width - 24, 32};
@@ -2036,7 +2837,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     canvas.FillRoundedRect(laptopBtn, laptopSelected ? kSnesGlobeSkyLight : (laptopHover ? kSnesGlobeSlotHover : kSnesGlobeSlotFill));
     canvas.DrawRoundedRect(laptopBtn, laptopSelected ? kSnesGlobeSpecular : kSnesGlobeOutline);
     DrawSnesShadowText(canvas, laptopBtn.posX + 10, laptopBtn.posY + 6,
-                       game.IsHomeItemOwned(HomeItemKind::ProDeskPc)
+                       game.CanUseHomeItemInRoom(HomeItemKind::ProDeskPc)
                            ? PickLangText(lang, "Laptop Pro", "Pro Laptop")
                            : PickLangText(lang, "Laptop de Trabajo", "Work Laptop"),
                        ColorRGBA{255, 255, 255, 255});
@@ -2048,40 +2849,79 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     listY += 36;
 
     if (editMode) {
-        const RectInt deskBtn{objPanel.posX + 10, listY, 78, 24};
+        // EN: Edit tools row (Move, Eyedropper, Rotate, Delete, Color Swap)
+        // ES: Fila de herramientas de edición (Mover, Gotero, Rotar, Eliminar, Color)
+        const BuilderEditTool activeTool = game.GetBuilderEditTool();
+        const std::array<std::pair<BuilderEditTool, std::string_view>, 5> kEditTools = {{
+            {BuilderEditTool::Move,       PickLangText(lang, "Mover",  "Move")},
+            {BuilderEditTool::Eyedropper, PickLangText(lang, "Gotero", "Pick")},
+            {BuilderEditTool::Rotate,     PickLangText(lang, "Rotar",  "Rot")},
+            {BuilderEditTool::Delete,     PickLangText(lang, "Borrar", "Del")},
+            {BuilderEditTool::ColorTint,  PickLangText(lang, "Color",  "Tint")}
+        }};
+        for (int toolIdx = 0; toolIdx < 5; ++toolIdx) {
+            const RectInt toolBtn{objPanel.posX + 8 + toolIdx * 51, listY, 49, 17};
+            const bool isToolSel = (activeTool == kEditTools[static_cast<std::size_t>(toolIdx)].first);
+            canvas.FillRoundedRect(toolBtn, isToolSel ? kSnesGlobeSpecular : (toolBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeCardHover : kSnesGlobeCardBg));
+            canvas.DrawRoundedRect(toolBtn, isToolSel ? kSnesGlobeOutline : kSnesGlobeRoyalMid);
+            const std::string_view tLabel = kEditTools[static_cast<std::size_t>(toolIdx)].second;
+            const int tW = canvas.MeasureTextWidth(tLabel, 1);
+            canvas.DrawText(toolBtn.posX + (toolBtn.width - tW) / 2, toolBtn.posY + 5, tLabel, kSnesGlobeOutline, 1);
+            hitBoxes.push_back(UiHitBox{toolBtn, UiHitTargetKind::BuilderSelectEditTool, toolIdx});
+        }
+        listY += 20;
+
+        // EN: Clipboard & duplication row (Copy, Paste, Duplicate)
+        // ES: Fila de portapapeles y duplicación (Copiar, Pegar, Duplicar)
+        const RectInt copyBtn{objPanel.posX + 10, listY, 80, 17};
+        const RectInt pasteBtn{objPanel.posX + 94, listY, 80, 17};
+        const RectInt dupBtn{objPanel.posX + 178, listY, 80, 17};
+        auto drawMiniAction = [&](const RectInt& rect, const std::string_view label, const UiHitTargetKind target) {
+            canvas.FillRoundedRect(rect, rect.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+            canvas.DrawRoundedRect(rect, kSnesGlobeOutline);
+            const int lblW = canvas.MeasureTextWidth(label, 1);
+            DrawSnesShadowText(canvas, rect.posX + (rect.width - lblW) / 2, rect.posY + 5, label, ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{rect, target, 0});
+        };
+        drawMiniAction(copyBtn, PickLangText(lang, "Copiar", "Copy"), UiHitTargetKind::BuilderCopyObject);
+        drawMiniAction(pasteBtn, PickLangText(lang, "Pegar", "Paste"), UiHitTargetKind::BuilderPasteObject);
+        drawMiniAction(dupBtn, PickLangText(lang, "Duplicar", "Dup"), UiHitTargetKind::BuilderDuplicateObject);
+        listY += 20;
+
+        const RectInt deskBtn{objPanel.posX + 10, listY, 78, 20};
         const bool deskSel = (heldObject == static_cast<int>(HomeItemKind::ProDeskPc));
         canvas.FillRoundedRect(deskBtn, deskSel ? kSnesGlobeSpecular : (deskBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeCardHover : kSnesGlobeCardBg));
         canvas.DrawRoundedRect(deskBtn, kSnesGlobeOutline);
-        canvas.DrawText(deskBtn.posX + 6, deskBtn.posY + 8, PickLangText(lang, "Escritorio", "Desk"), kSnesGlobeOutline, 1);
+        canvas.DrawText(deskBtn.posX + 6, deskBtn.posY + 6, PickLangText(lang, "Escritorio", "Desk"), kSnesGlobeOutline, 1);
         hitBoxes.push_back(UiHitBox{deskBtn, UiHitTargetKind::HomeInteractObject, static_cast<int>(HomeItemKind::ProDeskPc)});
 
-        const RectInt chairBtn{deskBtn.posX + deskBtn.width + 6, listY, 76, 24};
+        const RectInt chairBtn{deskBtn.posX + deskBtn.width + 6, listY, 76, 20};
         const bool chairSel = (heldObject == kHomePlacementChair);
         canvas.FillRoundedRect(chairBtn, chairSel ? kSnesGlobeSpecular : (chairBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeCardHover : kSnesGlobeCardBg));
         canvas.DrawRoundedRect(chairBtn, kSnesGlobeOutline);
-        canvas.DrawText(chairBtn.posX + 20, chairBtn.posY + 8, PickLangText(lang, "Silla", "Chair"), kSnesGlobeOutline, 1);
+        canvas.DrawText(chairBtn.posX + 20, chairBtn.posY + 6, PickLangText(lang, "Silla", "Chair"), kSnesGlobeOutline, 1);
         hitBoxes.push_back(UiHitBox{chairBtn, UiHitTargetKind::HomeInteractObject, kHomePlacementChair});
 
-        const RectInt rotateBtn{chairBtn.posX + chairBtn.width + 6, listY, 82, 24};
+        const RectInt rotateBtn{chairBtn.posX + chairBtn.width + 6, listY, 82, 20};
         canvas.FillRoundedRect(rotateBtn, rotateBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
         canvas.DrawRoundedRect(rotateBtn, kSnesGlobeOutline);
-        DrawSnesShadowText(canvas, rotateBtn.posX + 10, rotateBtn.posY + 8, PickLangText(lang, "Rotar [R]", "Rotate [R]"),
+        DrawSnesShadowText(canvas, rotateBtn.posX + 10, rotateBtn.posY + 6, PickLangText(lang, "Rotar [R]", "Rotate [R]"),
                            ColorRGBA{255, 255, 255, 255});
         hitBoxes.push_back(UiHitBox{rotateBtn, UiHitTargetKind::RotateHeldHomeObject, 0});
-        listY += 28;
+        listY += 23;
 
-        const RectInt backLayerBtn{objPanel.posX + 10, listY, 121, 22};
+        const RectInt backLayerBtn{objPanel.posX + 10, listY, 121, 19};
         canvas.FillRoundedRect(backLayerBtn, backLayerBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeCardHover : kSnesGlobeCardBg);
         canvas.DrawRoundedRect(backLayerBtn, kSnesGlobeOutline);
-        canvas.DrawText(backLayerBtn.posX + 22, backLayerBtn.posY + 7, PickLangText(lang, "Atrás [Q]", "Back [Q]"), kSnesGlobeOutline, 1);
+        canvas.DrawText(backLayerBtn.posX + 22, backLayerBtn.posY + 5, PickLangText(lang, "Atrás [Q]", "Back [Q]"), kSnesGlobeOutline, 1);
         hitBoxes.push_back(UiHitBox{backLayerBtn, UiHitTargetKind::SendHomeObjectBackward, 0});
 
-        const RectInt fwdLayerBtn{backLayerBtn.posX + backLayerBtn.width + 6, listY, 121, 22};
+        const RectInt fwdLayerBtn{backLayerBtn.posX + backLayerBtn.width + 6, listY, 121, 19};
         canvas.FillRoundedRect(fwdLayerBtn, fwdLayerBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeCardHover : kSnesGlobeCardBg);
         canvas.DrawRoundedRect(fwdLayerBtn, kSnesGlobeOutline);
-        canvas.DrawText(fwdLayerBtn.posX + 16, fwdLayerBtn.posY + 7, PickLangText(lang, "Adelante [E]", "Forward [E]"), kSnesGlobeOutline, 1);
+        canvas.DrawText(fwdLayerBtn.posX + 16, fwdLayerBtn.posY + 5, PickLangText(lang, "Adelante [E]", "Forward [E]"), kSnesGlobeOutline, 1);
         hitBoxes.push_back(UiHitBox{fwdLayerBtn, UiHitTargetKind::BringHomeObjectForward, 0});
-        listY += 26;
+        listY += 22;
     }
 
     const auto catalog = GetHomeCatalog();
@@ -2089,7 +2929,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     const int itemRowStep = editMode ? 22 : 32;
     const int itemTextY = editMode ? 6 : 10;
     for (const HomeCatalogItem& item : catalog) {
-        if (item.itemKind == HomeItemKind::ProDeskPc || !game.IsHomeItemOwned(item.itemKind)) {
+        if (item.itemKind == HomeItemKind::ProDeskPc || !game.CanUseHomeItemInRoom(item.itemKind)) {
             continue;
         }
         const RectInt objBtn{objPanel.posX + 12, listY, objPanel.width - 24, itemRowH};
@@ -2106,8 +2946,26 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     }
     }
 
-    const int noteHeight = buildMode ? 36 : 42;
-    const RectInt noteBox{objPanel.posX + 12, objPanel.posY + objPanel.height - noteHeight - 10,
+    const int noteHeight = buildMode ? 24 : 30;
+    if (buildMode || editMode) {
+        // EN: 12-swatch Color Swapping palette bar above the bottom status box
+        // ES: Barra de paleta de 12 colores para Color Swapping sobre el cuadro de estado inferior
+        const int colorBarY = objPanel.posY + objPanel.height - noteHeight - 28;
+        DrawSnesShadowText(canvas, objPanel.posX + 12, colorBarY - 10,
+                           PickLangText(lang, "COLOR SWAP:", "COLOR SWAP:"), ColorRGBA{186, 232, 252, 255});
+        const int selectedSwatch = game.GetSelectedBuilderColorIndex();
+        for (std::size_t swIdx = 0; swIdx < kBuilderColorSwatches.size(); ++swIdx) {
+            const RectInt swRect{objPanel.posX + 12 + static_cast<int>(swIdx) * 20, colorBarY, 18, 16};
+            const bool isSwSel = (static_cast<int>(swIdx) == selectedSwatch);
+            canvas.FillRoundedRect(swRect, kBuilderColorSwatches[swIdx]);
+            canvas.DrawRoundedRect(swRect, isSwSel ? ColorRGBA{255, 255, 255, 255} : kSnesGlobeOutline);
+            if (swIdx == 0) {
+                canvas.DrawText(swRect.posX + 6, swRect.posY + 4, "0", kSnesGlobeOutline, 1);
+            }
+            hitBoxes.push_back(UiHitBox{swRect, UiHitTargetKind::BuilderSelectColorSwap, static_cast<int>(swIdx)});
+        }
+    }
+    const RectInt noteBox{objPanel.posX + 12, objPanel.posY + objPanel.height - noteHeight - 6,
                           objPanel.width - 24, noteHeight};
     canvas.FillRoundedRect(noteBox, kSnesGlobeCardBg);
     canvas.DrawRoundedRect(noteBox, kSnesGlobeOutline);
@@ -2120,68 +2978,1017 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                            noteText, kSnesGlobeOutline, 2);
 }
 
+void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& game,
+                                        const PointInt mousePos, std::vector<UiHitBox>& hitBoxes,
+                                        const int gridW, const int gridD,
+                                        const float homeZoom, const int heldObject) const {
+    const GameLanguage lang = game.GetLanguage();
+    const bool buildMode = game.IsHomeBuildMode();
+    const bool editMode = game.IsHomeEditMode();
+    const bool objectsDrawerOpen = game.IsHomeObjectsDrawerOpen();
+    const bool showCatalog = (buildMode || editMode || objectsDrawerOpen);
+
+    // EN: Sims-inspired frosted translucent palette with signature emerald-green build accents
+    // ES: Paleta translúcida esmerilada estilo Los Sims con acentos verde esmeralda
+    constexpr ColorRGBA kSimsPanelBg{244, 248, 253, 186};
+    constexpr ColorRGBA kSimsPanelBorder{168, 188, 212, 220};
+    constexpr ColorRGBA kSimsPanelInner{228, 237, 247, 196};
+    constexpr ColorRGBA kSimsCardBg{255, 255, 255, 206};
+    constexpr ColorRGBA kSimsCardHover{219, 236, 254, 224};
+    constexpr ColorRGBA kSimsGreen{38, 176, 108, 240};
+    constexpr ColorRGBA kSimsGreenLight{214, 247, 228, 224};
+    constexpr ColorRGBA kSimsTextDark{34, 48, 68, 255};
+    constexpr ColorRGBA kSimsTextMuted{92, 112, 138, 255};
+
+    auto drawFrostedPill = [&](const RectInt& rect) {
+        canvas.FillRoundedRect(RectInt{rect.posX + 1, rect.posY + 2, rect.width, rect.height},
+                               ColorRGBA{10, 18, 32, 64});
+        canvas.FillRoundedRect(rect, kSimsPanelBg);
+        canvas.DrawRoundedRect(rect, kSimsPanelBorder);
+        canvas.FillRect(RectInt{rect.posX + 2, rect.posY + 1, rect.width - 4, 1},
+                        ColorRGBA{255, 255, 255, 170});
+    };
+
+    std::string hoveredTooltip;
+
+    auto drawSimsBtn = [&](const RectInt& rect, const std::string_view label,
+                           const UiHitTargetKind target, const int payload,
+                           const bool active, const bool enabled = true,
+                           const std::string_view tooltipText = {}) {
+        const bool isPointInside = rect.Contains(mousePos.posX, mousePos.posY);
+        if (isPointInside && !tooltipText.empty()) {
+            hoveredTooltip = std::string(tooltipText);
+        }
+        const bool hovered = enabled && isPointInside;
+        const ColorRGBA fillColor = !enabled
+            ? kSimsPanelInner
+            : (active ? kSimsGreenLight : (hovered ? kSimsCardHover : kSimsCardBg));
+        const ColorRGBA borderColor = active ? kSimsGreen : kSimsPanelBorder;
+        const ColorRGBA textColor = !enabled ? kSimsTextMuted : kSimsTextDark;
+        canvas.FillRoundedRect(rect, fillColor);
+        canvas.DrawRoundedRect(rect, borderColor);
+        const int labelW = canvas.MeasureTextWidth(label, 1);
+        canvas.DrawText(rect.posX + (rect.width - labelW) / 2,
+                        rect.posY + (rect.height - 7) / 2,
+                        label, textColor, 1);
+        if (enabled) {
+            hitBoxes.push_back(UiHitBox{rect, target, payload});
+        }
+    };
+
+    auto drawSimsIconBtn = [&](const RectInt& rect, const PixelSprites::BuilderToolbarIconKind iconKind,
+                               const UiHitTargetKind target, const int payload,
+                               const bool active, const bool enabled = true,
+                               const bool greenAccent = false,
+                               const std::string_view tooltipText = {}) {
+        const bool isPointInside = rect.Contains(mousePos.posX, mousePos.posY);
+        if (isPointInside && !tooltipText.empty()) {
+            hoveredTooltip = std::string(tooltipText);
+        }
+        const bool hovered = enabled && isPointInside;
+        const ColorRGBA fillColor = !enabled
+            ? kSimsPanelInner
+            : (greenAccent ? (hovered ? ColorRGBA{52, 205, 130, 255} : kSimsGreen)
+                           : (active ? kSimsGreenLight : (hovered ? kSimsCardHover : kSimsCardBg)));
+        const ColorRGBA borderColor = greenAccent
+            ? ColorRGBA{24, 128, 76, 255}
+            : (active ? kSimsGreen : kSimsPanelBorder);
+        const ColorRGBA iconInk = !enabled
+            ? kSimsTextMuted
+            : (greenAccent ? ColorRGBA{255, 255, 255, 255} : kSimsTextDark);
+        canvas.FillRoundedRect(rect, fillColor);
+        canvas.DrawRoundedRect(rect, borderColor);
+        PixelSprites::DrawBuilderIcon12(
+            canvas,
+            rect.posX + (rect.width - 12) / 2,
+            rect.posY + (rect.height - 12) / 2,
+            iconKind,
+            iconInk);
+        if (enabled) {
+            hitBoxes.push_back(UiHitBox{rect, target, payload});
+        }
+    };
+
+    // EN: 1. Unified centered north toolbar (File | Tools | Undo/Redo | Clipboard | Camera | X/Y | Grid | Open Toggle)
+    // ES: 1. Barra norte única centrada (Archivo | Herramientas | Deshacer | Portapapeles | Cámara | X/Y | Grilla | Abierto)
+    const RectInt topBar{12, 6, 616, 22};
+    drawFrostedPill(topBar);
+    const int barBtnY = topBar.posY + 3;
+    int barX = topBar.posX + 4;
+
+    // EN: Left section: File dropdown + switch place icon
+    // ES: Sección izquierda: desplegable Archivo + icono cambiar lugar
+    const bool fileMenuOpen = game.IsBuilderFileMenuOpen();
+    drawSimsBtn(RectInt{barX, barBtnY, 54, 16},
+                fileMenuOpen ? PickLangText(lang, "Archivo ^", "File ^")
+                             : PickLangText(lang, "Archivo v", "File v"),
+                UiHitTargetKind::ToggleBuilderFileMenu, 0, fileMenuOpen, true,
+                PickLangText(lang, "Menú Archivo", "File Menu"));
+    barX += 56;
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::SwitchPlace,
+                    UiHitTargetKind::CycleExternalRoomPlace, 0, false, true, false,
+                    PickLangText(lang, "Cambiar lugar", "Switch place"));
+    barX += 19;
+    canvas.FillRect(RectInt{barX + 1, barBtnY + 1, 1, 14}, kSimsPanelBorder);
+    barX += 5;
+
+    // EN: Center section: 2D pixel-art icons for Edit tools, Undo/Redo, Clipboard
+    // ES: Sección central: iconos pixel-art 2D para herramientas, Deshacer/Rehacer, portapapeles
+    const BuilderEditTool activeTool = game.GetBuilderEditTool();
+    struct TopToolEntry {
+        BuilderEditTool tool;
+        PixelSprites::BuilderToolbarIconKind icon;
+        std::string_view tipEs;
+        std::string_view tipEn;
+    };
+    const std::array<TopToolEntry, 5> kTopTools = {{
+        {BuilderEditTool::Move,       PixelSprites::BuilderToolbarIconKind::MoveArrows,   "Mover objeto",              "Move object"},
+        {BuilderEditTool::Eyedropper, PixelSprites::BuilderToolbarIconKind::Eyedropper,   "Gotero (copiar estilo)",    "Eyedropper (pick style)"},
+        {BuilderEditTool::Rotate,     PixelSprites::BuilderToolbarIconKind::RotateArrow,  "Rotar objeto [R]",          "Rotate object [R]"},
+        {BuilderEditTool::Delete,     PixelSprites::BuilderToolbarIconKind::HammerDelete, "Eliminar elemento",         "Delete element"},
+        {BuilderEditTool::ColorTint,  PixelSprites::BuilderToolbarIconKind::ColorPalette, "Pintar color (Color Swap)", "Apply color (Color Swap)"}
+    }};
+    for (int toolIdx = 0; toolIdx < 5; ++toolIdx) {
+        const auto& entry = kTopTools[static_cast<std::size_t>(toolIdx)];
+        const bool isSel = (activeTool == entry.tool);
+        drawSimsIconBtn(RectInt{barX, barBtnY, 19, 16},
+                        entry.icon,
+                        UiHitTargetKind::BuilderSelectEditTool, toolIdx, isSel, true, false,
+                        PickLangText(lang, entry.tipEs, entry.tipEn));
+        barX += 20;
+    }
+    canvas.FillRect(RectInt{barX + 1, barBtnY + 1, 1, 14}, kSimsPanelBorder);
+    barX += 5;
+
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::UndoArrow,
+                    UiHitTargetKind::BuilderUndo, 0, false, game.CanUndoRoomCommand(), false,
+                    PickLangText(lang, "Deshacer [Ctrl+Z]", "Undo [Ctrl+Z]"));
+    barX += 19;
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::RedoArrow,
+                    UiHitTargetKind::BuilderRedo, 0, false, game.CanRedoRoomCommand(), false,
+                    PickLangText(lang, "Rehacer [Ctrl+Y]", "Redo [Ctrl+Y]"));
+    barX += 19;
+    canvas.FillRect(RectInt{barX + 1, barBtnY + 1, 1, 14}, kSimsPanelBorder);
+    barX += 5;
+
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::CopySheets,
+                    UiHitTargetKind::BuilderCopyObject, 0, false, true, false,
+                    PickLangText(lang, "Copiar [Ctrl+C]", "Copy [Ctrl+C]"));
+    barX += 19;
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::PasteBoard,
+                    UiHitTargetKind::BuilderPasteObject, 0, false, true, false,
+                    PickLangText(lang, "Pegar [Ctrl+V]", "Paste [Ctrl+V]"));
+    barX += 19;
+    drawSimsIconBtn(RectInt{barX, barBtnY, 18, 16},
+                    PixelSprites::BuilderToolbarIconKind::DuplicatePlus,
+                    UiHitTargetKind::BuilderDuplicateObject, 0, false, true, false,
+                    PickLangText(lang, "Duplicar [Ctrl+D]", "Duplicate [Ctrl+D]"));
+    barX += 19;
+    canvas.FillRect(RectInt{barX + 1, barBtnY + 1, 1, 14}, kSimsPanelBorder);
+    barX += 5;
+
+    // EN: Camera zoom & Reset icon
+    // ES: Zoom de cámara e icono de reiniciar
+    drawSimsBtn(RectInt{barX, barBtnY, 15, 16}, "-",
+                UiHitTargetKind::HomeZoomOutBtn, 0, false, true,
+                PickLangText(lang, "Alejar cámara", "Zoom out"));
+    barX += 16;
+    const int zoomPct = static_cast<int>(homeZoom * 100.0F + 0.5F);
+    const std::string zoomLabel = std::to_string(zoomPct / 100) + "." +
+                                  std::to_string((zoomPct / 10) % 10) + "x";
+    const int zoomW = canvas.MeasureTextWidth(zoomLabel, 1);
+    canvas.DrawText(barX + (26 - zoomW) / 2, topBar.posY + 8,
+                    zoomLabel, kSimsTextDark, 1);
+    barX += 27;
+    drawSimsBtn(RectInt{barX, barBtnY, 15, 16}, "+",
+                UiHitTargetKind::HomeZoomInBtn, 0, false, true,
+                PickLangText(lang, "Acercar cámara", "Zoom in"));
+    barX += 18;
+    drawSimsIconBtn(RectInt{barX, barBtnY, 19, 16},
+                    PixelSprites::BuilderToolbarIconKind::ResetCycle,
+                    UiHitTargetKind::ResetHomeLayoutBtn, 0, false, true, false,
+                    PickLangText(lang, "Reiniciar objetos", "Reset objects"));
+    barX += 20;
+    canvas.FillRect(RectInt{barX + 1, barBtnY + 1, 1, 14}, kSimsPanelBorder);
+    barX += 5;
+
+    // EN: Grid Size text boxes (X, Y) + Grid Visibility checkbox + Open/Closed Toggle Switch
+    // ES: Cajas de texto (X, Y) + checkbox Ver Grillas + Toggle Switch Abierto/Cerrado
+    const auto focusedField = game.GetBuilderGridFocusedField();
+    const bool blinkCursor = (std::fmod(game.GetAnimationClockSeconds(), 1.0F) < 0.55F);
+    auto drawGridTextBox = [&](const int boxX, const std::string_view prefix,
+                               const int currentValue, const SupportGame::BuilderGridInputField field,
+                               const UiHitTargetKind target) {
+        canvas.DrawText(boxX, topBar.posY + 8, prefix, kSimsTextMuted, 1);
+        const RectInt inputBox{boxX + 11, barBtnY, 21, 16};
+        const bool isFocused = (focusedField == field);
+        const bool hovered = inputBox.Contains(mousePos.posX, mousePos.posY);
+        if (hovered) {
+            hoveredTooltip = (field == SupportGame::BuilderGridInputField::WidthX)
+                ? PickLangText(lang, "Ancho del mapa en celdas (X)", "Map width in cells (X)")
+                : PickLangText(lang, "Largo del mapa en celdas (Y)", "Map depth in cells (Y)");
+        }
+        canvas.FillRoundedRect(inputBox, isFocused ? ColorRGBA{255, 255, 255, 255}
+                                                   : (hovered ? kSimsCardHover : kSimsCardBg));
+        canvas.DrawRoundedRect(inputBox, isFocused ? kSimsGreen : kSimsPanelBorder);
+        std::string displayStr = isFocused
+            ? game.GetBuilderGridInputText()
+            : std::to_string(currentValue);
+        if (isFocused && blinkCursor) {
+            displayStr.push_back('_');
+        }
+        canvas.DrawText(inputBox.posX + 3, inputBox.posY + 5, displayStr, kSimsTextDark, 1);
+        hitBoxes.push_back(UiHitBox{inputBox, target, 0});
+    };
+
+    drawGridTextBox(barX, "X:", gridW,
+                    SupportGame::BuilderGridInputField::WidthX, UiHitTargetKind::FocusBuilderGridWidthX);
+    barX += 35;
+    drawGridTextBox(barX, "Y:", gridD,
+                    SupportGame::BuilderGridInputField::DepthY, UiHitTargetKind::FocusBuilderGridDepthY);
+    barX += 36;
+
+    const bool gridVisible = game.IsBuilderGridVisible();
+    const RectInt gridCheckHit{barX, barBtnY, 48, 16};
+    if (gridCheckHit.Contains(mousePos.posX, mousePos.posY)) {
+        hoveredTooltip = PickLangText(lang, "Mostrar u ocultar grillas", "Show or hide grid lines");
+        canvas.FillRoundedRect(gridCheckHit, kSimsCardHover);
+    }
+    const RectInt gridCheckBox{gridCheckHit.posX + 2, gridCheckHit.posY + 3, 10, 10};
+    canvas.FillRoundedRect(gridCheckBox, gridVisible ? kSimsGreen : kSimsCardBg);
+    canvas.DrawRoundedRect(gridCheckBox, gridVisible ? ColorRGBA{24, 128, 76, 255} : kSimsPanelBorder);
+    if (gridVisible) {
+        constexpr ColorRGBA kCheckInk{255, 255, 255, 255};
+        canvas.PutPixel(gridCheckBox.posX + 2, gridCheckBox.posY + 5, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 3, gridCheckBox.posY + 6, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 4, gridCheckBox.posY + 7, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 5, gridCheckBox.posY + 6, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 6, gridCheckBox.posY + 5, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 7, gridCheckBox.posY + 4, kCheckInk);
+        canvas.PutPixel(gridCheckBox.posX + 8, gridCheckBox.posY + 3, kCheckInk);
+    }
+    canvas.DrawText(gridCheckBox.posX + 13, gridCheckHit.posY + 5,
+                    PickLangText(lang, "Grilla", "Grid"), kSimsTextDark, 1);
+    hitBoxes.push_back(UiHitBox{gridCheckHit, UiHitTargetKind::ToggleBuilderGridVisible, 0});
+    barX += 51;
+
+    const bool isOpenNow = game.IsRoomOpenArea();
+    const RectInt openSwitchHit{barX, barBtnY, 70, 16};
+    const bool switchHovered = openSwitchHit.Contains(mousePos.posX, mousePos.posY);
+    if (switchHovered) {
+        hoveredTooltip = PickLangText(lang, "Alternar lugar Abierto / Cerrado", "Toggle Open / Closed area");
+    }
+    const RectInt switchTrack{openSwitchHit.posX + 1, openSwitchHit.posY + 2, 24, 12};
+    canvas.FillRoundedRect(switchTrack,
+                           isOpenNow ? kSimsGreen
+                                     : (switchHovered ? ColorRGBA{162, 178, 198, 255}
+                                                      : ColorRGBA{148, 163, 184, 255}));
+    canvas.DrawRoundedRect(switchTrack,
+                           isOpenNow ? ColorRGBA{24, 128, 76, 255} : ColorRGBA{116, 132, 154, 255});
+    const RectInt switchKnob{isOpenNow ? (switchTrack.posX + 13) : (switchTrack.posX + 2),
+                             switchTrack.posY + 2, 9, 8};
+    canvas.FillRoundedRect(switchKnob, ColorRGBA{255, 255, 255, 255});
+    canvas.DrawText(switchTrack.posX + 27, openSwitchHit.posY + 5,
+                    isOpenNow ? PickLangText(lang, "Abierto", "Open")
+                              : PickLangText(lang, "Cerrado", "Closed"),
+                    kSimsTextDark, 1);
+    hitBoxes.push_back(UiHitBox{openSwitchHit, UiHitTargetKind::ToggleRoomOpenArea, 0});
+
+    // EN: 2. Left Sidebar Catalog with visual 20x20 thumbnails (Build & Objects)
+    // ES: 2. Barra lateral izquierda de catálogo con miniaturas visuales 20x20 (Construir y Objetos)
+    const int leftDockH = showCatalog ? 318 : 26;
+    const RectInt leftCatalogDock{8, 34, 196, leftDockH};
+    drawFrostedPill(leftCatalogDock);
+
+    // EN: Top mode switcher tabs inside left sidebar (Build vs Objects)
+    // ES: Pestañas superiores de modo en la barra lateral (Construir vs Objetos)
+    drawSimsBtn(RectInt{leftCatalogDock.posX + 5, leftCatalogDock.posY + 4, 91, 18},
+                PickLangText(lang, "CONSTR", "BUILD"),
+                UiHitTargetKind::ToggleHomeBuildBtn, 0, buildMode, true,
+                PickLangText(lang, "Modo Construir (paredes y suelo)", "Build Mode (walls & floor)"));
+    drawSimsBtn(RectInt{leftCatalogDock.posX + 100, leftCatalogDock.posY + 4, 91, 18},
+                PickLangText(lang, "OBJETOS", "OBJECTS"),
+                UiHitTargetKind::ToggleHomeEditBtn, 0, editMode, true,
+                PickLangText(lang, "Modo Objetos y Muebles", "Objects & Furniture Mode"));
+
+    auto drawIsoDiamondThumb = [&](const int tx, const int ty, const ColorRGBA baseCol,
+                                   const ColorRGBA hiCol, const ColorRGBA loCol,
+                                   const int patternKind) {
+        for (int ry = 0; ry < 20; ++ry) {
+            for (int rx = 0; rx < 20; ++rx) {
+                const int dx = std::abs(rx - 9);
+                const int dy = std::abs(ry - 9);
+                if (dx + dy * 2 > 18) {
+                    continue;
+                }
+                ColorRGBA col = baseCol;
+                if (patternKind == 1 && ((rx / 3 + ry / 2) & 1) == 0) {
+                    col = hiCol; // Checker / Tile
+                } else if (patternKind == 2 && (ry % 4 == 0)) {
+                    col = loCol; // Planks / Track
+                } else if (patternKind == 3 && ((rx * 3 + ry * 5) % 7 == 0)) {
+                    col = hiCol; // Grass / Cobble speckle
+                } else if (patternKind == 4 && (dx < 3 && dy < 2)) {
+                    col = hiCol; // Center accent
+                }
+                canvas.PutPixel(tx + rx, ty + ry, col);
+            }
+        }
+    };
+
+    auto drawObjectThumb20 = [&](const int objPayload, const int tx, const int ty) {
+        if (objPayload == kHomePlacementLaptop && homeObjectThumbs_[1].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[1]);
+        } else if (objPayload == static_cast<int>(HomeItemKind::ProDeskPc) && homeObjectThumbs_[0].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[0]);
+        } else if (objPayload == kHomePlacementChair && homeObjectThumbs_[2].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[2]);
+        } else if (objPayload == static_cast<int>(HomeItemKind::CozyBed) && homeObjectThumbs_[3].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[3]);
+        } else if (objPayload == static_cast<int>(HomeItemKind::WovenRug)) {
+            drawIsoDiamondThumb(tx, ty, ColorRGBA{176, 78, 86, 255},
+                                ColorRGBA{232, 194, 112, 255}, ColorRGBA{128, 48, 56, 255}, 4);
+        } else if (objPayload == static_cast<int>(HomeItemKind::NightWindow)) {
+            canvas.FillRect(RectInt{tx + 3, ty + 3, 14, 14}, ColorRGBA{24, 34, 68, 255});
+            canvas.DrawRect(RectInt{tx + 3, ty + 3, 14, 14}, ColorRGBA{148, 92, 52, 255});
+            canvas.PutPixel(tx + 6, ty + 6, ColorRGBA{252, 232, 132, 255});
+            canvas.PutPixel(tx + 12, ty + 8, ColorRGBA{252, 232, 132, 255});
+            canvas.PutPixel(tx + 9, ty + 12, ColorRGBA{252, 232, 132, 255});
+        } else if (objPayload == static_cast<int>(HomeItemKind::Bookshelf) && homeObjectThumbs_[4].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[4]);
+        } else if (objPayload == static_cast<int>(HomeItemKind::PottedPlant) && homeObjectThumbs_[5].IsValid()) {
+            canvas.BlitImage(tx - 2, ty - 2, homeObjectThumbs_[5]);
+        }
+    };
+
+    if (showCatalog) {
+        const int catX = leftCatalogDock.posX + 8;
+        const int catW = leftCatalogDock.width - 16;
+        canvas.FillRect(RectInt{catX, leftCatalogDock.posY + 24, catW, 1}, kSimsPanelBorder);
+
+        // EN: Helper to render a sprite-only catalog tile (43x30) with hover description tooltip
+        // ES: Dibuja una tarjeta de catálogo solo con sprite (43x30) y descripción al pasar el cursor
+        auto drawThumbCard = [&](const RectInt& cardRect,
+                                 const std::string_view tooltip, const bool isSelected,
+                                 const UiHitTargetKind target, const int payload,
+                                 auto&& drawThumbFn) {
+            const bool hovered = cardRect.Contains(mousePos.posX, mousePos.posY);
+            if (hovered && !tooltip.empty()) {
+                hoveredTooltip = std::string(tooltip);
+            }
+            canvas.FillRoundedRect(cardRect, isSelected ? kSimsGreenLight : (hovered ? kSimsCardHover : kSimsCardBg));
+            canvas.DrawRoundedRect(cardRect, isSelected ? kSimsGreen : kSimsPanelBorder);
+            drawThumbFn(cardRect.posX + (cardRect.width - 20) / 2,
+                        cardRect.posY + (cardRect.height - 20) / 2);
+            hitBoxes.push_back(UiHitBox{cardRect, target, payload});
+        };
+
+        if (buildMode) {
+            const HomeBuildCategory activeCat = game.GetHomeBuildCategory();
+            const std::array<std::pair<HomeBuildCategory, std::string_view>, 4> kBuildTabs = {{
+                {HomeBuildCategory::Structure,     PickLangText(lang, "Pared",   "Wall")},
+                {HomeBuildCategory::Wallpaper,     PickLangText(lang, "Tapiz",   "Paper")},
+                {HomeBuildCategory::FloorTiles,    PickLangText(lang, "Suelo",   "Floor")},
+                {HomeBuildCategory::CustomSprites, PickLangText(lang, "Sprites", "Sprites")}
+            }};
+            for (int tabIdx = 0; tabIdx < 4; ++tabIdx) {
+                const bool isTabSel = (activeCat == kBuildTabs[static_cast<std::size_t>(tabIdx)].first);
+                drawSimsBtn(RectInt{catX + tabIdx * 46, leftCatalogDock.posY + 28, 43, 15},
+                            kBuildTabs[static_cast<std::size_t>(tabIdx)].second,
+                            UiHitTargetKind::HomeBuildSelectCategory, tabIdx, isTabSel);
+            }
+
+            int gridTopY = leftCatalogDock.posY + 46;
+            if (activeCat == HomeBuildCategory::Wallpaper ||
+                activeCat == HomeBuildCategory::FloorTiles ||
+                (activeCat == HomeBuildCategory::CustomSprites &&
+                 (game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::FloorTile ||
+                  game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::WallSegment ||
+                  game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::WallpaperFace))) {
+                drawSimsBtn(RectInt{catX, gridTopY, catW, 14},
+                            PickLangText(lang, "LLENAR TODO EL LUGAR", "FILL ENTIRE PLACE"),
+                            UiHitTargetKind::HomeBuildFillAll, 0, false, true,
+                            PickLangText(lang, "Aplicar estilo a toda el área", "Apply style to entire area"));
+                gridTopY += 17;
+            }
+
+            if (activeCat == HomeBuildCategory::Structure) {
+                const auto catalog = GetWallBuildCatalog();
+                for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
+                    const int colIdx = static_cast<int>(idx % 4U);
+                    const int rowIdx = static_cast<int>(idx / 4U);
+                    const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
+                    const std::string_view title = PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn);
+                    const WallSegmentKind wKind = catalog[idx].wallKind;
+                    drawThumbCard(cardRect, title,
+                                  game.GetSelectedWallTool() == wKind,
+                                  UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx),
+                                  [&](const int tx, const int ty) {
+                        if (wKind == WallSegmentKind::None) {
+                            PixelSprites::DrawBuilderIcon12(
+                                canvas, tx + 4, ty + 4,
+                                PixelSprites::BuilderToolbarIconKind::HammerDelete,
+                                ColorRGBA{220, 38, 38, 255});
+                            return;
+                        }
+                        constexpr ColorRGBA kWallFace{224, 214, 194, 255};
+                        constexpr ColorRGBA kWallShade{178, 166, 148, 255};
+                        constexpr ColorRGBA kWoodCol{148, 92, 52, 255};
+                        if (wKind == WallSegmentKind::ColumnWall) {
+                            canvas.FillRect(RectInt{tx + 7, ty + 2, 6, 16}, kWallFace);
+                            canvas.FillRect(RectInt{tx + 6, ty + 2, 8, 2}, kWallShade);
+                            canvas.FillRect(RectInt{tx + 6, ty + 16, 8, 2}, kWallShade);
+                        } else if (wKind == WallSegmentKind::HalfWall) {
+                            canvas.FillRect(RectInt{tx + 2, ty + 10, 16, 8}, kWallFace);
+                            canvas.FillRect(RectInt{tx + 2, ty + 9, 16, 2}, kWoodCol);
+                        } else {
+                            canvas.FillRect(RectInt{tx + 2, ty + 3, 16, 15}, kWallFace);
+                            canvas.FillRect(RectInt{tx + 2, ty + 3, 16, 2}, kWallShade);
+                            if (wKind == WallSegmentKind::WindowWall) {
+                                canvas.FillRect(RectInt{tx + 5, ty + 6, 10, 7}, ColorRGBA{96, 178, 232, 255});
+                                canvas.DrawRect(RectInt{tx + 5, ty + 6, 10, 7}, kWoodCol);
+                            } else if (wKind == WallSegmentKind::DoorWall) {
+                                canvas.FillRect(RectInt{tx + 6, ty + 6, 8, 12}, kWoodCol);
+                                canvas.PutPixel(tx + 12, ty + 12, ColorRGBA{234, 179, 8, 255});
+                            } else if (wKind == WallSegmentKind::ArchWall) {
+                                canvas.FillRect(RectInt{tx + 6, ty + 7, 8, 11}, ColorRGBA{46, 58, 78, 255});
+                                canvas.FillRect(RectInt{tx + 7, ty + 6, 6, 1}, ColorRGBA{46, 58, 78, 255});
+                            }
+                        }
+                    });
+                }
+            } else if (activeCat == HomeBuildCategory::Wallpaper) {
+                const auto catalog = GetWallpaperCatalog();
+                const std::array<std::array<ColorRGBA, 2>, kWallpaperStyleCount> kPaperColors = {{
+                    {{ColorRGBA{236, 228, 212, 255}, ColorRGBA{214, 204, 188, 255}}},
+                    {{ColorRGBA{174, 212, 238, 255}, ColorRGBA{138, 186, 222, 255}}},
+                    {{ColorRGBA{168, 202, 168, 255}, ColorRGBA{128, 172, 132, 255}}},
+                    {{ColorRGBA{176, 86, 66, 255},   ColorRGBA{214, 198, 182, 255}}},
+                    {{ColorRGBA{152, 100, 62, 255},  ColorRGBA{118, 74, 44, 255}}},
+                    {{ColorRGBA{40, 48, 88, 255},    ColorRGBA{86, 104, 164, 255}}}
+                }};
+                for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
+                    const int colIdx = static_cast<int>(idx % 4U);
+                    const int rowIdx = static_cast<int>(idx / 4U);
+                    const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
+                    const std::string_view title = PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn);
+                    drawThumbCard(cardRect, title,
+                                  game.GetSelectedWallpaper() == catalog[idx].wallpaperKind,
+                                  UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx),
+                                  [&, idx](const int tx, const int ty) {
+                        const ColorRGBA baseC = kPaperColors[idx][0];
+                        const ColorRGBA accC = kPaperColors[idx][1];
+                        canvas.FillRect(RectInt{tx + 2, ty + 2, 16, 16}, baseC);
+                        for (int sy = 4; sy < 17; sy += 4) {
+                            canvas.FillRect(RectInt{tx + 2, ty + sy, 16, 1}, accC);
+                        }
+                        canvas.FillRect(RectInt{tx + 2, ty + 16, 16, 2}, accC);
+                    });
+                }
+            } else if (activeCat == HomeBuildCategory::FloorTiles) {
+                const auto catalog = GetTileFloorCatalog();
+                struct TileThumbSpec { ColorRGBA base; ColorRGBA hi; ColorRGBA lo; int pat; };
+                const std::array<TileThumbSpec, kTileFloorKindCount> kTileSpecs = {{
+                    {ColorRGBA{164, 110, 64, 255},  ColorRGBA{186, 130, 82, 255},  ColorRGBA{128, 82, 46, 255},  2},
+                    {ColorRGBA{236, 236, 242, 255}, ColorRGBA{176, 184, 198, 255}, ColorRGBA{140, 148, 164, 255},1},
+                    {ColorRGBA{188, 98, 72, 255},   ColorRGBA{210, 118, 90, 255},  ColorRGBA{150, 74, 52, 255},  1},
+                    {ColorRGBA{58, 108, 168, 255},  ColorRGBA{232, 204, 112, 255}, ColorRGBA{38, 76, 124, 255},  4},
+                    {ColorRGBA{118, 124, 138, 255}, ColorRGBA{148, 154, 168, 255}, ColorRGBA{88, 94, 108, 255},  3},
+                    {ColorRGBA{168, 78, 96, 255},   ColorRGBA{194, 102, 122, 255}, ColorRGBA{136, 56, 74, 255},  4},
+                    {ColorRGBA{74, 146, 58, 255},   ColorRGBA{104, 182, 78, 255},  ColorRGBA{54, 112, 42, 255},  3},
+                    {ColorRGBA{196, 84, 62, 255},   ColorRGBA{242, 242, 242, 255}, ColorRGBA{156, 62, 46, 255},  2},
+                    {ColorRGBA{58, 62, 72, 255},    ColorRGBA{234, 196, 64, 255},  ColorRGBA{40, 44, 52, 255},   4},
+                    {ColorRGBA{56, 156, 214, 255},  ColorRGBA{136, 216, 248, 255}, ColorRGBA{38, 120, 176, 255}, 3},
+                    {ColorRGBA{140, 144, 152, 255}, ColorRGBA{164, 168, 176, 255}, ColorRGBA{112, 116, 124, 255},1}
+                }};
+                for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
+                    const int colIdx = static_cast<int>(idx % 4U);
+                    const int rowIdx = static_cast<int>(idx / 4U);
+                    const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
+                    const std::string_view title = PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn);
+                    drawThumbCard(cardRect, title,
+                                  game.GetSelectedTileFloor() == catalog[idx].tileKind,
+                                  UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx),
+                                  [&, idx](const int tx, const int ty) {
+                        const auto& sp = kTileSpecs[idx];
+                        drawIsoDiamondThumb(tx, ty, sp.base, sp.hi, sp.lo, sp.pat);
+                    });
+                }
+            } else {
+                // EN: Custom Image Sprites tab inside left sidebar with 20x20 thumbnails
+                // ES: Pestaña de Sprites de Imagen en la barra lateral con miniaturas 20x20
+                drawSimsBtn(RectInt{catX, gridTopY, 88, 15},
+                            PickLangText(lang, "+ IMAGEN", "+ IMAGE"),
+                            UiHitTargetKind::ImportCustomSpriteFile, 0, true, true,
+                            PickLangText(lang, "Importar PNG personalizado", "Import custom PNG"));
+                drawSimsBtn(RectInt{catX + 92, gridTopY, 88, 15},
+                            PickLangText(lang, "RECARGAR", "RESCAN"),
+                            UiHitTargetKind::RefreshCustomSprites, 0, false, true,
+                            PickLangText(lang, "Recargar carpeta custom", "Rescan custom folder"));
+                gridTopY += 18;
+
+                const CustomSpriteApplyTarget activeTarget = game.GetSelectedCustomSpriteTarget();
+                const std::array<std::pair<CustomSpriteApplyTarget, std::string_view>, 5> kTargetPills = {{
+                    {CustomSpriteApplyTarget::FreeObject,        PickLangText(lang, "Obj",   "Obj")},
+                    {CustomSpriteApplyTarget::FloorTile,         PickLangText(lang, "Suelo", "Flr")},
+                    {CustomSpriteApplyTarget::WallSegment,       PickLangText(lang, "Pared", "Wal")},
+                    {CustomSpriteApplyTarget::WallpaperFace,     PickLangText(lang, "Tapiz", "Pap")},
+                    {CustomSpriteApplyTarget::ReplaceHomeObject, PickLangText(lang, "Base",  "Bas")}
+                }};
+                for (int pillIdx = 0; pillIdx < 5; ++pillIdx) {
+                    const bool isPillSel = (activeTarget == kTargetPills[static_cast<std::size_t>(pillIdx)].first);
+                    drawSimsBtn(RectInt{catX + pillIdx * 36, gridTopY, 34, 14},
+                                kTargetPills[static_cast<std::size_t>(pillIdx)].second,
+                                UiHitTargetKind::SelectCustomSpriteTarget, pillIdx, isPillSel);
+                }
+                gridTopY += 17;
+
+                drawSimsBtn(RectInt{catX, gridTopY, game.GetSelectedCustomObjectIndex() >= 0 ? 88 : catW, 14},
+                            PickLangText(lang, "0: Por defecto", "0: Default"),
+                            UiHitTargetKind::SelectCustomSpriteSlot, 0,
+                            game.GetSelectedCustomSpriteId() == 0);
+                if (game.GetSelectedCustomObjectIndex() >= 0) {
+                    drawSimsBtn(RectInt{catX + 92, gridTopY, 88, 14},
+                                PickLangText(lang, "Eliminar", "Delete"),
+                                UiHitTargetKind::DeleteCustomSpriteObject, 0, false);
+                }
+                gridTopY += 17;
+
+                const int spriteCount = std::min(game.GetCustomSpriteCount(), 12);
+                for (int slotIdx = 1; slotIdx <= spriteCount; ++slotIdx) {
+                    const int cellIdx = slotIdx - 1;
+                    const int colIdx = cellIdx % 4;
+                    const int rowIdx = cellIdx / 4;
+                    const RectInt spCard{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
+                    const std::string_view spName = game.GetCustomSpriteName(slotIdx);
+                    drawThumbCard(spCard, spName,
+                                  game.GetSelectedCustomSpriteId() == slotIdx,
+                                  UiHitTargetKind::SelectCustomSpriteSlot, slotIdx,
+                                  [&](const int tx, const int ty) {
+                        if (const PixelImage* thumb = game.GetCustomSpriteImage(slotIdx)) {
+                            canvas.BlitImageScaled(tx, ty, 20, 20, *thumb);
+                        }
+                    });
+                }
+            }
+        } else {
+            // EN: Objects & Placement catalog grouped by tags with 20x20 visual thumbnails
+            // ES: Catálogo de Objetos agrupado por etiquetas con miniaturas visuales 20x20
+            const auto activeObjCat = game.GetBuilderObjectCategory();
+            const std::array<std::pair<SupportGame::BuilderObjectCategory, std::string_view>, 4> kObjTabs = {{
+                {SupportGame::BuilderObjectCategory::All,         PickLangText(lang, "Todos",  "All")},
+                {SupportGame::BuilderObjectCategory::Furniture,   PickLangText(lang, "Muebl.", "Furn.")},
+                {SupportGame::BuilderObjectCategory::Electronics, PickLangText(lang, "Electr", "Elec.")},
+                {SupportGame::BuilderObjectCategory::Decor,       PickLangText(lang, "Decor.", "Decor")}
+            }};
+            for (int tabIdx = 0; tabIdx < 4; ++tabIdx) {
+                const bool isTabSel = (activeObjCat == kObjTabs[static_cast<std::size_t>(tabIdx)].first);
+                drawSimsBtn(RectInt{catX + tabIdx * 46, leftCatalogDock.posY + 28, 43, 15},
+                            kObjTabs[static_cast<std::size_t>(tabIdx)].second,
+                            UiHitTargetKind::SelectBuilderObjectCategory, tabIdx, isTabSel);
+            }
+
+            auto matchesObjCategory = [&](const int payload) -> bool {
+                if (activeObjCat == SupportGame::BuilderObjectCategory::All) {
+                    return true;
+                }
+                if (payload == kHomePlacementLaptop) {
+                    return activeObjCat == SupportGame::BuilderObjectCategory::Electronics;
+                }
+                if (payload == kHomePlacementChair ||
+                    payload == static_cast<int>(HomeItemKind::ProDeskPc) ||
+                    payload == static_cast<int>(HomeItemKind::Bookshelf) ||
+                    payload == static_cast<int>(HomeItemKind::CozyBed)) {
+                    return activeObjCat == SupportGame::BuilderObjectCategory::Furniture;
+                }
+                return activeObjCat == SupportGame::BuilderObjectCategory::Decor;
+            };
+
+            struct ObjectEntry {
+                std::string tooltip;
+                int payload;
+            };
+            std::vector<ObjectEntry> objEntries;
+            if (matchesObjCategory(kHomePlacementLaptop)) {
+                objEntries.push_back({std::string(PickLangText(lang, "Laptop: Abre el escritorio de trabajo", "Laptop: Opens work desktop")), kHomePlacementLaptop});
+            }
+            if (matchesObjCategory(static_cast<int>(HomeItemKind::ProDeskPc))) {
+                objEntries.push_back({std::string(PickLangText(lang, "Escritorio + PC: Setup doble monitor", "Pro Desk & PC: Dual monitor setup")), static_cast<int>(HomeItemKind::ProDeskPc)});
+            }
+            if (matchesObjCategory(kHomePlacementChair)) {
+                objEntries.push_back({std::string(PickLangText(lang, "Silla: Asiento ergonómico de oficina", "Chair: Ergonomic office seat")), kHomePlacementChair});
+            }
+            const auto catalog = GetHomeCatalog();
+            for (const HomeCatalogItem& item : catalog) {
+                if (item.itemKind == HomeItemKind::ProDeskPc || !game.CanUseHomeItemInRoom(item.itemKind)) {
+                    continue;
+                }
+                const int itemPayload = static_cast<int>(item.itemKind);
+                if (!matchesObjCategory(itemPayload)) {
+                    continue;
+                }
+                const std::string itemTip = std::string(PickLangText(lang, item.itemTitle, item.itemTitleEn)) +
+                                            ": " + std::string(PickLangText(lang, item.description, item.descriptionEn));
+                objEntries.push_back({itemTip, itemPayload});
+            }
+
+            const int gridTopY = leftCatalogDock.posY + 47;
+            const int maxObj = std::min<int>(static_cast<int>(objEntries.size()), 16);
+            for (int idx = 0; idx < maxObj; ++idx) {
+                const int colIdx = idx % 4;
+                const int rowIdx = idx / 4;
+                const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
+                const int objPayload = objEntries[static_cast<std::size_t>(idx)].payload;
+                const std::string_view objTip = objEntries[static_cast<std::size_t>(idx)].tooltip;
+                drawThumbCard(cardRect, objTip, heldObject == objPayload,
+                              UiHitTargetKind::BuilderSelectCatalogObject, objPayload,
+                              [&](const int tx, const int ty) {
+                    drawObjectThumb20(objPayload, tx, ty);
+                });
+            }
+        }
+
+        (void)catW;
+    }
+
+    // EN: Temporary feedback/error toast (only visible when an action/error message is active)
+    // ES: Aviso temporal de error o estado (solo visible cuando hay un mensaje activo)
+    if (!game.GetFeedbackBanner().empty()) {
+        const std::string_view bannerText(game.GetFeedbackBanner());
+        const bool isErrorMsg = (bannerText.rfind("Error:", 0) == 0);
+        const int toastW = std::min(320, canvas.MeasureTextWidth(bannerText, 1) + 18);
+        const RectInt toastRect{kCanvasWidth - toastW - 10, kCanvasHeight - 28, toastW, 20};
+        drawFrostedPill(toastRect);
+        canvas.DrawRoundedRect(toastRect, isErrorMsg ? ColorRGBA{220, 38, 38, 255} : kSimsGreen);
+        canvas.DrawText(toastRect.posX + 8, toastRect.posY + 6,
+                        TruncateLabel(bannerText, 48),
+                        isErrorMsg ? ColorRGBA{185, 28, 28, 255} : kSimsTextDark, 1);
+    }
+
+    // EN: 5. Topmost File dropdown menu (New place, Load place, Save place, Exit)
+    // ES: 5. Menú desplegable Archivo superior (Nuevo lugar, Cargar lugar, Guardar lugar, Salir)
+    const RectInt fileMenuRect{topBar.posX, 30, 122, 74};
+    if (fileMenuOpen) {
+        drawFrostedPill(fileMenuRect);
+        const std::array<std::pair<std::string_view, UiHitTargetKind>, 4> kFileMenuItems = {{
+            {PickLangText(lang, "Nuevo lugar",   "New place"),  UiHitTargetKind::NewBuilderFile},
+            {PickLangText(lang, "Cargar lugar",  "Load place"), UiHitTargetKind::ReloadExternalRoomFile},
+            {PickLangText(lang, "Guardar lugar", "Save place"), UiHitTargetKind::SaveExternalRoomFile},
+            {PickLangText(lang, "Salir",         "Exit"),       UiHitTargetKind::BackFromHome}
+        }};
+        for (int itemIdx = 0; itemIdx < 4; ++itemIdx) {
+            const RectInt itemRect{fileMenuRect.posX + 4, fileMenuRect.posY + 4 + itemIdx * 17,
+                                   fileMenuRect.width - 8, 15};
+            drawSimsBtn(itemRect, kFileMenuItems[static_cast<std::size_t>(itemIdx)].first,
+                        kFileMenuItems[static_cast<std::size_t>(itemIdx)].second, 0, false);
+        }
+    }
+
+    // EN: 6. Context-sensitive pixel-art tool cursor when hovering over the build stage
+    // ES: 6. Cursor pixel-art contextual según la herramienta activa sobre el escenario
+    const bool overHudPanel = topBar.Contains(mousePos.posX, mousePos.posY) ||
+                              leftCatalogDock.Contains(mousePos.posX, mousePos.posY) ||
+                              (fileMenuOpen && fileMenuRect.Contains(mousePos.posX, mousePos.posY));
+    const bool mouseOnCanvas = (mousePos.posX >= 0 && mousePos.posX < kCanvasWidth &&
+                                mousePos.posY >= 0 && mousePos.posY < kCanvasHeight);
+    if (mouseOnCanvas && editMode && heldObject >= 0) {
+        // EN: Render the selected catalog object right next to the cursor until placed with a click
+        // ES: Renderiza el objeto seleccionado del catálogo junto al cursor hasta colocarlo con clic
+        constexpr ColorRGBA kReticleColor{255, 255, 255, 230};
+        canvas.PutPixel(mousePos.posX - 2, mousePos.posY, kReticleColor);
+        canvas.PutPixel(mousePos.posX + 2, mousePos.posY, kReticleColor);
+        canvas.PutPixel(mousePos.posX, mousePos.posY - 2, kReticleColor);
+        canvas.PutPixel(mousePos.posX, mousePos.posY + 2, kReticleColor);
+
+        const int badgeX = std::clamp(mousePos.posX + 8, 2, kCanvasWidth - 26);
+        const int badgeY = std::clamp(mousePos.posY + 8, 2, kCanvasHeight - 26);
+        const RectInt badgeRect{badgeX, badgeY, 24, 24};
+        canvas.FillRoundedRect(RectInt{badgeX + 1, badgeY + 1, 24, 24}, ColorRGBA{10, 18, 32, 90});
+        canvas.FillRoundedRect(badgeRect, ColorRGBA{255, 255, 255, 235});
+        canvas.DrawRoundedRect(badgeRect, kSimsGreen);
+        drawObjectThumb20(heldObject, badgeX + 2, badgeY + 2);
+    } else if (mouseOnCanvas && !overHudPanel && (buildMode || editMode)) {
+        PixelSprites::BuilderToolbarIconKind cursorIcon = PixelSprites::BuilderToolbarIconKind::MoveArrows;
+        ColorRGBA cursorInk = kSimsTextDark;
+        if (buildMode) {
+            const HomeBuildCategory activeCat = game.GetHomeBuildCategory();
+            if (activeCat == HomeBuildCategory::Structure) {
+                if (game.GetSelectedWallTool() == WallSegmentKind::None) {
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::HammerDelete;
+                    cursorInk = ColorRGBA{220, 38, 38, 255};
+                } else {
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::BuildWall;
+                }
+            } else {
+                cursorIcon = PixelSprites::BuilderToolbarIconKind::PaintBrush;
+            }
+        } else {
+            switch (activeTool) {
+                case BuilderEditTool::Move:
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::MoveArrows;
+                    break;
+                case BuilderEditTool::Eyedropper:
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::Eyedropper;
+                    break;
+                case BuilderEditTool::Rotate:
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::RotateArrow;
+                    break;
+                case BuilderEditTool::Delete:
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::HammerDelete;
+                    cursorInk = ColorRGBA{220, 38, 38, 255};
+                    break;
+                case BuilderEditTool::ColorTint:
+                    cursorIcon = PixelSprites::BuilderToolbarIconKind::ColorPalette;
+                    break;
+            }
+        }
+
+        // EN: Crisp pixel crosshair at exact click point + 12x12 haloed tool icon badge
+        // ES: Mira de píxeles en el punto exacto de clic + icono de herramienta 12x12 con halo
+        constexpr ColorRGBA kReticleColor{255, 255, 255, 230};
+        canvas.PutPixel(mousePos.posX - 2, mousePos.posY, kReticleColor);
+        canvas.PutPixel(mousePos.posX + 2, mousePos.posY, kReticleColor);
+        canvas.PutPixel(mousePos.posX, mousePos.posY - 2, kReticleColor);
+        canvas.PutPixel(mousePos.posX, mousePos.posY + 2, kReticleColor);
+        PixelSprites::DrawBuilderIcon12(
+            canvas, mousePos.posX + 7, mousePos.posY + 7, cursorIcon, cursorInk, true);
+    }
+
+    // EN: 7. Floating Sims-style hover tooltip when cursor rests over any toolbar/catalog button
+    // ES: 7. Tooltip flotante estilo Los Sims cuando el cursor se posa sobre cualquier botón
+    if (!hoveredTooltip.empty()) {
+        const int tipTextW = canvas.MeasureTextWidth(hoveredTooltip, 1);
+        const int tipW = tipTextW + 12;
+        constexpr int kTipH = 16;
+        const int tipX = std::clamp(mousePos.posX + 8, 4, kCanvasWidth - tipW - 4);
+        const int tipY = (mousePos.posY + 14 + kTipH <= kCanvasHeight - 4)
+            ? (mousePos.posY + 14)
+            : std::max(4, mousePos.posY - kTipH - 6);
+        const RectInt tipRect{tipX, tipY, tipW, kTipH};
+        canvas.FillRoundedRect(RectInt{tipRect.posX + 1, tipRect.posY + 1, tipRect.width, tipRect.height},
+                               ColorRGBA{10, 18, 32, 90});
+        canvas.FillRoundedRect(tipRect, ColorRGBA{255, 255, 255, 250});
+        canvas.DrawRoundedRect(tipRect, kSimsGreen);
+        canvas.DrawText(tipRect.posX + 6, tipRect.posY + 5, hoveredTooltip, kSimsTextDark, 1);
+    }
+}
+
+void GameRenderer::RenderCityMap(PixelCanvas& canvas, const SupportGame& game,
+                                 const PointInt mousePos,
+                                 std::vector<UiHitBox>& hitBoxes) const {
+    const GameLanguage lang = game.GetLanguage();
+    constexpr ColorRGBA kSnesVoidBase{15, 23, 42, 255};
+    canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, kSnesVoidBase);
+
+    // EN: Top header bar with title and quick instruction
+    // ES: Barra superior con título e instrucción rápida
+    const RectInt headerBar{14, 8, kCanvasWidth - 28, 22};
+    DrawSnesGlobePanel(canvas, headerBar, false);
+    const std::string_view mapHeaderText = PickLangText(
+        lang,
+        "MAPA DE LA CIUDAD - HAZ CLIC EN UN EDIFICIO PARA IR",
+        "CITY MAP - CLICK A HIGHLIGHTED BUILDING TO GO");
+    DrawSnesShadowText(canvas, headerBar.posX + 10, headerBar.posY + 7,
+                       mapHeaderText, ColorRGBA{255, 255, 255, 255});
+
+    const std::string moneyText = "$" + std::to_string(game.GetPlayerMoney());
+    const int moneyW = canvas.MeasureTextWidth(moneyText, 1);
+    DrawSnesShadowText(canvas, headerBar.posX + headerBar.width - moneyW - 10, headerBar.posY + 7,
+                       moneyText, kYellowWidget);
+
+    // EN: Frame around the GPU-rendered city map viewport
+    // ES: Marco alrededor del viewport del mapa renderizado en GPU
+    const RectInt mapRect = game.GetCityMapRect();
+    const RectInt mapFrame{mapRect.posX - 3, mapRect.posY - 3, mapRect.width + 6, mapRect.height + 6};
+    DrawSnesGlobePanel(canvas, mapFrame, false);
+    canvas.FillRect(mapRect, ColorRGBA{12, 18, 34, 255});
+
+    // EN: Right-side destination inspector and quick-travel controls
+    // ES: Panel derecho de información del destino y controles de viaje rápido
+    const RectInt sidePanel{mapRect.posX + mapRect.width + 12, mapRect.posY - 3,
+                            kCanvasWidth - (mapRect.posX + mapRect.width + 26), mapRect.height + 6};
+    DrawSnesGlobePanel(canvas, sidePanel, false);
+
+    const int sideX = sidePanel.posX + 8;
+    const int sideW = sidePanel.width - 16;
+    int cursorY = sidePanel.posY + 8;
+
+    // EN: Map zoom, palette, debug, and Back Home buttons
+    // ES: Botones de zoom, paleta, debug y Volver a Casa
+    const RectInt zoomInBtn{sideX, cursorY, 20, 17};
+    canvas.FillRoundedRect(zoomInBtn, zoomInBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(zoomInBtn, kSnesGlobeOutline);
+    DrawSnesShadowText(canvas, zoomInBtn.posX + 7, zoomInBtn.posY + 5, "+", ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{zoomInBtn, UiHitTargetKind::MapZoomInBtn, 0});
+
+    const RectInt zoomOutBtn{sideX + 23, cursorY, 20, 17};
+    canvas.FillRoundedRect(zoomOutBtn, zoomOutBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(zoomOutBtn, kSnesGlobeOutline);
+    DrawSnesShadowText(canvas, zoomOutBtn.posX + 7, zoomOutBtn.posY + 5, "-", ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{zoomOutBtn, UiHitTargetKind::MapZoomOutBtn, 0});
+
+    const RectInt paletteBtn{sideX + 46, cursorY, 72, 17};
+    canvas.FillRoundedRect(paletteBtn, paletteBtn.Contains(mousePos.posX, mousePos.posY) ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(paletteBtn, kSnesGlobeOutline);
+    DrawSnesShadowText(canvas, paletteBtn.posX + 5, paletteBtn.posY + 5,
+                       TruncateLabel(GetMapPaletteLabel(game.GetActiveMapPalette(), lang), 10),
+                       ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{paletteBtn, UiHitTargetKind::MapCyclePaletteBtn, 0});
+
+    const RectInt backHomeBtn{sideX + sideW - 104, cursorY, 104, 17};
+    const bool backHovered = backHomeBtn.Contains(mousePos.posX, mousePos.posY);
+    DrawSnesTintedPanel(canvas, backHomeBtn, ColorRGBA{176, 36, 36, 255}, backHovered);
+    const std::string_view backLabel = PickLangText(lang, "< VOLVER CASA", "< BACK HOME");
+    const int backW = canvas.MeasureTextWidth(backLabel, 1);
+    DrawSnesShadowText(canvas, backHomeBtn.posX + (backHomeBtn.width - backW) / 2, backHomeBtn.posY + 5,
+                       backLabel, ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{backHomeBtn, UiHitTargetKind::BackToHomeFromCityMap, 0});
+    cursorY += 23;
+
+    // EN: Active hovered or selected building card
+    // ES: Tarjeta del edificio señalado o seleccionado
+    const CityLocationKind focusedKind = game.HasHoveredCityLocation()
+        ? game.GetHoveredCityLocation()
+        : game.GetSelectedCityLocation();
+    const auto& cityLocations = GetCityLocations();
+    const CityLocationInfo* focusedInfo = &cityLocations[0];
+    const CityLocationInfo* currentInfo = &cityLocations[0];
+    for (const CityLocationInfo& locEntry : cityLocations) {
+        if (locEntry.locationKind == focusedKind) {
+            focusedInfo = &locEntry;
+        }
+        if (locEntry.locationKind == game.GetCurrentCityLocation()) {
+            currentInfo = &locEntry;
+        }
+    }
+
+    const RectInt focusCard{sideX, cursorY, sideW, 74};
+    canvas.FillRoundedRect(focusCard, kSnesGlobeCardBg);
+    canvas.DrawRoundedRect(focusCard, focusedInfo->accentColor);
+    canvas.FillRect(RectInt{focusCard.posX + 4, focusCard.posY + 4, 8, 12}, focusedInfo->accentColor);
+    const std::string_view focusName = (lang == GameLanguage::English) ? focusedInfo->nameEn : focusedInfo->nameEs;
+    const std::string_view focusDesc = (lang == GameLanguage::English) ? focusedInfo->descEn : focusedInfo->descEs;
+    const std::string_view focusEffect = (lang == GameLanguage::English) ? focusedInfo->effectEn : focusedInfo->effectEs;
+    canvas.DrawText(focusCard.posX + 16, focusCard.posY + 6, TruncateLabel(focusName, 34), kSnesGlobeOutline, 1);
+    canvas.DrawWrappedText(focusCard.posX + 8, focusCard.posY + 20, focusCard.width - 16,
+                           focusDesc, ColorRGBA{51, 65, 85, 255}, 2);
+    canvas.DrawText(focusCard.posX + 8, focusCard.posY + 44, TruncateLabel(focusEffect, 38),
+                    ColorRGBA{21, 128, 61, 255}, 1);
+
+    const RectInt goBtn{focusCard.posX + 8, focusCard.posY + 55, focusCard.width - 16, 15};
+    const bool goHovered = goBtn.Contains(mousePos.posX, mousePos.posY);
+    DrawSnesTintedPanel(canvas, goBtn, ColorRGBA{202, 138, 4, 255}, goHovered);
+    const std::string_view goLabel = PickLangText(lang, "IR HASTA AQUI", "GO TO LOCATION");
+    const int goW = canvas.MeasureTextWidth(goLabel, 1);
+    DrawSnesShadowText(canvas, goBtn.posX + (goBtn.width - goW) / 2, goBtn.posY + 4,
+                       goLabel, ColorRGBA{255, 255, 255, 255});
+    hitBoxes.push_back(UiHitBox{goBtn, UiHitTargetKind::VisitCityLocation,
+                                static_cast<int>(focusedInfo->locationKind)});
+    cursorY += 80;
+
+    // EN: Compact clickable list of all 7 city buildings
+    // ES: Lista compacta clicable de los 7 edificios de la ciudad
+    const std::string_view listTitle = PickLangText(lang, "LUGARES EN EL MAPA:", "PLACES ON THE MAP:");
+    DrawSnesShadowText(canvas, sideX, cursorY, listTitle, kSnesGlobeSpecular);
+    cursorY += 13;
+
+    for (const CityLocationInfo& locEntry : cityLocations) {
+        const RectInt rowBtn{sideX, cursorY, sideW, 18};
+        const bool isRowHovered = rowBtn.Contains(mousePos.posX, mousePos.posY);
+        const bool isRowSelected = (locEntry.locationKind == focusedKind);
+        const bool isHere = (locEntry.locationKind == game.GetCurrentCityLocation());
+
+        canvas.FillRoundedRect(
+            rowBtn,
+            isRowSelected ? kSnesGlobeSlotHover : (isRowHovered ? kSnesGlobeRoyalMid : kSnesGlobeSlotFill));
+        canvas.DrawRoundedRect(rowBtn, isRowSelected ? locEntry.accentColor : kSnesGlobeOutline);
+        canvas.FillRect(RectInt{rowBtn.posX + 4, rowBtn.posY + 4, 6, 10}, locEntry.accentColor);
+
+        const std::string_view rowName = (lang == GameLanguage::English) ? locEntry.nameEn : locEntry.nameEs;
+        DrawSnesShadowText(canvas, rowBtn.posX + 14, rowBtn.posY + 5,
+                           TruncateLabel(rowName, 26), ColorRGBA{255, 255, 255, 255});
+        if (isHere) {
+            const std::string_view hereTag = PickLangText(lang, "AQUI", "HERE");
+            const int hereW = canvas.MeasureTextWidth(hereTag, 1);
+            DrawSnesShadowText(canvas, rowBtn.posX + rowBtn.width - hereW - 6, rowBtn.posY + 5,
+                               hereTag, kYellowWidget);
+        }
+        hitBoxes.push_back(UiHitBox{rowBtn, UiHitTargetKind::CityMapSelectLocation,
+                                    static_cast<int>(locEntry.locationKind)});
+        cursorY += 20;
+    }
+
+    // EN: Contextual quick-action button when visiting city buildings
+    // ES: Botón contextual rápido al visitar edificios de la ciudad
+    if (game.GetCurrentCityLocation() == CityLocationKind::ZCorpTower) {
+        const RectInt workBtn{sideX, cursorY + 2, sideW, 19};
+        DrawSnesTintedPanel(canvas, workBtn, ColorRGBA{14, 128, 156, 255}, workBtn.Contains(mousePos.posX, mousePos.posY));
+        const std::string_view workLabel = PickLangText(lang, "ENTRAR A OFICINAS LoG", "ENTER LoG OFFICES");
+        const int workW = canvas.MeasureTextWidth(workLabel, 1);
+        DrawSnesShadowText(canvas, workBtn.posX + (workBtn.width - workW) / 2, workBtn.posY + 6,
+                           workLabel, ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{workBtn, UiHitTargetKind::OpenLoGFromHome, 0});
+    } else if (game.GetCurrentCityLocation() == CityLocationKind::DowntownCafe) {
+        const RectInt shopBtn{sideX, cursorY + 2, sideW, 19};
+        DrawSnesTintedPanel(canvas, shopBtn, ColorRGBA{204, 82, 18, 255}, shopBtn.Contains(mousePos.posX, mousePos.posY));
+        const std::string_view shopLabel = PickLangText(lang, "ABRIR TIENDA DEL HOGAR", "OPEN HOME SHOP");
+        const int shopW = canvas.MeasureTextWidth(shopLabel, 1);
+        DrawSnesShadowText(canvas, shopBtn.posX + (shopBtn.width - shopW) / 2, shopBtn.posY + 6,
+                           shopLabel, ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{shopBtn, UiHitTargetKind::OpenHomeShop, 0});
+    } else if (game.GetCurrentCityLocation() != CityLocationKind::PlayerHome) {
+        const RectInt enterBtn{sideX, cursorY + 2, sideW, 19};
+        DrawSnesTintedPanel(canvas, enterBtn, kGreenOnline, enterBtn.Contains(mousePos.posX, mousePos.posY));
+        const std::string_view enterLabel = PickLangText(lang, "ENTRAR AL LUGAR", "ENTER PLACE");
+        const int enterW = canvas.MeasureTextWidth(enterLabel, 1);
+        DrawSnesShadowText(canvas, enterBtn.posX + (enterBtn.width - enterW) / 2, enterBtn.posY + 6,
+                           enterLabel, ColorRGBA{255, 255, 255, 255});
+        hitBoxes.push_back(UiHitBox{enterBtn, UiHitTargetKind::EnterCityLocationRoom, 0});
+    } else {
+        const std::string_view curName = (lang == GameLanguage::English) ? currentInfo->nameEn : currentInfo->nameEs;
+        const std::string statusLine = !game.GetCityArrivalMessage().empty()
+            ? game.GetCityArrivalMessage()
+            : (std::string(PickLangText(lang, "Ubicacion actual: ", "Current place: ")) + std::string(curName));
+        DrawSnesShadowText(canvas, sideX, cursorY + 6,
+                           TruncateLabel(statusLine, 42), kSnesGlobeSpecular);
+    }
+}
+
 void GameRenderer::RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
                                   const PointInt mousePos,
                                   std::vector<UiHitBox>& hitBoxes) const {
     const GameLanguage lang = game.GetLanguage();
-    canvas.Clear(kChatBg);
+    canvas.Clear(ColorRGBA{15, 23, 42, 255});
+    for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
+        canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
+    }
 
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 44}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 44, kCanvasWidth, 2}, kYellowWidget);
-    canvas.DrawText(20, 10, PickLangText(lang, "TIENDA DEL HOGAR", "HOME DECOR SHOP"), kYellowWidget, 1);
-    canvas.DrawText(20, 25,
-                    PickLangText(lang, "Compra muebles y pisos con el dinero ganado en soporte.",
-                                 "Buy furniture and floors with your support earnings."),
-                    kSkyPillBg, 1);
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "TIENDA DEL HOGAR", "HOME DECOR SHOP"),
+        PickLangText(lang, "Compra muebles y pisos con el dinero ganado en soporte.",
+                     "Buy furniture and floors with your support earnings."),
+        mousePos, hitBoxes, UiHitTargetKind::BackFromHome, lang);
 
     const std::string moneyText =
         std::string(PickLangText(lang, "SALDO: $", "BAL: $")) + std::to_string(game.GetPlayerMoney());
-    canvas.FillRoundedRect(RectInt{kCanvasWidth - 196, 11, 98, 22}, kGreenOnline);
-    canvas.DrawText(kCanvasWidth - 188, 18, moneyText, ColorRGBA{255, 255, 255, 255}, 1);
+    const RectInt moneyBadge{kCanvasWidth - 196, 13, 98, 22};
+    canvas.FillRoundedRect(moneyBadge, kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(moneyBadge, kSnesGlobeSpecular);
+    DrawSnesShadowText(canvas, moneyBadge.posX + 8, moneyBadge.posY + 7, moneyText, kYellowWidget);
 
-    const RectInt backBtn{kCanvasWidth - 88, 11, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, kWoodHighlight);
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"),
-                    ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackFromHome, 0});
-
-    // EN: Left panel - Live room preview showing purchased items & floor
-    // ES: Panel izquierdo - Vista previa en vivo de la habitación
+    // EN: Left panel - Live room preview showing owned items + selected shop preview
+    // ES: Panel izquierdo - Vista previa en vivo con objetos propios + selección de tienda
     const RectInt roomPanel{16, 54, 304, 294};
-    DrawCozyWoodFrame(canvas, roomPanel, kPanelWhite);
+    DrawSnesGlobePanel(canvas, roomPanel, false);
     const int roomOriginX = roomPanel.posX + 12;
     const int roomOriginY = roomPanel.posY + 8;
     if (roomEmptyImage_.IsValid()) {
         canvas.BlitImage(roomOriginX, roomOriginY, roomEmptyImage_);
     }
+    const FloorStyleKind previewFloor = (game.GetShopPreviewFloorStyle() >= 0)
+        ? static_cast<FloorStyleKind>(game.GetShopPreviewFloorStyle())
+        : game.GetEquippedFloor();
     PixelSprites::DrawCustomTileFloorGrid(canvas, roomOriginX, roomOriginY,
-                                          game.GetEquippedFloor(), game.GetHomeTileFloorGrid());
+                                          previewFloor, game.GetHomeTileFloorGrid());
 
-    DrawSortedHomeObjects(canvas, roomOriginX, roomOriginY, game, -1);
+    DrawSortedHomeObjects(canvas, roomOriginX, roomOriginY, game, -1, false, true);
+
+    if (game.GetShopPreviewItemKind() >= 0 || game.GetShopPreviewFloorStyle() >= 0) {
+        const RectInt previewBadge{roomPanel.posX + 12, roomPanel.posY + 10, 96, 17};
+        DrawSnesTintedPanel(canvas, previewBadge, ColorRGBA{202, 138, 4, 255}, false);
+        const std::string_view prevText = PickLangText(lang, "VISTA PREVIA", "PREVIEW");
+        const int prevW = canvas.MeasureTextWidth(prevText, 1);
+        DrawSnesShadowText(canvas, previewBadge.posX + (previewBadge.width - prevW) / 2, previewBadge.posY + 5,
+                           prevText, ColorRGBA{255, 255, 255, 255});
+    }
 
     // EN: Right panel - Shop Catalog with Muebles / Pisos tabs
     // ES: Panel derecho - Catálogo de Tienda con pestañas Muebles / Pisos
     const RectInt shopPanel{332, 54, 292, 294};
-    DrawCozyWoodFrame(canvas, shopPanel, kPanelWhite);
+    DrawSnesGlobePanel(canvas, shopPanel, false);
 
     const RectInt mueblesTab{shopPanel.posX + 12, shopPanel.posY + 8, 130, 18};
     const RectInt pisosTab{shopPanel.posX + 150, shopPanel.posY + 8, 130, 18};
     const bool onFloorsTab = (game.GetHomeShopTab() == 1);
 
-    canvas.FillRoundedRect(mueblesTab, !onFloorsTab ? kActiveBlue : kChatBg);
-    canvas.DrawRoundedRect(mueblesTab, !onFloorsTab ? kActiveBlue : kBorderGray);
-    canvas.DrawText(mueblesTab.posX + 38, mueblesTab.posY + 5,
-                    PickLangText(lang, "MUEBLES", "FURNITURE"),
-                    !onFloorsTab ? ColorRGBA{255, 255, 255, 255} : kTextDark, 1);
+    canvas.FillRoundedRect(mueblesTab, !onFloorsTab ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(mueblesTab, !onFloorsTab ? kSnesGlobeSpecular : kSnesGlobeOutline);
+    DrawSnesShadowText(canvas, mueblesTab.posX + 38, mueblesTab.posY + 5,
+                       PickLangText(lang, "MUEBLES", "FURNITURE"),
+                       !onFloorsTab ? kSnesGlobeHoverSpec : ColorRGBA{255, 255, 255, 255});
     hitBoxes.push_back(UiHitBox{mueblesTab, UiHitTargetKind::HomeSelectShopTab, 0});
 
-    canvas.FillRoundedRect(pisosTab, onFloorsTab ? kActiveBlue : kChatBg);
-    canvas.DrawRoundedRect(pisosTab, onFloorsTab ? kActiveBlue : kBorderGray);
-    canvas.DrawText(pisosTab.posX + 46, pisosTab.posY + 5,
-                    PickLangText(lang, "PISOS", "FLOORS"),
-                    onFloorsTab ? ColorRGBA{255, 255, 255, 255} : kTextDark, 1);
+    canvas.FillRoundedRect(pisosTab, onFloorsTab ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+    canvas.DrawRoundedRect(pisosTab, onFloorsTab ? kSnesGlobeSpecular : kSnesGlobeOutline);
+    DrawSnesShadowText(canvas, pisosTab.posX + 46, pisosTab.posY + 5,
+                       PickLangText(lang, "PISOS", "FLOORS"),
+                       onFloorsTab ? kSnesGlobeHoverSpec : ColorRGBA{255, 255, 255, 255});
     hitBoxes.push_back(UiHitBox{pisosTab, UiHitTargetKind::HomeSelectShopTab, 1});
 
     if (!onFloorsTab) {
@@ -2192,30 +3999,39 @@ void GameRenderer::RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
             const RectInt itemRect{shopPanel.posX + 12, cardY, shopPanel.width - 24, 36};
             const bool isOwned = game.IsHomeItemOwned(item.itemKind);
             const bool canAfford = game.GetPlayerMoney() >= item.priceDollars;
+            const bool isPreviewed = (game.GetShopPreviewItemKind() == static_cast<int>(item.itemKind));
             const bool isHovered = itemRect.Contains(mousePos.posX, mousePos.posY);
 
             canvas.FillRoundedRect(itemRect, isOwned
                 ? ColorRGBA{220, 244, 218, 255}
-                : (isHovered ? kSkyPillBg : kChatBg));
-            canvas.DrawRoundedRect(itemRect, isOwned ? kGreenOnline : kBorderGray);
+                : (isPreviewed ? ColorRGBA{254, 243, 199, 255} : (isHovered ? kSkyPillBg : kChatBg)));
+            canvas.DrawRoundedRect(itemRect, isPreviewed ? kYellowWidget : (isOwned ? kGreenOnline : kBorderGray));
 
             canvas.DrawText(itemRect.posX + 8, itemRect.posY + 7,
                             PickLangText(lang, item.itemTitle, item.itemTitleEn), kTextDark, 1);
             canvas.DrawText(itemRect.posX + 8, itemRect.posY + 20,
                             PickLangText(lang, item.description, item.descriptionEn), kTextMuted, 1);
 
+            // EN: Clicking the card previews the item in the room; clicking the price button purchases it
+            // ES: Clic en la tarjeta previsualiza el objeto en la casa; clic en el botón del precio lo compra
+            hitBoxes.push_back(UiHitBox{itemRect, UiHitTargetKind::ShopPreviewItem,
+                                        static_cast<int>(item.itemKind)});
+
             const RectInt buyBadge{itemRect.posX + itemRect.width - 66, itemRect.posY + 8, 58, 20};
+            const bool buyHovered = buyBadge.Contains(mousePos.posX, mousePos.posY);
             if (isOwned) {
-                canvas.FillRoundedRect(buyBadge, kGreenOnline);
-                canvas.DrawText(buyBadge.posX + 8, buyBadge.posY + 6,
-                                PickLangText(lang, "EN CASA", "OWNED"),
-                                ColorRGBA{255, 255, 255, 255}, 1);
+                DrawSnesTintedPanel(canvas, buyBadge, kGreenOnline, false);
+                DrawSnesShadowText(canvas, buyBadge.posX + 8, buyBadge.posY + 6,
+                                   PickLangText(lang, "EN CASA", "OWNED"),
+                                   ColorRGBA{255, 255, 255, 255});
             } else {
-                canvas.FillRoundedRect(buyBadge, canAfford ? kActiveBlue : kTextMuted);
-                canvas.DrawText(buyBadge.posX + 12, buyBadge.posY + 6,
-                                "$" + std::to_string(item.priceDollars),
-                                ColorRGBA{255, 255, 255, 255}, 1);
-                hitBoxes.push_back(UiHitBox{itemRect, UiHitTargetKind::BuyHomeItem,
+                const ColorRGBA priceCol = canAfford ? ColorRGBA{202, 138, 4, 255} : ColorRGBA{100, 116, 139, 255};
+                DrawSnesTintedPanel(canvas, buyBadge, priceCol, buyHovered && canAfford);
+                const std::string priceText = "$" + std::to_string(item.priceDollars);
+                const int priceW = canvas.MeasureTextWidth(priceText, 1);
+                DrawSnesShadowText(canvas, buyBadge.posX + (buyBadge.width - priceW) / 2, buyBadge.posY + 6,
+                                   priceText, ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{buyBadge, UiHitTargetKind::BuyHomeItem,
                                             static_cast<int>(item.itemKind)});
             }
         }
@@ -2227,38 +4043,47 @@ void GameRenderer::RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
             const RectInt itemRect{shopPanel.posX + 12, cardY, shopPanel.width - 24, 36};
             const bool isOwned = game.IsFloorOwned(floorItem.floorStyle);
             const bool isEquipped = (game.GetEquippedFloor() == floorItem.floorStyle);
+            const bool isPreviewed = (game.GetShopPreviewFloorStyle() == static_cast<int>(floorItem.floorStyle));
             const bool canAfford = game.GetPlayerMoney() >= floorItem.priceDollars;
             const bool isHovered = itemRect.Contains(mousePos.posX, mousePos.posY);
 
             canvas.FillRoundedRect(itemRect, isEquipped
                 ? ColorRGBA{220, 244, 218, 255}
-                : (isHovered ? kSkyPillBg : kChatBg));
-            canvas.DrawRoundedRect(itemRect, isEquipped ? kGreenOnline : kBorderGray);
+                : (isPreviewed ? ColorRGBA{254, 243, 199, 255} : (isHovered ? kSkyPillBg : kChatBg)));
+            canvas.DrawRoundedRect(itemRect, isPreviewed ? kYellowWidget : (isEquipped ? kGreenOnline : kBorderGray));
 
             canvas.DrawText(itemRect.posX + 8, itemRect.posY + 7,
                             PickLangText(lang, floorItem.floorTitle, floorItem.floorTitleEn), kTextDark, 1);
             canvas.DrawText(itemRect.posX + 8, itemRect.posY + 20,
                             PickLangText(lang, floorItem.description, floorItem.descriptionEn), kTextMuted, 1);
 
+            // EN: Clicking the card previews the floor in the room; clicking the price/equip button buys or equips it
+            // ES: Clic en la tarjeta previsualiza el piso en la casa; clic en el botón del precio compra o equipa
+            hitBoxes.push_back(UiHitBox{itemRect, UiHitTargetKind::ShopPreviewFloor,
+                                        static_cast<int>(floorItem.floorStyle)});
+
             const RectInt badge{itemRect.posX + itemRect.width - 66, itemRect.posY + 8, 58, 20};
+            const bool badgeHovered = badge.Contains(mousePos.posX, mousePos.posY);
             if (isEquipped) {
-                canvas.FillRoundedRect(badge, kGreenOnline);
-                canvas.DrawText(badge.posX + 10, badge.posY + 6,
-                                PickLangText(lang, "EN USO", "EQUIPPED"),
-                                ColorRGBA{255, 255, 255, 255}, 1);
+                DrawSnesTintedPanel(canvas, badge, kGreenOnline, false);
+                DrawSnesShadowText(canvas, badge.posX + 10, badge.posY + 6,
+                                   PickLangText(lang, "EN USO", "EQUIPPED"),
+                                   ColorRGBA{255, 255, 255, 255});
             } else if (isOwned) {
-                canvas.FillRoundedRect(badge, kAmberWarning);
-                canvas.DrawText(badge.posX + 10, badge.posY + 6,
-                                PickLangText(lang, "EQUIPAR", "EQUIP"),
-                                ColorRGBA{255, 255, 255, 255}, 1);
-                hitBoxes.push_back(UiHitBox{itemRect, UiHitTargetKind::BuyOrEquipFloor,
+                DrawSnesTintedPanel(canvas, badge, kAmberWarning, badgeHovered);
+                DrawSnesShadowText(canvas, badge.posX + 10, badge.posY + 6,
+                                   PickLangText(lang, "EQUIPAR", "EQUIP"),
+                                   ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{badge, UiHitTargetKind::BuyOrEquipFloor,
                                             static_cast<int>(floorItem.floorStyle)});
             } else {
-                canvas.FillRoundedRect(badge, canAfford ? kActiveBlue : kTextMuted);
-                canvas.DrawText(badge.posX + 12, badge.posY + 6,
-                                "$" + std::to_string(floorItem.priceDollars),
-                                ColorRGBA{255, 255, 255, 255}, 1);
-                hitBoxes.push_back(UiHitBox{itemRect, UiHitTargetKind::BuyOrEquipFloor,
+                const ColorRGBA priceCol = canAfford ? ColorRGBA{202, 138, 4, 255} : ColorRGBA{100, 116, 139, 255};
+                DrawSnesTintedPanel(canvas, badge, priceCol, badgeHovered && canAfford);
+                const std::string priceText = "$" + std::to_string(floorItem.priceDollars);
+                const int priceW = canvas.MeasureTextWidth(priceText, 1);
+                DrawSnesShadowText(canvas, badge.posX + (badge.width - priceW) / 2, badge.posY + 6,
+                                   priceText, ColorRGBA{255, 255, 255, 255});
+                hitBoxes.push_back(UiHitBox{badge, UiHitTargetKind::BuyOrEquipFloor,
                                             static_cast<int>(floorItem.floorStyle)});
             }
         }
@@ -2283,29 +4108,18 @@ void GameRenderer::RenderSaveSlots(PixelCanvas& canvas, const SupportGame& game,
 
     const GameLanguage lang = game.GetLanguage();
     const bool isLoadMenu = (game.GetSaveReturnState() == GameScreenState::TitleScreen);
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 44}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 44, kCanvasWidth, 2}, ColorRGBA{167, 139, 250, 255});
-    canvas.DrawText(20, 10,
-                    isLoadMenu
-                        ? PickLangText(lang, "CARGAR PARTIDA", "LOAD GAME")
-                        : PickLangText(lang, "GUARDAR / CARGAR PARTIDA", "SAVE / LOAD GAME"),
-                    ColorRGBA{221, 214, 254, 255}, 1);
-    canvas.DrawText(20, 25,
-                    isLoadMenu
-                        ? PickLangText(lang, "Elige una partida guardada para continuar.",
-                                       "Choose a saved game to continue.")
-                        : (std::string(PickLangText(lang, "Ranura activa #", "Active slot #")) +
-                           std::to_string(game.GetActiveSaveSlot() + 1) +
-                           std::string(PickLangText(lang, " | Guarda tu progreso en una ranura.",
-                                                    " | Save your progress into a slot."))),
-                    kSkyPillBg, 1);
-
-    const RectInt backBtn{kCanvasWidth - 88, 11, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, kWoodHighlight);
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackFromHome, 0});
+    const std::string saveSubtitle = isLoadMenu
+        ? std::string(PickLangText(lang, "Elige una partida guardada para continuar.",
+                                   "Choose a saved game to continue."))
+        : (std::string(PickLangText(lang, "Ranura activa #", "Active slot #")) +
+           std::to_string(game.GetActiveSaveSlot() + 1) +
+           std::string(PickLangText(lang, " | Guarda tu progreso en una ranura.",
+                                    " | Save your progress into a slot.")));
+    DrawSnesHeaderBar(
+        canvas,
+        isLoadMenu ? PickLangText(lang, "CARGAR PARTIDA", "LOAD GAME")
+                   : PickLangText(lang, "GUARDAR / CARGAR PARTIDA", "SAVE / LOAD GAME"),
+        saveSubtitle, mousePos, hitBoxes, UiHitTargetKind::BackFromHome, lang);
 
     const auto& slotSummaries = game.GetSaveSlotSummaries();
     constexpr int kCardWidth = 296;
@@ -2426,23 +4240,15 @@ void GameRenderer::RenderNewGameMenu(PixelCanvas& canvas, const SupportGame& gam
         canvas.Clear(ColorRGBA{15, 23, 42, 255});
     }
     const GameLanguage lang = game.GetLanguage();
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 44}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 44, kCanvasWidth, 2}, kActiveBlue);
-    canvas.DrawText(20, 10, PickLangText(lang, "NUEVA PARTIDA - ELIGE TU MODO", "NEW GAME - CHOOSE YOUR MODE"),
-                    ColorRGBA{248, 250, 252, 255}, 1);
-    canvas.DrawText(20, 25,
-                    std::string(PickLangText(lang, "Ranura activa #", "Active slot #")) +
-                        std::to_string(game.GetActiveSaveSlot() + 1) +
-                        std::string(PickLangText(lang, " | Selecciona Modo Libre o Modo Historia.",
-                                                 " | Select Free Mode or Story Mode.")),
-                    kSkyPillBg, 1);
-
-    const RectInt backBtn{kCanvasWidth - 88, 11, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, kWoodHighlight);
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackToTitle, 0});
+    const std::string newGameSub =
+        std::string(PickLangText(lang, "Ranura activa #", "Active slot #")) +
+        std::to_string(game.GetActiveSaveSlot() + 1) +
+        std::string(PickLangText(lang, " | Selecciona Modo Libre o Modo Historia.",
+                                 " | Select Free Mode or Story Mode."));
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "NUEVA PARTIDA - ELIGE TU MODO", "NEW GAME - CHOOSE YOUR MODE"),
+        newGameSub, mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
 
     // EN: Three mode cards across the New Game screen (Free Mode, Story Mode, Quick Match)
     // ES: Tres tarjetas de modo en Nueva Partida (Modo Libre, Modo Historia, Partida Rápida)
@@ -2464,7 +4270,7 @@ void GameRenderer::RenderNewGameMenu(PixelCanvas& canvas, const SupportGame& gam
                                         "Create your agent, choose service, demand and work days."),
                            kSkyPillBg, 3);
     const RectInt freeAction{freeCard.posX + 16, freeCard.posY + 144, kCardW - 32, 32};
-    canvas.FillRoundedRect(freeAction, freeHover ? kActiveBlueHover : kActiveBlue);
+    DrawSnesTintedPanel(canvas, freeAction, kActiveBlue, freeHover);
     const std::string_view freeBtnLbl = PickLangText(lang, "Iniciar Modo Libre", "Start Free Mode");
     canvas.DrawText(freeAction.posX + (freeAction.width - canvas.MeasureTextWidth(freeBtnLbl, 1)) / 2,
                     freeAction.posY + 11, freeBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
@@ -2482,7 +4288,7 @@ void GameRenderer::RenderNewGameMenu(PixelCanvas& canvas, const SupportGame& gam
                                         "Choose Laura, Kevin or Sergi and progress day by day."),
                            ColorRGBA{248, 236, 204, 255}, 3);
     const RectInt storyAction{storyCard.posX + 16, storyCard.posY + 144, kCardW - 32, 32};
-    canvas.FillRoundedRect(storyAction, storyHover ? kAmberWarning : ColorRGBA{186, 112, 34, 255});
+    DrawSnesTintedPanel(canvas, storyAction, ColorRGBA{186, 112, 34, 255}, storyHover);
     const std::string_view storyBtnLbl = PickLangText(lang, "Iniciar Historia", "Start Story Mode");
     canvas.DrawText(storyAction.posX + (storyAction.width - canvas.MeasureTextWidth(storyBtnLbl, 1)) / 2,
                     storyAction.posY + 11, storyBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
@@ -2500,7 +4306,7 @@ void GameRenderer::RenderNewGameMenu(PixelCanvas& canvas, const SupportGame& gam
                                         "Jump straight into support without character or clock-in. Endless mode."),
                            ColorRGBA{220, 252, 231, 255}, 3);
     const RectInt quickAction{quickCard.posX + 16, quickCard.posY + 144, kCardW - 32, 32};
-    canvas.FillRoundedRect(quickAction, quickHover ? ColorRGBA{34, 197, 94, 255} : kGreenOnline);
+    DrawSnesTintedPanel(canvas, quickAction, kGreenOnline, quickHover);
     const std::string_view quickBtnLbl = PickLangText(lang, "Jugar Directo", "Play Now");
     canvas.DrawText(quickAction.posX + (quickAction.width - canvas.MeasureTextWidth(quickBtnLbl, 1)) / 2,
                     quickAction.posY + 11, quickBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
@@ -2516,21 +4322,12 @@ void GameRenderer::RenderCreationMode(PixelCanvas& canvas, const SupportGame& ga
     }
 
     const GameLanguage lang = game.GetLanguage();
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 44}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 44, kCanvasWidth, 2}, kGreenOnline);
-    canvas.DrawText(20, 10, PickLangText(lang, "MODO CREACIÓN - CASA Y ESCENARIOS", "CREATION MODE - HOME & SCENARIOS"),
-                    ColorRGBA{220, 252, 231, 255}, 1);
-    canvas.DrawText(20, 25,
-                    PickLangText(lang, "Decora tu habitación o diseña un caso de soporte personalizado.",
-                                 "Decorate your room or design a custom support case."),
-                    kSkyPillBg, 1);
-
-    const RectInt backBtn{kCanvasWidth - 88, 11, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, kWoodHighlight);
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackToTitle, 0});
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "MODO CREACIÓN - CASA Y ESCENARIOS", "CREATION MODE - HOME & SCENARIOS"),
+        PickLangText(lang, "Decora tu habitación o diseña un caso de soporte personalizado.",
+                     "Decorate your room or design a custom support case."),
+        mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
 
     // EN: Left card - Home & Shop customization
     // ES: Tarjeta izquierda - Personalización de Mi Casa y Tienda
@@ -2552,13 +4349,13 @@ void GameRenderer::RenderCreationMode(PixelCanvas& canvas, const SupportGame& ga
                     kYellowWidget, 1);
 
     const RectInt goHomeBtn{homeCard.posX + 20, homeCard.posY + 132, 246, 36};
-    canvas.FillRoundedRect(goHomeBtn, goHomeBtn.Contains(mousePos.posX, mousePos.posY) ? ColorRGBA{94, 184, 94, 255} : kGreenOnline);
+    DrawSnesTintedPanel(canvas, goHomeBtn, kGreenOnline, goHomeBtn.Contains(mousePos.posX, mousePos.posY));
     canvas.DrawText(goHomeBtn.posX + 64, goHomeBtn.posY + 13,
                     PickLangText(lang, "ABRIR MI CASA", "OPEN MY HOME"), ColorRGBA{255, 255, 255, 255}, 1);
     hitBoxes.push_back(UiHitBox{goHomeBtn, UiHitTargetKind::OpenPlayerHome, 0});
 
     const RectInt goShopBtn{homeCard.posX + 20, homeCard.posY + 182, 246, 36};
-    canvas.FillRoundedRect(goShopBtn, goShopBtn.Contains(mousePos.posX, mousePos.posY) ? kAmberWarning : ColorRGBA{186, 112, 34, 255});
+    DrawSnesTintedPanel(canvas, goShopBtn, ColorRGBA{186, 112, 34, 255}, goShopBtn.Contains(mousePos.posX, mousePos.posY));
     canvas.DrawText(goShopBtn.posX + 66, goShopBtn.posY + 13,
                     PickLangText(lang, "ABRIR TIENDA", "OPEN SHOP"), ColorRGBA{255, 255, 255, 255}, 1);
     hitBoxes.push_back(UiHitBox{goShopBtn, UiHitTargetKind::OpenHomeShop, 0});
@@ -2625,20 +4422,12 @@ void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& gam
     }
 
     const GameLanguage lang = game.GetLanguage();
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, 44}, kNavySidebar);
-    canvas.FillRect(RectInt{0, 44, kCanvasWidth, 2}, kYellowWidget);
-    canvas.DrawText(20, 10, PickLangText(lang, "OPCIONES DEL SISTEMA", "SYSTEM OPTIONS"), kYellowWidget, 1);
-    canvas.DrawText(20, 25,
-                    PickLangText(lang, "Pantalla, Jugabilidad, Accesibilidad e Interfaz.",
-                                 "Display, Gameplay, Accessibility & Interface."),
-                    kSkyPillBg, 1);
-
-    const RectInt backBtn{kCanvasWidth - 88, 11, 68, 22};
-    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kNavyLight);
-    canvas.DrawRoundedRect(backBtn, kWoodHighlight);
-    canvas.DrawText(backBtn.posX + 12, backBtn.posY + 7,
-                    PickLangText(lang, "< Volver", "< Back"), ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::BackToTitle, 0});
+    DrawSnesHeaderBar(
+        canvas,
+        PickLangText(lang, "OPCIONES DEL SISTEMA", "SYSTEM OPTIONS"),
+        PickLangText(lang, "Pantalla, Jugabilidad, Accesibilidad e Interfaz.",
+                     "Display, Gameplay, Accessibility & Interface."),
+        mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
 
     // EN: 4 Categorized option tabs across the top of the settings container
     // ES: 4 pestañas de categorías de opciones arriba del contenedor de ajustes
@@ -2646,71 +4435,91 @@ void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& gam
     constexpr int kPanelW = 512;
     const int activeTab = game.GetOptionsTab();
     const std::array<std::string_view, 4> kTabTitles = {{
-        PickLangText(lang, "Pantalla",      "Display"),
-        PickLangText(lang, "Jugabilidad",   "Gameplay"),
-        PickLangText(lang, "Accesibilidad", "Accessibility"),
-        PickLangText(lang, "Interfaz",      "Interface")
+        PickLangText(lang, "Pantalla/Video", "Display/Video"),
+        PickLangText(lang, "Jugabilidad",    "Gameplay"),
+        PickLangText(lang, "Accesibilidad",  "Accessibility"),
+        PickLangText(lang, "Interfaz",       "Interface")
     }};
     constexpr int kTabGap = 6;
     constexpr int kTabW = (kPanelW - 3 * kTabGap) / 4;
     for (int tabIdx = 0; tabIdx < 4; ++tabIdx) {
-        const RectInt tabRect{kPanelX + tabIdx * (kTabW + kTabGap), 56, kTabW, 26};
+        const RectInt tabRect{kPanelX + tabIdx * (kTabW + kTabGap), 54, kTabW, 24};
         const bool isSelected = (activeTab == tabIdx);
         const bool isHovered = tabRect.Contains(mousePos.posX, mousePos.posY);
-        canvas.FillRoundedRect(tabRect, isSelected ? kActiveBlue
-                                                   : (isHovered ? ColorRGBA{51, 65, 85, 255} : ColorRGBA{22, 32, 56, 255}));
-        canvas.DrawRoundedRect(tabRect, isSelected ? kYellowWidget : ColorRGBA{71, 85, 105, 255});
+        canvas.FillRoundedRect(tabRect, isSelected ? kSnesGlobeSlotHover
+                                                   : (isHovered ? kSnesGlobeRoyalMid : kSnesGlobeSlotFill));
+        canvas.DrawRoundedRect(tabRect, isSelected ? kSnesGlobeSpecular : kSnesGlobeOutline);
         const std::string_view tabLabel = kTabTitles[static_cast<std::size_t>(tabIdx)];
         const int labelW = canvas.MeasureTextWidth(tabLabel, 1);
-        canvas.DrawText(tabRect.posX + (tabRect.width - labelW) / 2, tabRect.posY + 9,
-                        tabLabel, ColorRGBA{255, 255, 255, 255}, 1);
+        DrawSnesShadowText(canvas, tabRect.posX + (tabRect.width - labelW) / 2, tabRect.posY + 8,
+                           tabLabel, isSelected ? kSnesGlobeHoverSpec : ColorRGBA{255, 255, 255, 255});
         hitBoxes.push_back(UiHitBox{tabRect, UiHitTargetKind::OptionsTabBtn, tabIdx});
     }
 
-    const RectInt panelRect{kPanelX, 90, kPanelW, 232};
-    canvas.FillRoundedRect(panelRect, ColorRGBA{22, 32, 56, 255});
-    canvas.DrawRoundedRect(panelRect, game.IsHighContrastUi() ? ColorRGBA{255, 255, 255, 255}
-                                                              : ColorRGBA{71, 85, 105, 255});
+    const RectInt panelRect{kPanelX, 84, kPanelW, 248};
+    DrawSnesGlobePanel(canvas, panelRect, false);
 
     auto drawSettingRow = [&](const int rowIndex, const std::string_view labelText,
                               const std::string& valueText, const ColorRGBA btnColor,
                               const SystemOptionKind optionKind) {
-        const int rowY = panelRect.posY + 16 + rowIndex * 48;
-        const RectInt rowBox{panelRect.posX + 16, rowY, panelRect.width - 32, 36};
-        canvas.FillRoundedRect(rowBox, ColorRGBA{15, 23, 42, 220});
-        canvas.DrawRoundedRect(rowBox, ColorRGBA{51, 65, 85, 255});
-        canvas.DrawText(rowBox.posX + 12, rowBox.posY + 14, labelText, ColorRGBA{248, 250, 252, 255}, 1);
+        const int rowY = panelRect.posY + 12 + rowIndex * 38;
+        const RectInt rowBox{panelRect.posX + 14, rowY, panelRect.width - 28, 32};
+        canvas.FillRoundedRect(rowBox, kSnesGlobeDeepShade);
+        canvas.DrawRoundedRect(rowBox, kSnesGlobeOutline);
+        DrawSnesShadowText(canvas, rowBox.posX + 12, rowBox.posY + 12, labelText, ColorRGBA{255, 255, 255, 255});
 
-        const RectInt valBtn{rowBox.posX + rowBox.width - 172, rowBox.posY + 5, 162, 26};
+        const RectInt valBtn{rowBox.posX + rowBox.width - 178, rowBox.posY + 4, 168, 24};
         const bool valHover = valBtn.Contains(mousePos.posX, mousePos.posY);
-        canvas.FillRoundedRect(valBtn, valHover ? kActiveBlueHover : btnColor);
-        canvas.DrawRoundedRect(valBtn, ColorRGBA{203, 213, 225, 180});
+        DrawSnesTintedPanel(canvas, valBtn, btnColor, valHover);
         const int valW = canvas.MeasureTextWidth(valueText, 1);
-        canvas.DrawText(valBtn.posX + (valBtn.width - valW) / 2, valBtn.posY + 9,
-                        valueText, ColorRGBA{255, 255, 255, 255}, 1);
+        DrawSnesShadowText(canvas, valBtn.posX + (valBtn.width - valW) / 2, valBtn.posY + 8,
+                           valueText, ColorRGBA{255, 255, 255, 255});
         hitBoxes.push_back(UiHitBox{valBtn, UiHitTargetKind::CycleSystemOption, static_cast<int>(optionKind)});
     };
 
     if (activeTab == 0) {
-        // EN: Display settings (Fullscreen, Window Scale, FPS)
-        // ES: Ajustes de Pantalla (Pantalla Completa, Escala, FPS)
+        // EN: Display & Video settings (Screen Mode, Window Scale, FPS, Aspect Ratio, Filter, VSync)
+        // ES: Ajustes de Pantalla y Video (Modo, Escala, FPS, Relación de Aspecto, Filtro, VSync)
         const std::string fsVal = std::string(game.IsFullscreenEnabled()
             ? PickLangText(lang, "PANTALLA COMPLETA", "FULLSCREEN")
             : PickLangText(lang, "MODO VENTANA", "WINDOWED"));
         drawSettingRow(0, PickLangText(lang, "Modo de Pantalla:", "Screen Mode:"),
-                       fsVal, game.IsFullscreenEnabled() ? kGreenOnline : kActiveBlue,
+                       fsVal, game.IsFullscreenEnabled() ? kGreenOnline : kSnesGlobeSlotFill,
                        SystemOptionKind::FullscreenMode);
 
         const int scaleMult = game.GetWindowScaleMultiplier();
         const std::string scaleVal = std::to_string(scaleMult) + "x (" +
             std::to_string(kCanvasWidth * scaleMult) + "x" +
             std::to_string(kCanvasHeight * scaleMult) + ")";
-        drawSettingRow(1, PickLangText(lang, "Escala de Ventana:", "Window Scale:"),
-                       scaleVal, kActiveBlue, SystemOptionKind::WindowScale);
+        drawSettingRow(1, PickLangText(lang, "Resolución / Escala:", "Resolution / Scale:"),
+                       scaleVal, kSnesGlobeSlotFill, SystemOptionKind::WindowScale);
 
         const std::string fpsVal = std::to_string(game.GetTargetFps()) + " FPS";
         drawSettingRow(2, PickLangText(lang, "Límite de FPS:", "FPS Limit:"),
-                       fpsVal, kActiveBlue, SystemOptionKind::TargetFps);
+                       fpsVal, kSnesGlobeSlotFill, SystemOptionKind::TargetFps);
+
+        const VideoAspectMode aspect = game.GetVideoAspectMode();
+        const std::string aspectVal = std::string(aspect == VideoAspectMode::Keep16x9
+            ? PickLangText(lang, "Mantener 16:9", "Keep 16:9")
+            : (aspect == VideoAspectMode::PixelPerfect
+                ? PickLangText(lang, "Pixel Perfect 1:1", "Pixel Perfect 1:1")
+                : PickLangText(lang, "Llenar Ventana", "Fill Window")));
+        drawSettingRow(3, PickLangText(lang, "Relación de Aspecto:", "Aspect Ratio:"),
+                       aspectVal, kSnesGlobeSlotFill, SystemOptionKind::VideoAspectMode);
+
+        const std::string filterVal = std::string(game.IsSmoothVideoFilter()
+            ? PickLangText(lang, "Suave (Bilineal)", "Smooth (Bilinear)")
+            : PickLangText(lang, "Pixel-Art Nitido", "Crisp Pixel-Art"));
+        drawSettingRow(4, PickLangText(lang, "Filtro de Video:", "Video Filter:"),
+                       filterVal, game.IsSmoothVideoFilter() ? kAmberWarning : kSnesGlobeSlotFill,
+                       SystemOptionKind::VideoFilterMode);
+
+        const std::string vsyncVal = std::string(game.IsVsyncEnabled()
+            ? PickLangText(lang, "ACTIVADO", "ENABLED")
+            : PickLangText(lang, "DESACTIVADO", "DISABLED"));
+        drawSettingRow(5, PickLangText(lang, "Sincronización VSync:", "VSync:"),
+                       vsyncVal, game.IsVsyncEnabled() ? kGreenOnline : ColorRGBA{71, 85, 105, 255},
+                       SystemOptionKind::VSyncEnabled);
     } else if (activeTab == 1) {
         // EN: Gameplay settings (Difficulty, Auto-save, Ticket closing mode)
         // ES: Ajustes de Jugabilidad (Dificultad, Auto-guardado, Cierre de tickets)
@@ -2778,18 +4587,18 @@ void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& gam
                        game.IsShowToastAlerts() ? kGreenOnline : ColorRGBA{71, 85, 105, 255},
                        SystemOptionKind::ShowToastAlerts);
 
-        const int aiRowY = panelRect.posY + 16 + 2 * 48;
-        const RectInt aiBox{panelRect.posX + 16, aiRowY, panelRect.width - 32, 36};
-        canvas.FillRoundedRect(aiBox, ColorRGBA{15, 23, 42, 220});
-        canvas.DrawRoundedRect(aiBox, ColorRGBA{51, 65, 85, 255});
-        canvas.DrawText(aiBox.posX + 12, aiBox.posY + 14,
-                        PickLangText(lang, "Motor IA Local (Qwen2.5-0.5B):", "Local AI Engine (Qwen2.5-0.5B):"),
-                        ColorRGBA{248, 250, 252, 255}, 1);
-        canvas.DrawText(aiBox.posX + aiBox.width - 150, aiBox.posY + 14,
-                        game.IsAiModelLoaded()
-                            ? PickLangText(lang, "CARGADO (Offline)", "LOADED (Offline)")
-                            : PickLangText(lang, "RESPALDO", "FALLBACK"),
-                        game.IsAiModelLoaded() ? ColorRGBA{134, 239, 172, 255} : kAmberWarning, 1);
+        const int aiRowY = panelRect.posY + 12 + 2 * 38;
+        const RectInt aiBox{panelRect.posX + 14, aiRowY, panelRect.width - 28, 32};
+        canvas.FillRoundedRect(aiBox, kSnesGlobeDeepShade);
+        canvas.DrawRoundedRect(aiBox, kSnesGlobeOutline);
+        DrawSnesShadowText(canvas, aiBox.posX + 12, aiBox.posY + 12,
+                           PickLangText(lang, "Motor IA Local (Qwen2.5-0.5B):", "Local AI Engine (Qwen2.5-0.5B):"),
+                           ColorRGBA{255, 255, 255, 255});
+        DrawSnesShadowText(canvas, aiBox.posX + aiBox.width - 150, aiBox.posY + 12,
+                           game.IsAiModelLoaded()
+                               ? PickLangText(lang, "CARGADO (Offline)", "LOADED (Offline)")
+                               : PickLangText(lang, "RESPALDO", "FALLBACK"),
+                           game.IsAiModelLoaded() ? ColorRGBA{134, 239, 172, 255} : kAmberWarning);
 
         const RectInt slotsBtn{panelRect.posX + 16, panelRect.posY + 174, panelRect.width - 32, 36};
         canvas.FillRoundedRect(slotsBtn, slotsBtn.Contains(mousePos.posX, mousePos.posY)
@@ -2931,6 +4740,23 @@ void GameRenderer::RenderPcDesktop(PixelCanvas& canvas, const SupportGame& game,
         canvas.DrawText(102, 126, "Terminal", termHover ? kYellowWidget : ColorRGBA{255, 255, 255, 255}, 1);
         hitBoxes.push_back(UiHitBox{termHit, UiHitTargetKind::DesktopOpenApp,
                                     static_cast<int>(DesktopAppKind::Terminal)});
+
+        // EN: Desktop SOP Flowcharts manual shortcut icon
+        // ES: Ícono de escritorio para el Manual de SOPs con diagramas de flujo
+        const RectInt sopHit{100, 152, 48, 48};
+        const bool sopHover = sopHit.Contains(mousePos.posX, mousePos.posY);
+        const int sopIconY = sopHover ? 154 : 156;
+        const RectInt sopBox{108, sopIconY, 32, 26};
+        canvas.FillRoundedRect(sopBox, sopHover ? kSnesGlobeSlotHover : kSnesGlobeSlotFill);
+        canvas.DrawRoundedRect(sopBox, sopHover ? kSnesGlobeHoverSpec : kSnesGlobeSpecular);
+        canvas.FillRect(RectInt{sopBox.posX + 5, sopBox.posY + 5, 10, 6}, ColorRGBA{56, 189, 248, 255});
+        canvas.DrawLine(sopBox.posX + 10, sopBox.posY + 11, sopBox.posX + 10, sopBox.posY + 15, kYellowWidget);
+        canvas.FillRect(RectInt{sopBox.posX + 14, sopBox.posY + 15, 12, 6}, ColorRGBA{74, 222, 128, 255});
+        canvas.DrawLine(sopBox.posX + 10, sopBox.posY + 15, sopBox.posX + 14, sopBox.posY + 17, kYellowWidget);
+        canvas.DrawText(109, 187, "SOPs", ColorRGBA{15, 23, 42, 220}, 1);
+        canvas.DrawText(108, 186, "SOPs", sopHover ? kYellowWidget : ColorRGBA{255, 255, 255, 255}, 1);
+        hitBoxes.push_back(UiHitBox{sopHit, UiHitTargetKind::DesktopOpenApp,
+                                    static_cast<int>(DesktopAppKind::SopManual)});
     }
 
     if (zCorpLogo48_.IsValid() && game.GetOpenDesktopApp() == DesktopAppKind::None) {
@@ -3572,6 +5398,12 @@ void GameRenderer::RenderPcDesktop(PixelCanvas& canvas, const SupportGame& game,
         const std::string promptLine = "zita@pc:~$ " + game.GetTerminalInput() + (showCursor ? "_" : "");
         canvas.DrawText(winRect.posX + 12, winRect.posY + winRect.height - 24,
                         TruncateLabel(promptLine, 62), ColorRGBA{74, 222, 128, 255}, 1);
+    } else if (openApp == DesktopAppKind::SopManual) {
+        DrawSopFlowchartWindow(
+            canvas, game, mousePos, hitBoxes,
+            RectInt{102, 16, 522, 286},
+            UiHitTargetKind::DesktopOpenApp,
+            static_cast<int>(DesktopAppKind::None));
     }
 
     // EN: Confirmation pop-up dialog when clicking the PC Power Off button
@@ -3623,6 +5455,273 @@ void GameRenderer::RenderPcDesktop(PixelCanvas& canvas, const SupportGame& game,
                         confirmLabel, ColorRGBA{255, 255, 255, 255}, 1);
         hitBoxes.push_back(UiHitBox{confirmBtn, UiHitTargetKind::DesktopConfirmPowerOff, 0});
     }
+}
+
+void GameRenderer::DrawSopFlowchartWindow(PixelCanvas& canvas,
+                                          const SupportGame& game,
+                                          const PointInt mousePos,
+                                          std::vector<UiHitBox>& hitBoxes,
+                                          const RectInt winRect,
+                                          const UiHitTargetKind closeTarget,
+                                          const int closePayload) const {
+    const GameLanguage lang = game.GetLanguage();
+    DrawSnesGlobePanel(canvas, winRect, false);
+    DrawSnesShadowText(
+        canvas, winRect.posX + 12, winRect.posY + 8,
+        PickLangText(lang, "MANUAL SOPs - DIAGRAMAS DE FLUJO POR CASO", "SOP MANUAL - CASE FLOWCHARTS"),
+        ColorRGBA{255, 255, 255, 255});
+    const RectInt closeAppBtn{winRect.posX + winRect.width - 20, winRect.posY + 5, 14, 15};
+    DrawWindowCloseButton(canvas, closeAppBtn, mousePos);
+    hitBoxes.push_back(UiHitBox{closeAppBtn, closeTarget, closePayload});
+
+        struct SopFlowEntry {
+            std::string_view titleEs;
+            std::string_view titleEn;
+            std::string_view stepStartEs;
+            std::string_view stepStartEn;
+            std::string_view decisionEs;
+            std::string_view decisionEn;
+            std::string_view noBranchEs;
+            std::string_view noBranchEn;
+            std::string_view protocolEs;
+            std::string_view protocolEn;
+            std::string_view finalBtnEs;
+            std::string_view finalBtnEn;
+            ColorRGBA finalColor;
+        };
+
+        static constexpr std::array<SopFlowEntry, 10> kFoodNowSops = {{
+            {"1. Cambio dir. entrega", "1. Drop-off addr change",
+             "Rider reporta nueva direccion del cliente", "Rider reports new customer address",
+             "Cliente confirmo en chat?", "Customer confirmed in chat?",
+             "Contactar cliente antes", "Contact customer first",
+             "Validar distancia y actualizar pin GPS", "Validate distance & update GPS pin",
+             "ACCION: Corregir Pin GPS", "ACTION: Fix GPS Pin", ColorRGBA{56, 189, 248, 255}},
+            {"2. Cambio dir. local", "2. Store addr change",
+             "Local se mudo / punto retiro distinto", "Store moved / wrong pickup spot",
+             "Coincide nombre del local?", "Does store name match?",
+             "Rechazar si no existe", "Reject if store missing",
+             "Ubicar sucursal real y ajustar pin GPS", "Locate real branch & adjust GPS pin",
+             "ACCION: Corregir Pin GPS", "ACTION: Fix GPS Pin", ColorRGBA{56, 189, 248, 255}},
+            {"3. No contacta usuario", "3. User unreachable",
+             "Rider espera en puerta sin respuesta", "Rider waiting at gate with no answer",
+             "Llamo 3+ veces al cliente?", "Called customer 3+ times?",
+             "Pedir 2 llamadas mas", "Ask for 2 more calls",
+             "Soporte llama y envia alerta en app", "Support places call & app alert",
+             "ACCION: Contactar Cliente", "ACTION: Contact Customer", ColorRGBA{14, 165, 233, 255}},
+            {"4. Error en productos", "4. Wrong items",
+             "Faltan items o pedido equivocado", "Missing items or wrong combo",
+             "Tiene foto o detalle claro?", "Photo or clear item detail?",
+             "Pedir detalle de items", "Ask for item details",
+             "Calcular diferencia y compensar saldo", "Calculate diff & issue compensation",
+             "ACCION: Reembolsar", "ACTION: Refund", ColorRGBA{234, 152, 48, 255}},
+            {"5. Accidente delivery", "5. Rider accident",
+             "Rider sufrio choque o caida en ruta", "Rider had crash/fall on route",
+             "Rider fuera de peligro?", "Is rider out of danger?",
+             "Llamar emergencias 911", "Call 911 emergency",
+             "Priorizar salud y liberar pedido ya", "Prioritize safety & reassign order",
+             "ACCION: Reasignar Rider", "ACTION: Reassign Rider", ColorRGBA{168, 85, 247, 255}},
+            {"6. Zona peligrosa", "6. Unsafe zone",
+             "Calle sin luz o disturbios en destino", "Dark alley or street disturbance",
+             "Riesgo fisico inmediato?", "Immediate physical risk?",
+             "Acordar punto seguro", "Agree on safe handoff",
+             "Proteger al rider y cerrar por seguridad", "Protect rider & cancel for safety",
+             "ACCION: Rechazar Pedido", "ACTION: Reject Order", ColorRGBA{214, 68, 62, 255}},
+            {"7. Local no prepara", "7. Store not preparing",
+             "Comercio sin stock o tablet apagada", "Merchant out of stock / closed",
+             "Local confirma que no sale?", "Store confirms no prep?",
+             "Esperar 5 min max", "Wait 5 min max",
+             "Registrar motivo y cancelar sin multa", "Log reason & cancel penalty-free",
+             "ACCION: Rechazar Pedido", "ACTION: Reject Order", ColorRGBA{214, 68, 62, 255}},
+            {"8. Robo al delivery", "8. Rider robbery",
+             "Asalto y robo de mochila/pedido", "Mugging & stolen bag/order",
+             "Rider ileso en zona segura?", "Rider safe in secure spot?",
+             "Asistencia medica 911", "Medical/911 dispatch",
+             "Levantar alerta de seguridad y cancelar", "File safety report & cancel order",
+             "ACCION: Rechazar Pedido", "ACTION: Reject Order", ColorRGBA{214, 68, 62, 255}},
+            {"9. Usuario rechaza", "9. User refuses order",
+             "Cliente no quiere recibir ni pagar", "Customer refuses delivery/pay",
+             "Pedido completo y en tiempo?", "Order complete & on time?",
+             "Aplicar reembolso parcial", "Apply partial refund",
+             "Registrar rechazo del cliente en puerta", "Log customer door refusal & close",
+             "ACCION: Rechazar Pedido", "ACTION: Reject Order", ColorRGBA{214, 68, 62, 255}},
+            {"10. Falla / Paquete danado", "10. Bike / Damage",
+             "Pinchazo de moto o caldo volcado", "Flat tire or spilled order",
+             "Pedido aun entregable?", "Is order still deliverable?",
+             "Reasignar a otro rider", "Reassign to backup rider",
+             "Si esta danado reembolsar; sino reasignar", "Refund if damaged; else reassign",
+             "ACCION: Reembolsar/Reasignar", "ACTION: Refund/Reassign", ColorRGBA{78, 164, 78, 255}}
+        }};
+
+        static constexpr std::array<SopFlowEntry, 3> kHealthSops = {{
+            {"1. Calle cortada / GPS", "1. Road blocked / GPS",
+             "Ambulancia reporta corte vial", "Ambulance reports road closure",
+             "Desvio confirmado en mapa?", "Detour confirmed on map?",
+             "Consultar transito local", "Check local traffic",
+             "Recalcular ruta mas rapida al hospital", "Recalculate fastest hospital route",
+             "ACCION: Corregir Pin GPS", "ACTION: Fix GPS Pin", ColorRGBA{56, 189, 248, 255}},
+            {"2. Multi-victima / Apoyo", "2. Multi-victim backup",
+             "Escena supera capacidad ALS/BLS", "Scene exceeds unit capacity",
+             "Mas de 1 paciente critico?", "More than 1 critical patient?",
+             "Mantener unidad unica", "Keep single unit",
+             "Despachar segunda ambulancia urgente", "Dispatch second ambulance ASAP",
+             "ACCION: Enviar Apoyo", "ACTION: Dispatch Backup", ColorRGBA{168, 85, 247, 255}},
+            {"3. Falsa alarma / Contacto", "3. Hoax / Contact",
+             "Sin pacientes visibles al llegar", "No patient found on scene",
+             "Reportante responde telefono?", "Caller answers phone?",
+             "Marcar falsa alarma", "Flag false alarm",
+             "Confirmar ubicacion exacta o cerrar", "Confirm exact spot or dismiss",
+             "ACCION: Contactar / Baja", "ACTION: Contact / Dismiss", ColorRGBA{214, 68, 62, 255}}
+        }};
+
+        static constexpr std::array<SopFlowEntry, 3> kGuardSops = {{
+            {"1. Persecucion / Apoyo", "1. Pursuit / Backup",
+             "Patrulla pide refuerzos en ruta", "Patrol requests backup",
+             "Sospechoso armado o multiple?", "Armed or multiple suspects?",
+             "Monitoreo por radio", "Radio monitoring",
+             "Despachar unidad de apoyo inmediata", "Dispatch backup patrol unit",
+             "ACCION: Enviar Refuerzos", "ACTION: Dispatch Backup", ColorRGBA{168, 85, 247, 255}},
+            {"2. Alerta sin contacto", "2. Silent alarm",
+             "Sensor activado sin respuesta", "Alarm triggered, no answer",
+             "Titular responde llamada?", "Owner answers call?",
+             "Enviar patrulla preventiva", "Send preventive patrol",
+             "Verificar codigo de seguridad", "Verify security passcode",
+             "ACCION: Contactar Titular", "ACTION: Contact Owner", ColorRGBA{14, 165, 233, 255}},
+            {"3. Ubicacion imprecisa", "3. Pin mismatch",
+             "Celda telefonica fuera de rango", "Cell tower offset on map",
+             "Referencia visual dada?", "Visual landmark provided?",
+             "Solicitar esquina cercana", "Ask nearest intersection",
+             "Fijar pin exacto para patrulla", "Lock exact patrol GPS pin",
+             "ACCION: Corregir Pin GPS", "ACTION: Fix GPS Pin", ColorRGBA{56, 189, 248, 255}}
+        }};
+
+        static constexpr std::array<SopFlowEntry, 3> kVehicleSops = {{
+            {"1. Punto de encuentro", "1. Pickup pin offset",
+             "Pasajero no ve al conductor", "Passenger can't spot driver",
+             "Hay desfase de GPS?", "Is there a GPS offset?",
+             "Llamar al pasajero", "Call passenger",
+             "Ajustar pin de recogida en avenida", "Adjust pickup pin on avenue",
+             "ACCION: Corregir Pin GPS", "ACTION: Fix GPS Pin", ColorRGBA{56, 189, 248, 255}},
+            {"2. Tarifa / Peaje extra", "2. Fare / Toll dispute",
+             "Cobro mayor al estimado inicial", "Final fare higher than quote",
+             "Hubo desvio justificado?", "Was detour justified?",
+             "Mantener tarifa original", "Restore original fare",
+             "Ajustar tarifa y notificar usuario", "Adjust fare & notify user",
+             "ACCION: Ajustar Tarifa", "ACTION: Adjust Fare", ColorRGBA{234, 152, 48, 255}},
+            {"3. Auto averiado", "3. Vehicle breakdown",
+             "Conductor detenido con pasajero", "Driver stranded mid-trip",
+             "Pasajero requiere otro auto?", "Passenger needs new ride?",
+             "Cancelar sin cargo", "Cancel fee-free",
+             "Reasignar vehiculo cercano gratis", "Dispatch nearest backup vehicle",
+             "ACCION: Reasignar Auto", "ACTION: Dispatch Backup", ColorRGBA{168, 85, 247, 255}}
+        }};
+
+        // EN: Vertical selector tabs across top of SOP window
+        // ES: Pestañas de empresa arriba de la ventana SOP
+        const int selVert = std::clamp(game.GetSopSelectedVertical(), 0, 3);
+        constexpr std::array<std::string_view, 4> kVertNames = {"FoodNow", "HealthHere", "GuardNow", "VehicleNow"};
+        const int tabW = 120;
+        for (int vIdx = 0; vIdx < 4; ++vIdx) {
+            const RectInt vTab{winRect.posX + 10 + vIdx * (tabW + 7), winRect.posY + 26, tabW, 18};
+            const bool isSel = (selVert == vIdx);
+            const bool isHov = vTab.Contains(mousePos.posX, mousePos.posY);
+            canvas.FillRoundedRect(vTab, isSel ? kSnesGlobeSlotHover : (isHov ? kSnesGlobeRoyalMid : kSnesGlobeSlotFill));
+            canvas.DrawRoundedRect(vTab, isSel ? kYellowWidget : kSnesGlobeOutline);
+            const int tw = canvas.MeasureTextWidth(kVertNames[static_cast<std::size_t>(vIdx)], 1);
+            DrawSnesShadowText(canvas, vTab.posX + (vTab.width - tw) / 2, vTab.posY + 5,
+                               kVertNames[static_cast<std::size_t>(vIdx)],
+                               isSel ? kYellowWidget : ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{vTab, UiHitTargetKind::DesktopSelectSopVertical, vIdx});
+        }
+
+        const SopFlowEntry* sopArray = kFoodNowSops.data();
+        int sopCount = static_cast<int>(kFoodNowSops.size());
+        if (selVert == 1) { sopArray = kHealthSops.data(); sopCount = static_cast<int>(kHealthSops.size()); }
+        else if (selVert == 2) { sopArray = kGuardSops.data(); sopCount = static_cast<int>(kGuardSops.size()); }
+        else if (selVert == 3) { sopArray = kVehicleSops.data(); sopCount = static_cast<int>(kVehicleSops.size()); }
+
+        const int selCase = std::clamp(game.GetSopSelectedCase(), 0, sopCount - 1);
+
+        // EN: Left column list of SOP cases
+        // ES: Columna izquierda con la lista de casos SOP
+        const RectInt listPanel{winRect.posX + 10, winRect.posY + 49, 174, 227};
+        canvas.FillRoundedRect(listPanel, kSnesGlobeDeepShade);
+        canvas.DrawRoundedRect(listPanel, kSnesGlobeOutline);
+        for (int idx = 0; idx < sopCount; ++idx) {
+            const SopFlowEntry& entry = sopArray[idx];
+            const RectInt rowRect{listPanel.posX + 4, listPanel.posY + 4 + idx * 22, listPanel.width - 8, 20};
+            const bool isSel = (idx == selCase);
+            const bool isHov = rowRect.Contains(mousePos.posX, mousePos.posY);
+            canvas.FillRoundedRect(rowRect, isSel ? kSnesGlobeSlotHover : (isHov ? kSnesGlobeRoyalMid : kSnesGlobeSlotFill));
+            canvas.DrawRoundedRect(rowRect, isSel ? kYellowWidget : kSnesGlobeOutline);
+            const std::string_view title = (lang == GameLanguage::English) ? entry.titleEn : entry.titleEs;
+            DrawSnesShadowText(canvas, rowRect.posX + 5, rowRect.posY + 6,
+                               TruncateLabel(title, 25),
+                               isSel ? kYellowWidget : ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(UiHitBox{rowRect, UiHitTargetKind::DesktopSelectSopCase, idx});
+        }
+
+        // EN: Right column visual flowchart diagram with boxes, decision branch, arrows, and final action
+        // ES: Columna derecha con diagrama de flujo visual: cajas, decisión, flechas y acción final
+        const RectInt flowPanel{winRect.posX + 190, winRect.posY + 49, 322, 227};
+        canvas.FillRoundedRect(flowPanel, ColorRGBA{14, 22, 44, 255});
+        canvas.DrawRoundedRect(flowPanel, kSnesGlobeSpecular);
+
+        const SopFlowEntry& activeSop = sopArray[selCase];
+        const auto drawArrowDown = [&](const int arrowX, const int yStart, const int yEnd) {
+            canvas.DrawLine(arrowX, yStart, arrowX, yEnd, kSnesGlobeSpecular);
+            canvas.DrawLine(arrowX - 3, yEnd - 3, arrowX, yEnd, kSnesGlobeSpecular);
+            canvas.DrawLine(arrowX + 3, yEnd - 3, arrowX, yEnd, kSnesGlobeSpecular);
+        };
+
+        const int centerFlowX = flowPanel.posX + 116;
+
+        // Node 1: Trigger / Inicio
+        const RectInt nodeStart{flowPanel.posX + 10, flowPanel.posY + 8, 212, 34};
+        DrawSnesTintedPanel(canvas, nodeStart, kSnesGlobeRoyalMid, false);
+        const std::string_view startTxt = (lang == GameLanguage::English) ? activeSop.stepStartEn : activeSop.stepStartEs;
+        canvas.DrawWrappedText(nodeStart.posX + 6, nodeStart.posY + 6, nodeStart.width - 12,
+                               startTxt, ColorRGBA{255, 255, 255, 255}, 2);
+        drawArrowDown(centerFlowX, nodeStart.posY + nodeStart.height, nodeStart.posY + nodeStart.height + 12);
+
+        // Node 2: Decision (amber) + Right NO branch
+        const RectInt nodeDecision{flowPanel.posX + 10, nodeStart.posY + 47, 212, 34};
+        DrawSnesTintedPanel(canvas, nodeDecision, ColorRGBA{186, 112, 34, 255}, false);
+        const std::string_view decTxt = (lang == GameLanguage::English) ? activeSop.decisionEn : activeSop.decisionEs;
+        canvas.DrawWrappedText(nodeDecision.posX + 6, nodeDecision.posY + 6, nodeDecision.width - 12,
+                               decTxt, ColorRGBA{255, 255, 255, 255}, 2);
+
+        // NO branch to the right
+        const int branchY = nodeDecision.posY + 17;
+        canvas.DrawLine(nodeDecision.posX + nodeDecision.width, branchY,
+                        nodeDecision.posX + nodeDecision.width + 12, branchY, kRedDanger);
+        DrawSnesShadowText(canvas, nodeDecision.posX + nodeDecision.width + 2, branchY - 10, "NO", kRedDanger);
+        const RectInt nodeNo{nodeDecision.posX + nodeDecision.width + 13, nodeDecision.posY - 2, 80, 40};
+        DrawSnesTintedPanel(canvas, nodeNo, ColorRGBA{153, 27, 27, 255}, false);
+        const std::string_view noTxt = (lang == GameLanguage::English) ? activeSop.noBranchEn : activeSop.noBranchEs;
+        canvas.DrawWrappedText(nodeNo.posX + 5, nodeNo.posY + 5, nodeNo.width - 10,
+                               noTxt, ColorRGBA{255, 255, 255, 255}, 3);
+
+        // YES branch downwards
+        drawArrowDown(centerFlowX, nodeDecision.posY + nodeDecision.height, nodeDecision.posY + nodeDecision.height + 13);
+        DrawSnesShadowText(canvas, centerFlowX + 5, nodeDecision.posY + nodeDecision.height + 2,
+                           PickLangText(lang, "SI", "YES"), ColorRGBA{134, 239, 172, 255});
+
+        // Node 3: Protocol step
+        const RectInt nodeProto{flowPanel.posX + 10, nodeDecision.posY + 48, 298, 36};
+        DrawSnesTintedPanel(canvas, nodeProto, kSnesGlobeSlotFill, false);
+        const std::string_view protoTxt = (lang == GameLanguage::English) ? activeSop.protocolEn : activeSop.protocolEs;
+        canvas.DrawWrappedText(nodeProto.posX + 8, nodeProto.posY + 7, nodeProto.width - 16,
+                               protoTxt, ColorRGBA{255, 255, 255, 255}, 2);
+        drawArrowDown(centerFlowX, nodeProto.posY + nodeProto.height, nodeProto.posY + nodeProto.height + 12);
+
+        // Node 4: Final Resolution Action
+        const RectInt nodeFinal{flowPanel.posX + 10, nodeProto.posY + 49, 298, 32};
+        DrawSnesTintedPanel(canvas, nodeFinal, activeSop.finalColor, false);
+        const std::string_view finalTxt = (lang == GameLanguage::English) ? activeSop.finalBtnEn : activeSop.finalBtnEs;
+        const int finalW = canvas.MeasureTextWidth(finalTxt, 1);
+        DrawSnesShadowText(canvas, nodeFinal.posX + (nodeFinal.width - finalW) / 2, nodeFinal.posY + 12,
+                           finalTxt, ColorRGBA{255, 255, 255, 255});
 }
 
 void GameRenderer::RenderLoGClockIn(PixelCanvas& canvas, const SupportGame& game,
@@ -4027,9 +6126,9 @@ void GameRenderer::RenderNavSidebar(PixelCanvas& canvas, const SupportGame& game
         canvas.DrawText(8, 10, "SS", ColorRGBA{255, 255, 255, 255}, 1);
     }
 
-    // EN: Vertical navigation icons (Metrics, Active Chats, Archive)
-    // ES: Íconos de navegación vertical (Métricas, Chats Activos, Archivo)
-    for (int navIdx = 0; navIdx < 3; ++navIdx) {
+    // EN: Vertical navigation icons (Metrics, Active Chats, Archive, SOPs Flowcharts)
+    // ES: Íconos de navegación vertical (Métricas, Chats Activos, Archivo, SOPs Diagramas)
+    for (int navIdx = 0; navIdx < 4; ++navIdx) {
         const RectInt navBtn{3, 38 + navIdx * 26, 22, 22};
         const bool isActive = (game.GetActiveNavTab() == navIdx);
         const bool isHovered = navBtn.Contains(mousePos.posX, mousePos.posY);
@@ -4040,9 +6139,18 @@ void GameRenderer::RenderNavSidebar(PixelCanvas& canvas, const SupportGame& game
             canvas.FillRoundedRect(navBtn, kNavyLight);
         }
 
-        PixelSprites::DrawNavIcon10(
-            canvas, navBtn.posX + 6, navBtn.posY + 6, navIdx,
-            isActive ? ColorRGBA{255, 255, 255, 255} : ColorRGBA{148, 163, 184, 255});
+        if (navIdx < 3) {
+            PixelSprites::DrawNavIcon10(
+                canvas, navBtn.posX + 6, navBtn.posY + 6, navIdx,
+                isActive ? ColorRGBA{255, 255, 255, 255} : ColorRGBA{148, 163, 184, 255});
+        } else {
+            const ColorRGBA sopStroke = isActive ? ColorRGBA{255, 255, 255, 255} : kYellowWidget;
+            canvas.FillRect(RectInt{navBtn.posX + 4, navBtn.posY + 4, 7, 5}, ColorRGBA{56, 189, 248, 255});
+            canvas.DrawLine(navBtn.posX + 7, navBtn.posY + 9, navBtn.posX + 7, navBtn.posY + 12, sopStroke);
+            canvas.DrawLine(navBtn.posX + 7, navBtn.posY + 12, navBtn.posX + 11, navBtn.posY + 12, sopStroke);
+            canvas.FillRect(RectInt{navBtn.posX + 11, navBtn.posY + 10, 7, 5}, ColorRGBA{74, 222, 128, 255});
+            canvas.DrawText(navBtn.posX + 2, navBtn.posY + 15, "SOP", sopStroke, 1);
+        }
 
         hitBoxes.push_back(UiHitBox{navBtn, UiHitTargetKind::NavTab, navIdx});
     }
@@ -4829,9 +6937,10 @@ void GameRenderer::RenderModalOverlay(PixelCanvas& canvas, const SupportGame& ga
     canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, ColorRGBA{15, 23, 42, 180});
 
     const RectInt modalRect{144, 62, 352, 224};
-    DrawCozyWoodFrame(canvas, modalRect, kPanelWhite);
-    canvas.FillRect(RectInt{modalRect.posX + 2, modalRect.posY + 2, modalRect.width - 4, 26},
-                    kNavySidebar);
+    DrawSnesGlobePanel(canvas, modalRect, false);
+    const RectInt modalInner{modalRect.posX + 8, modalRect.posY + 30, modalRect.width - 16, modalRect.height - 38};
+    canvas.FillRoundedRect(modalInner, kSnesGlobeCardBg);
+    canvas.DrawRoundedRect(modalInner, kSnesGlobeOutline);
 
     const GameLanguage lang = game.GetLanguage();
     const bool isDaily = (game.GetScreenState() == GameScreenState::ShiftSummary);
@@ -4845,8 +6954,8 @@ void GameRenderer::RenderModalOverlay(PixelCanvas& canvas, const SupportGame& ga
     } else if (isWeekly) {
         headerText = std::string(PickLangText(lang, "MÉTRICAS DE LA SEMANA (5 DÍAS)", "WEEKLY METRICS (5 DAYS)"));
     }
-    canvas.DrawText(modalRect.posX + 14, modalRect.posY + 10, headerText,
-                    ColorRGBA{255, 255, 255, 255}, 1);
+    DrawSnesShadowText(canvas, modalRect.posX + 14, modalRect.posY + 10, headerText,
+                       ColorRGBA{255, 255, 255, 255});
 
     if (isDaily || isWeekly) {
         const KpiMetrics& kpi = isWeekly ? game.GetWeeklyKpi() : game.GetDailyKpi();
@@ -4898,8 +7007,7 @@ void GameRenderer::RenderModalOverlay(PixelCanvas& canvas, const SupportGame& ga
 
     const RectInt snapBtn{modalRect.posX + 20, modalRect.posY + 148, 310, 24};
     const bool snapHover = snapBtn.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(snapBtn, snapHover ? ColorRGBA{88, 66, 148, 255} : ColorRGBA{58, 42, 108, 255});
-    canvas.DrawRoundedRect(snapBtn, ColorRGBA{196, 181, 253, 255});
+    DrawSnesTintedPanel(canvas, snapBtn, ColorRGBA{72, 54, 132, 255}, snapHover);
     canvas.DrawText(snapBtn.posX + 56, snapBtn.posY + 8,
                     std::string(PickLangText(lang, "Guardar Partida (Ranura ", "Save Game (Slot ")) +
                         std::to_string(game.GetActiveSaveSlot() + 1) + ")",
@@ -4908,7 +7016,7 @@ void GameRenderer::RenderModalOverlay(PixelCanvas& canvas, const SupportGame& ga
 
     const RectInt primaryBtn{modalRect.posX + 20, modalRect.posY + 180, 145, 26};
     const bool primHover = primaryBtn.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(primaryBtn, primHover ? kActiveBlueHover : kActiveBlue);
+    DrawSnesTintedPanel(canvas, primaryBtn, kActiveBlue, primHover);
     const std::string_view primaryLabel = isDaily ? PickLangText(lang, "Siguiente Día", "Next Day")
         : (isWeekly ? PickLangText(lang, "Nueva Semana", "New Week")
                     : PickLangText(lang, "Continuar", "Resume"));

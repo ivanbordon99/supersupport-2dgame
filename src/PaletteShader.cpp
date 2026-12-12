@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace PixelDesk {
@@ -29,6 +30,7 @@ uniform sampler2D uDebugTexture;
 uniform sampler2D uRouteTexture;
 uniform float uPaletteRow;
 uniform float uDebugEnabled;
+uniform float uUseDirectColor;
 uniform vec2 uHoveredTile;
 uniform vec2 uGridSize;
 uniform float uZoomLevel;
@@ -43,7 +45,7 @@ void main() {
     vec4 baseSample = texture2D(uMapTexture, vTexCoord);
     float luminanceVal = dot(baseSample.rgb, vec3(0.299, 0.587, 0.114));
     vec4 paletteColor = texture2D(uPaletteLut, vec2(clamp(luminanceVal, 0.002, 0.998), uPaletteRow));
-    vec3 finalRgb = paletteColor.rgb;
+    vec3 finalRgb = (uUseDirectColor > 0.5) ? baseSample.rgb : paletteColor.rgb;
 
     if (uDebugEnabled > 0.5) {
         vec4 logicColor = texture2D(uDebugTexture, vTexCoord);
@@ -206,6 +208,7 @@ bool PaletteShader::InitializeGl() {
     locRouteTexture_ = glGetUniformLocation(shaderProgram_, "uRouteTexture");
     locPaletteRow_ = glGetUniformLocation(shaderProgram_, "uPaletteRow");
     locDebugEnabled_ = glGetUniformLocation(shaderProgram_, "uDebugEnabled");
+    locUseDirectColor_ = glGetUniformLocation(shaderProgram_, "uUseDirectColor");
     locHoveredTile_ = glGetUniformLocation(shaderProgram_, "uHoveredTile");
     locGridSize_ = glGetUniformLocation(shaderProgram_, "uGridSize");
     locZoomLevel_ = glGetUniformLocation(shaderProgram_, "uZoomLevel");
@@ -245,6 +248,22 @@ bool PaletteShader::InitializeGl() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+    // EN: Load full-color 1024x1024 city map texture for the outdoor destination picker
+    // ES: Carga la textura a todo color 1024x1024 del mapa de la ciudad para elegir lugares
+    int colorMapW = 0;
+    int colorMapH = 0;
+    std::vector<std::uint8_t> colorMapRgba;
+    if (MapEngine::DecodePngFileRgba("assets/images/city_map_color.png", colorMapW, colorMapH, colorMapRgba)) {
+        glGenTextures(1, &colorMapTextureId_);
+        glBindTexture(GL_TEXTURE_2D, colorMapTextureId_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, colorMapW, colorMapH, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, colorMapRgba.data());
+    }
+
     glInitialized_ = true;
     return true;
 }
@@ -253,6 +272,10 @@ void PaletteShader::ShutdownGl() noexcept {
     if (mapTextureId_ != 0) {
         glDeleteTextures(1, &mapTextureId_);
         mapTextureId_ = 0;
+    }
+    if (colorMapTextureId_ != 0) {
+        glDeleteTextures(1, &colorMapTextureId_);
+        colorMapTextureId_ = 0;
     }
     if (paletteLutTextureId_ != 0) {
         glDeleteTextures(1, &paletteLutTextureId_);
@@ -313,7 +336,8 @@ void PaletteShader::SyncFromMapEngine(const MapEngine& mapEngine) {
 void PaletteShader::RenderMapQuad(const Camera2D& camera,
                                   const MapEngine& mapEngine,
                                   const MapPaletteKind activePalette,
-                                  const RectInt& glViewportRect) const {
+                                  const RectInt& glViewportRect,
+                                  const bool useDirectColorMap) const {
     if (!glInitialized_ || !mapEngine.IsLoaded() ||
         glViewportRect.width <= 0 || glViewportRect.height <= 0) {
         return;
@@ -329,9 +353,11 @@ void PaletteShader::RenderMapQuad(const Camera2D& camera,
 
     glUseProgram(shaderProgram_);
 
+    const bool useColorTex = (useDirectColorMap && colorMapTextureId_ != 0);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, mapTextureId_);
+    glBindTexture(GL_TEXTURE_2D, useColorTex ? colorMapTextureId_ : mapTextureId_);
     glUniform1i(locMapTexture_, 0);
+    glUniform1f(locUseDirectColor_, useColorTex ? 1.0F : 0.0F);
 
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, paletteLutTextureId_);
@@ -367,6 +393,127 @@ void PaletteShader::RenderMapQuad(const Camera2D& camera,
 
     glUseProgram(0);
     glActiveTexture(GL_TEXTURE0);
+    glDisable(GL_SCISSOR_TEST);
+}
+
+void PaletteShader::RenderCityLocationHighlights(const Camera2D& camera,
+                                                 const RectInt& glViewportRect,
+                                                 const CityLocationKind selectedLocation,
+                                                 const CityLocationKind hoveredLocation,
+                                                 const bool hasHoveredLocation,
+                                                 const float animClockSeconds) const {
+    if (glViewportRect.width <= 0 || glViewportRect.height <= 0) {
+        return;
+    }
+
+    const NormalizedUvRect uvRect = camera.ComputeVisibleUvRect();
+    const float uvSpanX = std::max(0.0001F, uvRect.uvMaxX - uvRect.uvMinX);
+    const float uvSpanY = std::max(0.0001F, uvRect.uvMaxY - uvRect.uvMinY);
+    const float pxNdcX = 2.0F / static_cast<float>(glViewportRect.width);
+    const float pxNdcY = 2.0F / static_cast<float>(glViewportRect.height);
+
+    glViewport(glViewportRect.posX, glViewportRect.posY, glViewportRect.width, glViewportRect.height);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(glViewportRect.posX, glViewportRect.posY, glViewportRect.width, glViewportRect.height);
+
+    glUseProgram(0);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    auto drawFilledNdcRect = [](const float leftX, const float botY, const float rightX, const float topY) {
+        glBegin(GL_QUADS);
+        glVertex2f(leftX, botY);
+        glVertex2f(rightX, botY);
+        glVertex2f(rightX, topY);
+        glVertex2f(leftX, topY);
+        glEnd();
+    };
+
+    auto drawOutlineNdcRect = [&](const float leftX, const float botY,
+                                  const float rightX, const float topY,
+                                  const float thickPx) {
+        const float thickX = thickPx * pxNdcX;
+        const float thickY = thickPx * pxNdcY;
+        drawFilledNdcRect(leftX, topY - thickY, rightX, topY);
+        drawFilledNdcRect(leftX, botY, rightX, botY + thickY);
+        drawFilledNdcRect(leftX, botY, leftX + thickX, topY);
+        drawFilledNdcRect(rightX - thickX, botY, rightX, topY);
+    };
+
+    const float pulseWave = 0.5F + 0.5F * std::sin(animClockSeconds * 5.0F);
+    const auto& cityLocations = GetCityLocations();
+
+    for (const CityLocationInfo& locInfo : cityLocations) {
+        const float ndcLeft = ((locInfo.normMinX - uvRect.uvMinX) / uvSpanX) * 2.0F - 1.0F;
+        const float ndcRight = ((locInfo.normMinX + locInfo.normWidth - uvRect.uvMinX) / uvSpanX) * 2.0F - 1.0F;
+        const float ndcTop = 1.0F - ((locInfo.normMinY - uvRect.uvMinY) / uvSpanY) * 2.0F;
+        const float ndcBot = 1.0F - ((locInfo.normMinY + locInfo.normHeight - uvRect.uvMinY) / uvSpanY) * 2.0F;
+
+        const bool isHovered = hasHoveredLocation && (locInfo.locationKind == hoveredLocation);
+        const bool isSelected = (locInfo.locationKind == selectedLocation);
+
+        const float baseR = static_cast<float>(locInfo.accentColor.red) / 255.0F;
+        const float baseG = static_cast<float>(locInfo.accentColor.green) / 255.0F;
+        const float baseB = static_cast<float>(locInfo.accentColor.blue) / 255.0F;
+
+        // EN: Soft translucent interior tint so the underlying building sprite stays crisp
+        // ES: Tinte interior translúcido suave para que el edificio debajo siga viéndose nítido
+        const float fillAlpha = isHovered ? (0.20F + 0.08F * pulseWave)
+                                          : (isSelected ? 0.14F : 0.06F);
+        glColor4f(baseR, baseG, baseB, fillAlpha);
+        drawFilledNdcRect(ndcLeft, ndcBot, ndcRight, ndcTop);
+
+        // EN: High-contrast dark outer halo for instant readability over any terrain color
+        // ES: Halo exterior oscuro de alto contraste para lectura inmediata sobre cualquier terreno
+        const float outerExpandX = pxNdcX * 1.5F;
+        const float outerExpandY = pxNdcY * 1.5F;
+        glColor4f(0.04F, 0.06F, 0.12F, 0.92F);
+        drawOutlineNdcRect(ndcLeft - outerExpandX, ndcBot - outerExpandY,
+                           ndcRight + outerExpandX, ndcTop + outerExpandY,
+                           (isHovered || isSelected) ? 4.5F : 3.2F);
+
+        // EN: Vibrant animated primary border over the building footprint
+        // ES: Borde principal vibrante y animado sobre la silueta del edificio
+        const float brightBoost = isHovered ? (0.35F + 0.35F * pulseWave) : (0.10F + 0.25F * pulseWave);
+        const float borderR = std::min(1.0F, baseR + brightBoost);
+        const float borderG = std::min(1.0F, baseG + brightBoost);
+        const float borderB = std::min(1.0F, baseB + brightBoost);
+        glColor4f(borderR, borderG, borderB, (isHovered || isSelected) ? 1.0F : 0.90F);
+        drawOutlineNdcRect(ndcLeft, ndcBot, ndcRight, ndcTop,
+                           (isHovered || isSelected) ? 2.6F : 1.8F);
+
+        // EN: Draw bright corner brackets on hovered or selected buildings
+        // ES: Dibuja esquineras brillantes en los edificios señalados o seleccionados
+        if (isHovered || isSelected) {
+            const float boxWidthNdc = std::max(0.01F, ndcRight - ndcLeft);
+            const float boxHeightNdc = std::max(0.01F, ndcTop - ndcBot);
+            const float armLenX = std::min(boxWidthNdc * 0.32F, pxNdcX * 8.0F);
+            const float armLenY = std::min(boxHeightNdc * 0.32F, pxNdcY * 8.0F);
+            const float cornerThickX = pxNdcX * 2.5F;
+            const float cornerThickY = pxNdcY * 2.5F;
+            const float padX = pxNdcX * 2.5F;
+            const float padY = pxNdcY * 2.5F;
+
+            glColor4f(1.0F, 0.98F, 0.72F, 0.85F + 0.15F * pulseWave);
+            // Top-left
+            drawFilledNdcRect(ndcLeft - padX, ndcTop + padY - cornerThickY, ndcLeft - padX + armLenX, ndcTop + padY);
+            drawFilledNdcRect(ndcLeft - padX, ndcTop + padY - armLenY, ndcLeft - padX + cornerThickX, ndcTop + padY);
+            // Top-right
+            drawFilledNdcRect(ndcRight + padX - armLenX, ndcTop + padY - cornerThickY, ndcRight + padX, ndcTop + padY);
+            drawFilledNdcRect(ndcRight + padX - cornerThickX, ndcTop + padY - armLenY, ndcRight + padX, ndcTop + padY);
+            // Bottom-left
+            drawFilledNdcRect(ndcLeft - padX, ndcBot - padY, ndcLeft - padX + armLenX, ndcBot - padY + cornerThickY);
+            drawFilledNdcRect(ndcLeft - padX, ndcBot - padY, ndcLeft - padX + cornerThickX, ndcBot - padY + armLenY);
+            // Bottom-right
+            drawFilledNdcRect(ndcRight + padX - armLenX, ndcBot - padY, ndcRight + padX, ndcBot - padY + cornerThickY);
+            drawFilledNdcRect(ndcRight + padX - cornerThickX, ndcBot - padY, ndcRight + padX, ndcBot - padY + armLenY);
+        }
+    }
+
+    glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+    glDisable(GL_BLEND);
+    glEnable(GL_TEXTURE_2D);
     glDisable(GL_SCISSOR_TEST);
 }
 

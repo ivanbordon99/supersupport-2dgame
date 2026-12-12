@@ -1,11 +1,13 @@
 #pragma once
 
+#include "IsoSpriteBatch.hpp"
 #include "PaletteShader.hpp"
 #include "PixelCanvas.hpp"
 #include "Types.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace PixelDesk {
@@ -28,7 +30,13 @@ enum class KeyCode : std::uint8_t {
     Digit6,
     F3,
     F4,
-    ToggleCheatConsole
+    ToggleCheatConsole,
+    Delete,
+    Undo,
+    Redo,
+    Copy,
+    Paste,
+    Duplicate
 };
 
 // EN: Input event translated from X11 to canvas coordinates
@@ -40,7 +48,8 @@ struct InputEvent {
         KeyPressed = 2,
         TextInput = 3,
         MouseRightClick = 4,
-        MouseMoved = 5
+        MouseMoved = 5,
+        MouseRelease = 6
     };
     Kind kind{Kind::MouseClick};
     PointInt canvasPos{};
@@ -48,6 +57,16 @@ struct InputEvent {
     KeyCode keyCode{KeyCode::Unknown};
     char typedChar{0};
     bool leftButtonDown{false};
+};
+
+// EN: Optional overlay parameters for highlighting clickable buildings on the city map
+// ES: Parámetros opcionales para resaltar edificios clicables en el mapa de la ciudad
+struct CityMapOverlayState {
+    bool enabled{false};
+    CityLocationKind selectedLocation{CityLocationKind::Hospital};
+    CityLocationKind hoveredLocation{CityLocationKind::Hospital};
+    bool hasHoveredLocation{false};
+    float animClockSeconds{0.0F};
 };
 
 // EN: RAII wrapper around an X11 + OpenGL window with nearest-neighbor pixel-art presentation
@@ -72,12 +91,17 @@ public:
                  MapPaletteKind mapPalette = MapPaletteKind::DaylightUrban,
                  bool renderMapViewport = false,
                  const PixelCanvas* homeRoomHiRes = nullptr,
-                 float homeZoomLevel = 1.0F);
+                 float homeZoomLevel = 1.0F,
+                 const CityMapOverlayState* cityMapOverlay = nullptr,
+                 int roomCenterOffsetX = 0,
+                 std::span<const GpuAtlasQuadCmd> gpuAtlasQuads = {},
+                 std::span<const PixelImage* const> atlasSourceSprites = {});
 
     // EN: Toggle EWMH fullscreen state or resize the X11 window dynamically
     // ES: Alterna pantalla completa EWMH o redimensiona la ventana X11 dinámicamente
     void SetFullscreen(bool enabled);
     void SetWindowSize(int windowWidth, int windowHeight);
+    void SetVideoSettings(VideoAspectMode aspectMode, bool smoothFilter, bool vsyncEnabled);
 
     [[nodiscard]] bool ShouldClose() const noexcept { return shouldClose_; }
     [[nodiscard]] PointInt GetMouseCanvasPos() const noexcept { return mouseCanvasPos_; }
@@ -101,6 +125,9 @@ private:
     int currentWidth_{0};
     int currentHeight_{0};
     bool shouldClose_{false};
+    VideoAspectMode aspectMode_{VideoAspectMode::FillWindow};
+    bool smoothVideoFilter_{false};
+    bool vsyncEnabled_{true};
     PointInt mouseCanvasPos_{};
 
     [[nodiscard]] PointInt MapWindowToCanvas(int windowX, int windowY) const noexcept;

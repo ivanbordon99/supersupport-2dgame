@@ -63,9 +63,12 @@ struct GameSnapshot {
     std::array<bool, kHomeItemCount> ownedHomeItems{};
     std::array<bool, kFloorStyleCount> ownedFloors{true, false, false, false, false, false};
     std::array<HomeObjectPlacement, kHomePlacementCount> homePlacements{GetDefaultHomePlacements()};
-    std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles> homeTileFloors{};
-    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsU{};
-    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsV{};
+    int homeGridWidth{kHomeGridTiles};
+    int homeGridDepth{kHomeGridTiles};
+    bool homeIsOpenArea{false};
+    std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles> homeTileFloors{};
+    std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> homeWallsU{};
+    std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> homeWallsV{};
     bool hasCustomConstruction{false};
     DemandLevel currentDemandLevel{DemandLevel::Low};
     KpiMetrics dailyKpi{};

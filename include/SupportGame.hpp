@@ -7,6 +7,8 @@
 #include "MapEngine.hpp"
 #include "PaletteShader.hpp"
 #include "PhoneAudio.hpp"
+#include "PixelCanvas.hpp"
+#include "RoomLayoutEngine.hpp"
 #include "SaveSystem.hpp"
 #include "Types.hpp"
 
@@ -103,7 +105,50 @@ public:
     void OpenStoryMode();
     void ReturnToTitleScreen();
     void OpenPlayerHome();
+    void OpenCityLocationView(CityLocationKind locationKind);
+    void OpenRoomBuilderFromTitle(BuilderBaseKind baseKind = BuilderBaseKind::EmptyMap);
+    void NewStandaloneBuilderFile();
+    [[nodiscard]] GameMode GetCurrentGameMode() const noexcept { return gameMode_; }
+    [[nodiscard]] const std::vector<WindowStackEntry>& GetWindowStack() const noexcept { return windowStack_; }
+    [[nodiscard]] const WindowStackEntry& GetTopWindow() const noexcept { return windowStack_.back(); }
+    void PushWindow(GameScreenState targetScreen);
+    void PopWindow();
+    void ReplaceBaseWindow(GameScreenState targetScreen);
+    [[nodiscard]] bool IsStandaloneBuilder() const noexcept {
+        return gameMode_ == GameMode::Building && screenState_ == GameScreenState::RoomBuilder;
+    }
+    [[nodiscard]] bool IsBuilderLaptopChairShown() const noexcept { return builderShowLaptopChair_; }
+    [[nodiscard]] bool IsBuilderFileMenuOpen() const noexcept { return builderFileMenuOpen_; }
+    void ToggleBuilderFileMenu() noexcept { builderFileMenuOpen_ = !builderFileMenuOpen_; }
+    void CloseBuilderFileMenu() noexcept { builderFileMenuOpen_ = false; }
+
+    enum class BuilderGridInputField : std::uint8_t { None = 0, WidthX = 1, DepthY = 2 };
+    void FocusBuilderGridInput(BuilderGridInputField field);
+    void CommitBuilderGridInput();
+    void CancelBuilderGridInput() noexcept { builderGridFocusedField_ = BuilderGridInputField::None; builderGridInputText_.clear(); }
+    void AppendBuilderGridInputChar(char digitChar);
+    void BackspaceBuilderGridInput();
+    [[nodiscard]] BuilderGridInputField GetBuilderGridFocusedField() const noexcept { return builderGridFocusedField_; }
+    [[nodiscard]] const std::string& GetBuilderGridInputText() const noexcept { return builderGridInputText_; }
+
+    enum class BuilderObjectCategory : std::uint8_t { All = 0, Furniture = 1, Electronics = 2, Decor = 3 };
+    [[nodiscard]] BuilderObjectCategory GetBuilderObjectCategory() const noexcept { return builderObjectCategory_; }
+    void SelectBuilderObjectCategory(const int categoryIndex) noexcept {
+        builderObjectCategory_ = static_cast<BuilderObjectCategory>(std::clamp(categoryIndex, 0, 3));
+    }
+    [[nodiscard]] bool IsBuilderGridVisible() const noexcept { return builderGridVisible_; }
+    void ToggleBuilderGridVisible() noexcept { builderGridVisible_ = !builderGridVisible_; }
     void ClosePlayerHome();
+    void OpenCityMap();
+    void CloseCityMapToHome();
+    void SelectCityLocation(CityLocationKind locationKind);
+    void TravelToCityLocation(CityLocationKind locationKind);
+    bool LoadRoomFromLocation(CityLocationKind locationKind);
+    bool SaveActiveRoomToExternalFile();
+    bool ReloadActiveRoomFromExternalFile();
+    void CycleActiveRoomLocation();
+    [[nodiscard]] CityLocationKind GetActiveRoomLocation() const noexcept { return activeRoomLocation_; }
+    [[nodiscard]] std::string GetActiveRoomTitle() const;
     void OpenHomeShop();
     void CloseHomeShop();
     void InteractWithHomeObject(int objectKind);
@@ -123,17 +168,32 @@ public:
     [[nodiscard]] HomeObjectPlacement GetHomePlacementByIndex(int placementIndex) const noexcept;
     [[nodiscard]] bool BuyHomeItem(HomeItemKind itemKind);
     void SetHomeShopTab(int tabIndex);
+    void SelectShopPreviewItem(HomeItemKind itemKind) noexcept;
+    void SelectShopPreviewFloor(FloorStyleKind floorStyle) noexcept;
+    void ClearShopPreview() noexcept;
+    [[nodiscard]] int GetShopPreviewItemKind() const noexcept { return shopPreviewItemKind_; }
+    [[nodiscard]] int GetShopPreviewFloorStyle() const noexcept { return shopPreviewFloorStyle_; }
     [[nodiscard]] bool BuyOrEquipFloor(FloorStyleKind floorStyle);
 
     // EN: House Build Mode for constructing walls, windows, doors, wallpaper, and floor tiles
     // ES: Modo Construcción de Casa para agregar paredes, ventanas, puertas, papel tapiz y baldosas
     void ToggleHomeBuildMode();
+    void ToggleCreativeBuildFree();
+    [[nodiscard]] bool IsCreativeBuildFree() const noexcept { return creativeBuildFree_; }
+    [[nodiscard]] bool IsFreeConstructionActive() const noexcept;
+    [[nodiscard]] bool CanUseHomeItemInRoom(HomeItemKind itemKind) const noexcept;
     void SelectHomeBuildCategory(HomeBuildCategory buildCategory);
     void SelectHomeBuildTool(int toolIndex);
     void UpdateHomeBuildCursor(int roomOffsetX, int roomOffsetY);
     void ApplyHomeBuildAt(int roomOffsetX, int roomOffsetY);
     void ApplyHomeBuildFillAll();
     void ResetHomeConstruction();
+    void SetRoomGridSize(int newGridWidth, int newGridDepth);
+    void ToggleRoomOpenArea();
+    void ApplyRoomPlaceTemplate(int templateIndex);
+    [[nodiscard]] bool IsRoomOpenArea() const noexcept { return isRoomOpenArea_; }
+    [[nodiscard]] int GetHomeGridWidth() const noexcept { return homeGridWidth_; }
+    [[nodiscard]] int GetHomeGridDepth() const noexcept { return homeGridDepth_; }
     [[nodiscard]] bool IsHomeBuildMode() const noexcept { return isHomeBuildMode_; }
     [[nodiscard]] HomeBuildCategory GetHomeBuildCategory() const noexcept { return homeBuildCategory_; }
     [[nodiscard]] WallSegmentKind GetSelectedWallTool() const noexcept { return selectedWallTool_; }
@@ -142,12 +202,71 @@ public:
     [[nodiscard]] HomeWallEdgeTarget GetHoveredBuildEdge() const noexcept { return hoveredBuildEdge_; }
     [[nodiscard]] PointInt GetHoveredBuildTile() const noexcept { return hoveredBuildTile_; }
     [[nodiscard]] TileFloorKind GetHomeTileFloor(int tileU, int tileV) const noexcept;
-    [[nodiscard]] const std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles>&
+    [[nodiscard]] const std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles>&
     GetHomeTileFloorGrid() const noexcept {
         return homeTileFloors_;
     }
     [[nodiscard]] HomeWallSegment GetHomeWallU(int edgeV, int tileU) const noexcept;
     [[nodiscard]] HomeWallSegment GetHomeWallV(int edgeU, int tileV) const noexcept;
+
+    // EN: Custom image sprite library & editable overrides for floors, walls, wallpaper, and objects
+    // ES: Librería de sprites de imagen personalizada para suelos, paredes, tapices y objetos editables
+    void RefreshCustomSprites();
+    bool ImportCustomSpriteWithDialog();
+    bool RegisterCustomSpriteFromPath(std::string_view sourceFilePath);
+    void SelectCustomSpriteSlot(int spriteId) noexcept;
+    void SelectCustomSpriteTarget(CustomSpriteApplyTarget targetKind) noexcept;
+    void SelectPlacedCustomSpriteObject(int objectIndex) noexcept;
+    void DeleteSelectedCustomSpriteObject();
+    [[nodiscard]] int GetCustomSpriteCount() const noexcept {
+        return static_cast<int>(customSpriteNames_.size());
+    }
+    [[nodiscard]] std::string_view GetCustomSpriteName(int spriteId) const noexcept;
+    [[nodiscard]] const PixelImage* GetCustomSpriteImage(int spriteId) const noexcept;
+    [[nodiscard]] int GetSelectedCustomSpriteId() const noexcept { return selectedCustomSpriteId_; }
+    [[nodiscard]] CustomSpriteApplyTarget GetSelectedCustomSpriteTarget() const noexcept {
+        return selectedCustomSpriteTarget_;
+    }
+    [[nodiscard]] int GetHomeCustomTileSprite(int tileU, int tileV) const noexcept;
+    [[nodiscard]] int GetHomeObjectCustomSprite(int objectKind) const noexcept;
+    [[nodiscard]] const std::vector<CustomSpriteObjectPlacement>& GetCustomSpriteObjects() const noexcept {
+        return customSpriteObjects_;
+    }
+    [[nodiscard]] int GetSelectedCustomObjectIndex() const noexcept {
+        return selectedCustomObjectIndex_;
+    }
+
+    // EN: Drag-painting strokes, Undo/Redo commands, Edit Tools, Copy/Paste/Duplicate & Color Swapping
+    // ES: Trazos de pintado continuo, Undo/Redo con comandos, herramientas de edición, copiar/duplicar y color swap
+    void BeginPaintStroke();
+    void ContinuePaintStrokeAt(int roomOffsetX, int roomOffsetY);
+    void EndPaintStroke();
+    [[nodiscard]] bool IsOrthogonalWallDragToolActive() const noexcept;
+    [[nodiscard]] bool HasWallDragLine() const noexcept { return hasWallDragLine_; }
+    [[nodiscard]] PointInt GetWallDragStartVertex() const noexcept { return wallDragStartVertex_; }
+    [[nodiscard]] PointInt GetWallDragSnappedEndVertex() const noexcept;
+    [[nodiscard]] std::vector<HomeWallEdgeTarget> GetWallDragPreviewEdges() const;
+    bool UndoRoomCommand();
+    bool RedoRoomCommand();
+    [[nodiscard]] bool CanUndoRoomCommand() const noexcept { return !undoStack_.empty(); }
+    [[nodiscard]] bool CanRedoRoomCommand() const noexcept { return !redoStack_.empty(); }
+
+    void SelectBuilderEditTool(BuilderEditTool editTool) noexcept;
+    [[nodiscard]] BuilderEditTool GetBuilderEditTool() const noexcept { return activeEditTool_; }
+    void SelectBuilderColorSwatch(int swatchIndex) noexcept;
+    [[nodiscard]] int GetSelectedBuilderColorIndex() const noexcept { return selectedColorSwatchIndex_; }
+    [[nodiscard]] ColorRGBA GetSelectedBuilderColor() const noexcept {
+        return kBuilderColorSwatches[static_cast<std::size_t>(selectedColorSwatchIndex_)];
+    }
+    void ApplyBuilderEditToolAt(int roomOffsetX, int roomOffsetY, int pickedBuiltInObjectKind);
+
+    bool CopySelectedObject();
+    bool PasteCopiedObject();
+    bool DuplicateSelectedObject();
+    [[nodiscard]] bool HasCopiedObject() const noexcept { return objectClipboard_.valid; }
+
+    [[nodiscard]] ColorRGBA GetHomeTileTint(int tileU, int tileV) const noexcept;
+    [[nodiscard]] ColorRGBA GetHomeObjectTint(int objectKind) const noexcept;
 
     // EN: Visual Novel Dialogue Engine controls for story interactions
     // ES: Controles del Motor de Diálogos estilo novela visual para interacciones de historia
@@ -198,6 +317,10 @@ public:
     void ToggleDesktopMenuAt(PointInt clickPos);
     void CloseDesktopMenu() noexcept;
     void SetDesktopWallpaper(int wallpaperIndex);
+    void SetSopSelectedVertical(int verticalIndex) noexcept;
+    void SetSopSelectedCase(int caseIndex) noexcept;
+    [[nodiscard]] int GetSopSelectedVertical() const noexcept { return sopSelectedVertical_; }
+    [[nodiscard]] int GetSopSelectedCase() const noexcept { return sopSelectedCase_; }
     [[nodiscard]] int GetDesktopWallpaperIndex() const noexcept { return desktopWallpaperIndex_; }
     [[nodiscard]] bool IsDesktopMenuOpen() const noexcept { return desktopMenuOpen_; }
     [[nodiscard]] PointInt GetDesktopMenuPos() const noexcept { return desktopMenuPos_; }
@@ -268,7 +391,8 @@ public:
     void CycleFreePantsColor();
     void ToggleFreeAddCharacterToHome();
     [[nodiscard]] bool IsCharacterInHome() const noexcept {
-        return !isStoryModeActive_ && freeSettings_.addCharacterToHome;
+        return screenState_ == GameScreenState::PlayerHome &&
+               !isStoryModeActive_ && freeSettings_.addCharacterToHome;
     }
     [[nodiscard]] const CharacterAppearance& GetActiveCharacterAppearance() const noexcept {
         return freeSettings_.characterAppearance;
@@ -312,6 +436,12 @@ public:
     void RefreshTicketMapRoutes();
     [[nodiscard]] bool IsInspectorMapVisible() const noexcept;
     [[nodiscard]] RectInt GetInspectorMapRect() const noexcept;
+    [[nodiscard]] RectInt GetCityMapRect() const noexcept;
+    [[nodiscard]] CityLocationKind GetSelectedCityLocation() const noexcept { return selectedCityLocation_; }
+    [[nodiscard]] CityLocationKind GetHoveredCityLocation() const noexcept { return hoveredCityLocation_; }
+    [[nodiscard]] bool HasHoveredCityLocation() const noexcept { return hasHoveredCityLocation_; }
+    [[nodiscard]] CityLocationKind GetCurrentCityLocation() const noexcept { return currentCityLocation_; }
+    [[nodiscard]] const std::string& GetCityArrivalMessage() const noexcept { return cityArrivalMessage_; }
     [[nodiscard]] const MapEngine& GetMapEngine() const noexcept { return mapEngine_; }
     [[nodiscard]] MapEngine& GetMapEngineMutable() noexcept { return mapEngine_; }
     [[nodiscard]] const Camera2D& GetMapCamera() const noexcept { return mapCamera_; }
@@ -403,6 +533,9 @@ public:
     [[nodiscard]] bool IsFullscreenEnabled() const noexcept { return fullscreenEnabled_; }
     [[nodiscard]] int GetWindowScaleMultiplier() const noexcept { return windowScaleMultiplier_; }
     [[nodiscard]] int GetTargetFps() const noexcept { return targetFps_; }
+    [[nodiscard]] VideoAspectMode GetVideoAspectMode() const noexcept { return videoAspectMode_; }
+    [[nodiscard]] bool IsSmoothVideoFilter() const noexcept { return smoothVideoFilter_; }
+    [[nodiscard]] bool IsVsyncEnabled() const noexcept { return vsyncEnabled_; }
     [[nodiscard]] int GetDifficultyLevel() const noexcept { return difficultyLevel_; }
     [[nodiscard]] bool IsAutoSaveEnabled() const noexcept { return autoSaveEnabled_; }
     [[nodiscard]] bool IsRequireActionToClose() const noexcept { return requireActionToClose_; }
@@ -415,12 +548,63 @@ public:
     [[nodiscard]] char ComputeWeeklyGrade() const noexcept;
 
 private:
+    struct IsoRoomSceneData {
+        CityLocationKind locationKind{CityLocationKind::PlayerHome};
+        std::string titleEs{"Mi Casa"};
+        std::string titleEn{"My Home"};
+        int gridWidth{kHomeGridTiles};
+        int gridDepth{kHomeGridTiles};
+        bool isOpenArea{false};
+        FloorStyleKind equippedFloor{FloorStyleKind::DefaultGray};
+        std::array<bool, kHomeItemCount> ownedItems{};
+        std::array<HomeObjectPlacement, kHomePlacementCount> placements{GetDefaultHomePlacements()};
+        std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles> tileFloors{};
+        std::array<std::array<int, kMaxHomeGridTiles>, kMaxHomeGridTiles> customTileSprites{};
+        std::array<std::array<ColorRGBA, kMaxHomeGridTiles>, kMaxHomeGridTiles> tileTints{};
+        std::array<int, kHomePlacementCount> customObjectSprites{};
+        std::array<ColorRGBA, kHomePlacementCount> objectTints{};
+        std::vector<CustomSpriteObjectPlacement> customSpriteObjects{};
+        std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> wallsU{};
+        std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> wallsV{};
+    };
+
+    struct RoomEditCommand {
+        IsoRoomSceneData beforeState{};
+        IsoRoomSceneData afterState{};
+        std::string label;
+    };
+
+    struct ObjectClipboardEntry {
+        bool valid{false};
+        bool isCustomSprite{false};
+        int builtInKind{-1};
+        CustomSpriteObjectPlacement customData{};
+        ColorRGBA tintColor{255, 255, 255, 255};
+    };
+
+    void CommitImmediateRoomCommand(const IsoRoomSceneData& beforeState, std::string label);
+    void ApplyColorToBuilderElementAt(int roomOffsetX, int roomOffsetY, int pickedBuiltInObjectKind);
+    void SampleEyedropperAt(int roomOffsetX, int roomOffsetY, int pickedBuiltInObjectKind);
+    [[nodiscard]] int FindCustomSpriteObjectAtTile(int tileU, int tileV) const noexcept;
+
+    // EN: Centralized state-machine transition updating screenState_, gameMode_, and room scene storage
+    // ES: Transición centralizada de máquina de estados que actualiza screenState_, gameMode_ y los datos de vista
+    void TransitionToScreen(GameScreenState targetScreen);
+    [[nodiscard]] IsoRoomSceneData CaptureActiveRoomSceneData() const;
+    void ApplyRoomSceneData(const IsoRoomSceneData& sceneData);
+    void SyncActiveRoomToStorage();
+
     GameScreenState screenState_{GameScreenState::LanguageSelect};
+    GameMode gameMode_{GameMode::MainMenu};
+    std::vector<WindowStackEntry> windowStack_{MakeWindowStackEntry(GameScreenState::LanguageSelect)};
     GameLanguage language_{GameLanguage::Spanish};
     int optionsTab_{0};
     bool fullscreenEnabled_{false};
     int windowScaleMultiplier_{2};
     int targetFps_{60};
+    VideoAspectMode videoAspectMode_{VideoAspectMode::FillWindow};
+    bool smoothVideoFilter_{false};
+    bool vsyncEnabled_{true};
     int difficultyLevel_{1};
     bool autoSaveEnabled_{true};
     bool requireActionToClose_{false};
@@ -467,6 +651,8 @@ private:
     int weeklyScore_{0};
     int playerMoney_{150};
     int homeShopTab_{0};
+    int shopPreviewItemKind_{-1};
+    int shopPreviewFloorStyle_{-1};
     FloorStyleKind equippedFloor_{FloorStyleKind::DefaultGray};
     std::array<bool, kHomeItemCount> ownedHomeItems_{};
     std::array<bool, kFloorStyleCount> ownedFloors_{true, false, false, false, false, false};
@@ -477,21 +663,62 @@ private:
     int selectedEditObject_{-1};
     int lastEditedObject_{kHomePlacementLaptop};
     bool isHomeBuildMode_{false};
+    bool builderShowLaptopChair_{false};
+    bool builderFileMenuOpen_{false};
+    BuilderGridInputField builderGridFocusedField_{BuilderGridInputField::None};
+    std::string builderGridInputText_;
+    BuilderObjectCategory builderObjectCategory_{BuilderObjectCategory::All};
+    bool builderGridVisible_{true};
+    // EN: Isolated scene data containers per isometric view so visiting or building never overwrites PlayerHome
+    // ES: Contenedores de datos aislados por vista isométrica para no sobrescribir la casa del jugador
+    IsoRoomSceneData playerHomeSceneData_{};
+    IsoRoomSceneData cityLocationSceneData_{};
+    IsoRoomSceneData builderSceneData_{};
+    bool creativeBuildFree_{false};
     HomeBuildCategory homeBuildCategory_{HomeBuildCategory::Structure};
     WallSegmentKind selectedWallTool_{WallSegmentKind::SolidWall};
     WallpaperStyleKind selectedWallpaper_{WallpaperStyleKind::CreamPlaster};
     TileFloorKind selectedTileFloor_{TileFloorKind::OakWood};
     HomeWallEdgeTarget hoveredBuildEdge_{};
     PointInt hoveredBuildTile_{0, 0};
-    std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles> homeTileFloors_{};
-    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsU_{};
-    std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines> homeWallsV_{};
+    int homeGridWidth_{kHomeGridTiles};
+    int homeGridDepth_{kHomeGridTiles};
+    bool isRoomOpenArea_{false};
+    std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles> homeTileFloors_{};
+    std::array<std::array<int, kMaxHomeGridTiles>, kMaxHomeGridTiles> homeCustomTileSprites_{};
+    std::array<std::array<ColorRGBA, kMaxHomeGridTiles>, kMaxHomeGridTiles> homeTileTints_{};
+    std::array<int, kHomePlacementCount> homeObjectCustomSprites_{};
+    std::array<ColorRGBA, kHomePlacementCount> homeObjectTints_{};
+    std::vector<CustomSpriteObjectPlacement> customSpriteObjects_{};
+    int selectedCustomObjectIndex_{-1};
+    BuilderEditTool activeEditTool_{BuilderEditTool::Move};
+    int selectedColorSwatchIndex_{0};
+    bool hasActivePaintStroke_{false};
+    IsoRoomSceneData paintStrokeBeforeState_{};
+    PointInt lastStrokeTile_{-1, -1};
+    HomeWallEdgeTarget lastStrokeEdge_{};
+    bool hasWallDragLine_{false};
+    PointInt wallDragStartVertex_{0, 0};
+    PointInt wallDragEndVertex_{0, 0};
+    HomeWallEdgeTarget wallDragInitialEdge_{};
+    bool ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget, bool showFeedback);
+    std::vector<RoomEditCommand> undoStack_;
+    std::vector<RoomEditCommand> redoStack_;
+    ObjectClipboardEntry objectClipboard_{};
+    std::vector<std::string> customSpriteNames_;
+    std::vector<PixelImage> customSpriteImages_;
+    int selectedCustomSpriteId_{0};
+    CustomSpriteApplyTarget selectedCustomSpriteTarget_{CustomSpriteApplyTarget::FreeObject};
+    std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> homeWallsU_{};
+    std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> homeWallsV_{};
     int logDashboardTab_{0};
     int desktopWallpaperIndex_{0};
     bool desktopMenuOpen_{false};
     bool powerOffPromptOpen_{false};
     PointInt desktopMenuPos_{200, 120};
     DesktopAppKind openDesktopApp_{DesktopAppKind::None};
+    int sopSelectedVertical_{0};
+    int sopSelectedCase_{0};
     int calYear_{2026};
     int calMonth_{11};
     int calSelectedDay_{22};
@@ -525,6 +752,14 @@ private:
     int mapDragDistance_{0};
     bool mapShowRoutes_{true};
     bool mapCompareRoutes_{true};
+    CityLocationKind selectedCityLocation_{CityLocationKind::Hospital};
+    CityLocationKind hoveredCityLocation_{CityLocationKind::Hospital};
+    bool hasHoveredCityLocation_{false};
+    CityLocationKind currentCityLocation_{CityLocationKind::PlayerHome};
+    CityLocationKind activeRoomLocation_{CityLocationKind::PlayerHome};
+    std::string activeRoomTitleEs_{"Mi Casa"};
+    std::string activeRoomTitleEn_{"My Home"};
+    std::string cityArrivalMessage_;
     CustomerAI customerAi_{"assets/ai/qwen2.5-1.5b-instruct-abliterated-q4_k_m.gguf"};
     PhoneAudio phoneAudio_{true};
     std::string draftChatMessage_;

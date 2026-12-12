@@ -54,17 +54,19 @@ void DrawHomeFurnitureItem(PixelCanvas& canvas, int roomOriginX, int roomOriginY
 void DrawRoomFloorOverlay(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                           FloorStyleKind floorStyle);
 
-// EN: Draw per-cell customized isometric floor tiles over the 9x9 room grid
-// ES: Dibuja baldosas isométricas personalizadas por celda sobre la cuadrícula 9x9
+// EN: Draw per-cell customized isometric floor tiles over the room grid
+// ES: Dibuja baldosas isométricas personalizadas por celda sobre la cuadrícula de la habitación
 void DrawCustomTileFloorGrid(
     PixelCanvas& canvas, int roomOriginX, int roomOriginY, FloorStyleKind globalFloor,
-    const std::array<std::array<TileFloorKind, kHomeGridTiles>, kHomeGridTiles>& tileFloors);
+    const std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles>& tileFloors,
+    int gridTilesU = kHomeGridTiles, int gridTilesV = kHomeGridTiles, bool drawBaseSlab = false);
 
-// EN: Draw a single isometric wall, window, door, archway, or half-wall with wallpaper
-// ES: Dibuja un segmento isométrico de pared, ventana, puerta, arco o media pared con papel tapiz
+// EN: Draw a single isometric wall, window, door, archway, column, or half-wall with wallpaper
+// ES: Dibuja un segmento isométrico de pared, ventana, puerta, arco, columna o media pared con papel tapiz
 void DrawIsoWallSegment(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                         bool isVerticalV, int edgeIndex, int spanIndex,
-                        const HomeWallSegment& segment, bool isHoveredPreview = false);
+                        const HomeWallSegment& segment, bool isHoveredPreview = false,
+                        int gridTilesU = kHomeGridTiles, int gridTilesV = kHomeGridTiles);
 
 // EN: Draw the starter isometric laptop table in the player's room to launch LoG
 // ES: Dibuja la mesa con laptop inicial en la habitación para abrir el sistema LoG
@@ -83,5 +85,33 @@ void DrawDialoguePortrait(PixelCanvas& canvas, int centerX, int bottomY,
                           bool isPlayer, const CharacterAppearance& playerAppearance,
                           int teamLeaderIndex, DialogueSpeakerMood mood,
                           bool isSpeaking, float animationClockSeconds);
+
+// EN: Crisp 12x12 2D pixel-art icon types for the Sims-style Place Builder toolbar
+// ES: Iconos pixel-art 2D de 12x12 para la barra de herramientas del Constructor
+enum class BuilderToolbarIconKind : std::uint8_t {
+    MoveArrows = 0,
+    Eyedropper = 1,
+    RotateArrow = 2,
+    HammerDelete = 3,
+    ColorPalette = 4,
+    UndoArrow = 5,
+    RedoArrow = 6,
+    CopySheets = 7,
+    PasteBoard = 8,
+    DuplicatePlus = 9,
+    SaveDisk = 10,
+    LoadFolder = 11,
+    SwitchPlace = 12,
+    ResetCycle = 13,
+    CloseCross = 14,
+    BuildWall = 15,
+    PaintBrush = 16
+};
+
+// EN: Draw a 12x12 2D pixel-art toolbar icon using a primary ink color and optional accent tones
+// ES: Dibuja un icono pixel-art 2D de 12x12 usando un color principal y tonos de acento opcionales
+void DrawBuilderIcon12(PixelCanvas& canvas, int originPosX, int originPosY,
+                       BuilderToolbarIconKind iconKind, ColorRGBA inkColor,
+                       bool drawHalo = false);
 
 } // namespace PixelDesk::PixelSprites

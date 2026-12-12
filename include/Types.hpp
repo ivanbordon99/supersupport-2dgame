@@ -87,7 +87,134 @@ enum class GameScreenState : std::uint8_t {
     LoGDashboard = 15,
     PressAnyKey = 16,
     LanguageSelect = 17,
-    VisualDialogue = 18
+    VisualDialogue = 18,
+    CityMap = 19,
+    CityLocationView = 20,
+    RoomBuilder = 21
+};
+
+// EN: Explicit top-level game modes separating menu, active play, standalone building, and pause
+// ES: Modos principales explícitos que separan menú, partida activa, constructor independiente y pausa
+enum class GameMode : std::uint8_t {
+    MainMenu = 0,
+    Playing = 1,
+    Building = 2,
+    Paused = 3
+};
+
+// EN: Explicit base source when initializing Room Builder mode (never coupled to save-slot loading)
+// ES: Origen explícito de base al iniciar el modo Constructor (nunca acoplado a cargar una partida)
+enum class BuilderBaseKind : std::uint8_t {
+    EmptyMap = 0,
+    CurrentSessionHome = 1,
+    Template = 2
+};
+
+// EN: True when the active screen renders an isometric 3D room/place stage
+// ES: Verdadero cuando la pantalla activa renderiza un escenario isométrico 3D
+[[nodiscard]] constexpr bool IsIsoRoomScreenState(const GameScreenState screenState) noexcept {
+    return screenState == GameScreenState::PlayerHome ||
+           screenState == GameScreenState::CityLocationView ||
+           screenState == GameScreenState::RoomBuilder;
+}
+
+// EN: Map any screen state to its explicit top-level GameMode
+// ES: Mapea cualquier estado de pantalla a su GameMode explícito
+[[nodiscard]] constexpr GameMode GetGameModeForScreen(const GameScreenState screenState,
+                                                        const GameMode fallbackReturnMode = GameMode::MainMenu) noexcept {
+    switch (screenState) {
+        case GameScreenState::TitleScreen:
+        case GameScreenState::PressAnyKey:
+        case GameScreenState::LanguageSelect:
+        case GameScreenState::NewGameMenu:
+        case GameScreenState::CreationMode:
+        case GameScreenState::FreeModeSetup:
+        case GameScreenState::StoryMode:
+            return GameMode::MainMenu;
+        case GameScreenState::RoomBuilder:
+            return GameMode::Building;
+        case GameScreenState::Paused:
+            return GameMode::Paused;
+        case GameScreenState::SaveSlots:
+        case GameScreenState::OptionsMenu:
+            return fallbackReturnMode;
+        case GameScreenState::PlayingShift:
+        case GameScreenState::ShiftSummary:
+        case GameScreenState::WeeklySummary:
+        case GameScreenState::PlayerHome:
+        case GameScreenState::CityLocationView:
+        case GameScreenState::CityMap:
+        case GameScreenState::LoGClockIn:
+        case GameScreenState::LoGDashboard:
+        case GameScreenState::HomeShop:
+        case GameScreenState::PcDesktop:
+        case GameScreenState::VisualDialogue:
+            return GameMode::Playing;
+    }
+    return GameMode::MainMenu;
+}
+
+// EN: Window stacking classification for top-down dispatch and overlay rendering
+// ES: Clasificación de apilamiento de ventanas para dispatch top-down y renderizado de capas
+enum class WindowLayerKind : std::uint8_t {
+    BaseView = 0,
+    SubView = 1,
+    ModalOverlay = 2,
+    SystemOverlay = 3
+};
+
+// EN: Single active window frame stored inside the game's ordered window stack
+// ES: Marco individual de ventana activa almacenado en la pila ordenada de ventanas
+struct WindowStackEntry {
+    GameScreenState screenState{GameScreenState::LanguageSelect};
+    WindowLayerKind layerKind{WindowLayerKind::BaseView};
+    bool blocksInputBelow{true};
+    bool blocksUpdateBelow{true};
+    bool transparentOverlay{false};
+};
+
+// EN: Build canonical window stacking properties for any GameScreenState
+// ES: Construye las propiedades canónicas de apilamiento para cualquier GameScreenState
+[[nodiscard]] constexpr WindowStackEntry MakeWindowStackEntry(const GameScreenState screenState) noexcept {
+    switch (screenState) {
+        case GameScreenState::Paused:
+        case GameScreenState::ShiftSummary:
+        case GameScreenState::WeeklySummary:
+            return WindowStackEntry{screenState, WindowLayerKind::ModalOverlay, true, true, true};
+        case GameScreenState::SaveSlots:
+        case GameScreenState::HomeShop:
+        case GameScreenState::OptionsMenu:
+        case GameScreenState::VisualDialogue:
+            return WindowStackEntry{screenState, WindowLayerKind::ModalOverlay, true, true, false};
+        case GameScreenState::CityMap:
+        case GameScreenState::CityLocationView:
+        case GameScreenState::PcDesktop:
+        case GameScreenState::LoGClockIn:
+        case GameScreenState::LoGDashboard:
+            return WindowStackEntry{screenState, WindowLayerKind::SubView, true, false, false};
+        default:
+            return WindowStackEntry{screenState, WindowLayerKind::BaseView, true, true, false};
+    }
+}
+
+// EN: Three-phase event propagation pipeline (Capture -> Target -> Bubble) with cancellation
+// ES: Pipeline de propagación de eventos en tres fases (Captura -> Objetivo -> Burbuja) con cancelación
+enum class EventPropagationPhase : std::uint8_t {
+    Capture = 0,
+    Target = 1,
+    Bubble = 2
+};
+
+// EN: Interactive buildings and landmarks visible on the city map when leaving home
+// ES: Edificios y lugares interactivos visibles en el mapa de la ciudad al salir de casa
+enum class CityLocationKind : std::uint8_t {
+    PlayerHome = 0,
+    Hospital = 1,
+    ZCorpTower = 2,
+    OldBasilica = 3,
+    DowntownCafe = 4,
+    SouthCathedral = 5,
+    CityStadium = 6
 };
 
 // EN: Emotional expression of a character during a Visual Novel dialogue scene
@@ -124,7 +251,11 @@ inline constexpr std::size_t kHomePlacementCount = 9;
 inline constexpr int kHomePlacementLaptop = 6;
 inline constexpr int kHomePlacementChair = 7;
 inline constexpr int kHomePlacementCharacter = 8;
+inline constexpr int kMinHomeGridTiles = 4;
 inline constexpr int kHomeGridTiles = 9;
+inline constexpr int kMaxHomeGridTiles = 20;
+inline constexpr int kHomeStageMarginPx = 180;
+inline constexpr int kHomeStageCanvasSize = 280 + 2 * kHomeStageMarginPx;
 inline constexpr int kHomeRoomPanelX = 0;
 inline constexpr int kHomeRoomPanelY = 0;
 inline constexpr int kHomeRoomPanelW = kCanvasWidth;
@@ -224,10 +355,11 @@ enum class WallSegmentKind : std::uint8_t {
     WindowWall = 2,
     DoorWall = 3,
     ArchWall = 4,
-    HalfWall = 5
+    HalfWall = 5,
+    ColumnWall = 6
 };
 
-inline constexpr std::size_t kWallSegmentKindCount = 6;
+inline constexpr std::size_t kWallSegmentKindCount = 7;
 
 // EN: Wallpaper styles applicable to any built wall segment
 // ES: Estilos de papel tapiz aplicables a cualquier segmento de pared construido
@@ -251,24 +383,93 @@ enum class TileFloorKind : std::uint8_t {
     Terracotta = 3,
     Azulejo = 4,
     Cobblestone = 5,
-    PlushCarpet = 6
+    PlushCarpet = 6,
+    GrassTurf = 7,
+    StadiumTrack = 8,
+    AsphaltRoad = 9,
+    WaterPool = 10
 };
 
-inline constexpr std::size_t kTileFloorKindCount = 7;
+inline constexpr std::size_t kTileFloorKindCount = 11;
 
 // EN: Active tool category in House Build Mode
 // ES: Categoría de herramienta activa en el Modo Construcción de Casa
 enum class HomeBuildCategory : std::uint8_t {
     Structure = 0,
     Wallpaper = 1,
-    FloorTiles = 2
+    FloorTiles = 2,
+    CustomSprites = 3
 };
 
-// EN: Stored state for one isometric wall segment (type + wallpaper)
-// ES: Estado guardado de un segmento de pared isométrica (tipo + papel tapiz)
+// EN: Target element kind when applying a custom image sprite in the Builder
+// ES: Tipo de elemento destino al aplicar un sprite de imagen personalizada en el Constructor
+enum class CustomSpriteApplyTarget : std::uint8_t {
+    FreeObject = 0,
+    FloorTile = 1,
+    WallSegment = 2,
+    WallpaperFace = 3,
+    ReplaceHomeObject = 4
+};
+
+// EN: Active object/element manipulation tool in Edit Mode
+// ES: Herramienta activa de edición de objetos y elementos en el Modo Editar
+enum class BuilderEditTool : std::uint8_t {
+    Move = 0,
+    Eyedropper = 1,
+    Rotate = 2,
+    Delete = 3,
+    ColorTint = 4
+};
+
+// EN: 32-bit RGBA color representation (0xAABBGGRR or packed byte channels)
+// ES: Representación de color RGBA de 32 bits
+struct ColorRGBA {
+    std::uint8_t red{0};
+    std::uint8_t green{0};
+    std::uint8_t blue{0};
+    std::uint8_t alpha{255};
+
+    [[nodiscard]] constexpr bool operator==(const ColorRGBA& other) const = default;
+};
+
+// EN: Curated 12-swatch Color Swap palette applicable to every builder element
+// ES: Paleta curada de 12 colores para Color Swapping aplicable a cada elemento del constructor
+inline constexpr std::array<ColorRGBA, 12> kBuilderColorSwatches = {{
+    ColorRGBA{255, 255, 255, 255}, // 0: Original (no tint)
+    ColorRGBA{235, 240, 248, 255}, // 1: Frost White
+    ColorRGBA{96, 108, 128, 255},  // 2: Slate Obsidian
+    ColorRGBA{88, 218, 245, 255},  // 3: Neon Cyan
+    ColorRGBA{242, 118, 102, 255}, // 4: Coral Red
+    ColorRGBA{104, 214, 138, 255}, // 5: Emerald Green
+    ColorRGBA{248, 206, 88, 255},  // 6: Solar Amber
+    ColorRGBA{186, 132, 245, 255}, // 7: Phase Violet
+    ColorRGBA{214, 136, 94, 255},  // 8: Terracotta
+    ColorRGBA{92, 146, 232, 255},  // 9: Royal Blue
+    ColorRGBA{246, 152, 202, 255}, // 10: Pastel Rose
+    ColorRGBA{245, 178, 72, 255}   // 11: Warm Gold
+}};
+
+// EN: Freely placed custom image sprite object on an isometric grid tile
+// ES: Objeto de sprite de imagen personalizada colocado libremente en una baldosa isométrica
+struct CustomSpriteObjectPlacement {
+    int spriteId{1};
+    int tileU{0};
+    int tileV{0};
+    int rotationStep{0};
+    int layerOffset{0};
+    int scalePercent{100};
+    ColorRGBA tintColor{255, 255, 255, 255};
+};
+
+// EN: Stored state for one isometric wall segment (type + wallpaper + optional custom sprites + color swaps)
+// ES: Estado guardado de un segmento de pared isométrica (tipo + papel tapiz + sprites + color swaps)
 struct HomeWallSegment {
     WallSegmentKind kind{WallSegmentKind::None};
     WallpaperStyleKind wallpaper{WallpaperStyleKind::CreamPlaster};
+    int customWallSpriteId{0};
+    int customWallpaperSpriteId{0};
+    ColorRGBA wallTint{255, 255, 255, 255};
+    ColorRGBA wallpaperTint{255, 255, 255, 255};
 };
 
 // EN: Target isometric edge coordinate for building walls, doors, windows, or wallpaper
@@ -280,7 +481,7 @@ struct HomeWallEdgeTarget {
     bool isValid{false};
 };
 
-inline constexpr int kHomeWallEdgeLines = kHomeGridTiles + 1;
+inline constexpr int kHomeWallEdgeLines = kMaxHomeGridTiles + 1;
 inline constexpr int kHomeWallHeightPx = 97;
 inline constexpr int kHomeHalfWallHeightPx = 34;
 
@@ -318,6 +519,7 @@ struct TileFloorCatalogItem {
         {WallSegmentKind::DoorWall,   "Puerta",      "Door",      40},
         {WallSegmentKind::ArchWall,   "Arco",        "Archway",   25},
         {WallSegmentKind::HalfWall,   "Media Pared", "Half Wall", 12},
+        {WallSegmentKind::ColumnWall, "Columna",     "Column",    20},
         {WallSegmentKind::None,       "Demoler",     "Demolish",  0}
     }};
 }
@@ -335,13 +537,17 @@ struct TileFloorCatalogItem {
 
 [[nodiscard]] constexpr std::array<TileFloorCatalogItem, kTileFloorKindCount> GetTileFloorCatalog() noexcept {
     return {{
-        {TileFloorKind::OakWood,       "Madera Roble", "Oak Wood",   8},
-        {TileFloorKind::MarbleTile,    "Mármol",       "Marble",     12},
-        {TileFloorKind::Terracotta,    "Terracota",    "Terracotta", 9},
-        {TileFloorKind::Azulejo,       "Azulejo",      "Azulejo",    14},
-        {TileFloorKind::Cobblestone,   "Piedra",       "Stone",      11},
-        {TileFloorKind::PlushCarpet,   "Alfombra",     "Carpet",     10},
-        {TileFloorKind::InheritGlobal, "Base Gris",    "Base Floor", 0}
+        {TileFloorKind::OakWood,       "Madera Roble", "Oak Wood",    8},
+        {TileFloorKind::MarbleTile,    "Mármol",       "Marble",      12},
+        {TileFloorKind::Terracotta,    "Terracota",    "Terracotta",  9},
+        {TileFloorKind::Azulejo,       "Azulejo",      "Azulejo",     14},
+        {TileFloorKind::Cobblestone,   "Piedra",       "Stone",       11},
+        {TileFloorKind::PlushCarpet,   "Alfombra",     "Carpet",      10},
+        {TileFloorKind::GrassTurf,     "Césped",       "Grass",       10},
+        {TileFloorKind::StadiumTrack,  "Cancha/Pista", "Track/Court", 18},
+        {TileFloorKind::AsphaltRoad,   "Asfalto",      "Asphalt",     14},
+        {TileFloorKind::WaterPool,     "Agua/Fuente",  "Water/Pool",  22},
+        {TileFloorKind::InheritGlobal, "Base Gris",    "Base Floor",  0}
     }};
 }
 
@@ -529,17 +735,6 @@ enum class SupportActionKind : std::uint8_t {
     CloseTicket = 6
 };
 
-// EN: 32-bit RGBA color representation (0xAABBGGRR or packed byte channels)
-// ES: Representación de color RGBA de 32 bits
-struct ColorRGBA {
-    std::uint8_t red{0};
-    std::uint8_t green{0};
-    std::uint8_t blue{0};
-    std::uint8_t alpha{255};
-
-    [[nodiscard]] constexpr bool operator==(const ColorRGBA& other) const = default;
-};
-
 // EN: Integer 2D point for pixel coordinates
 // ES: Punto entero 2D para coordenadas en píxeles
 struct PointInt {
@@ -547,14 +742,35 @@ struct PointInt {
     int posY{0};
 };
 
+// EN: Propagating UI/world input event carrying phase, coordinates, and cancellation flag
+// ES: Evento propagable de entrada UI/mundo con fase, coordenadas y bandera de cancelación
+struct UiDispatchEvent {
+    EventPropagationPhase phase{EventPropagationPhase::Capture};
+    PointInt canvasPos{};
+    bool leftButtonDown{false};
+    bool cancelled{false};
+    bool handled{false};
+
+    constexpr void Cancel() noexcept {
+        cancelled = true;
+        handled = true;
+    }
+
+    constexpr void StopPropagation() noexcept {
+        cancelled = true;
+        handled = true;
+    }
+};
+
 // EN: Convert canvas coordinates to 280x280 room-local coordinates accounting for home zoom
 // ES: Convierte coordenadas del lienzo a coordenadas locales 280x280 considerando el zoom
 [[nodiscard]] inline PointInt CanvasToHomeRoomOffset(const int canvasX, const int canvasY,
-                                                   const float homeZoomLevel) noexcept {
+                                                   const float homeZoomLevel,
+                                                   const int roomCenterOffsetX = 0) noexcept {
     constexpr int kRoomHalf = 140;
     const float safeZoom = (homeZoomLevel > 0.1F) ? homeZoomLevel : 1.0F;
     const float localX = static_cast<float>(kRoomHalf) +
-                         static_cast<float>(canvasX - (kHomeRoomOriginX + kRoomHalf)) / safeZoom;
+                         static_cast<float>(canvasX - (kHomeRoomOriginX + kRoomHalf + roomCenterOffsetX)) / safeZoom;
     const float localY = static_cast<float>(kRoomHalf) +
                          static_cast<float>(canvasY - (kHomeRoomOriginY + kRoomHalf)) / safeZoom;
     return PointInt{
@@ -563,68 +779,109 @@ struct PointInt {
     };
 }
 
-// EN: Project a fractional isometric floor grid coordinate (0..9, 0..9) to room pixel offset
-// ES: Proyecta una coordenada fraccionaria de la cuadrícula del suelo (0..9, 0..9) a píxeles
-[[nodiscard]] constexpr PointInt IsoGridEdgeToRoomOffset(const double edgeU, const double edgeV) noexcept {
-    const double rawX = static_cast<double>(kHomeFloorCornerX) +
-                        ((edgeU - edgeV) * kHomeFloorHalfSpanX) / static_cast<double>(kHomeGridTiles);
-    const double rawY = static_cast<double>(kHomeFloorCornerY) +
-                        ((edgeU + edgeV) * kHomeFloorHalfSpanY) / static_cast<double>(kHomeGridTiles);
+// EN: Project a fractional isometric floor grid coordinate to room pixel offset
+// ES: Proyecta una coordenada fraccionaria de la cuadrícula del suelo a píxeles
+[[nodiscard]] constexpr PointInt IsoGridEdgeToRoomOffset(
+    const double edgeU, const double edgeV,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const double centeredU = edgeU - static_cast<double>(gridTilesU) * 0.5;
+    const double centeredV = edgeV - static_cast<double>(gridTilesV) * 0.5;
+    const double stepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+    const double stepY = kHomeFloorHalfSpanY / static_cast<double>(kHomeGridTiles);
+    const double rawX = static_cast<double>(kHomeFloorCornerX) + (centeredU - centeredV) * stepX;
+    const double rawY = (static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY) +
+                        (centeredU + centeredV) * stepY;
     return PointInt{
         static_cast<int>(rawX + (rawX >= 0.0 ? 0.5 : -0.5)),
         static_cast<int>(rawY + (rawY >= 0.0 ? 0.5 : -0.5))
     };
 }
 
-// EN: Project an isometric floor tile (0..8, 0..8) to its center pixel offset inside the room
-// ES: Proyecta una baldosa isométrica (0..8, 0..8) a su centro en píxeles en la habitación
-[[nodiscard]] constexpr PointInt IsoTileToRoomCenter(const int tileU, const int tileV) noexcept {
-    const int clampedU = (tileU < 0) ? 0 : ((tileU >= kHomeGridTiles) ? (kHomeGridTiles - 1) : tileU);
-    const int clampedV = (tileV < 0) ? 0 : ((tileV >= kHomeGridTiles) ? (kHomeGridTiles - 1) : tileV);
+// EN: Project an isometric floor tile to its center pixel offset inside the room
+// ES: Proyecta una baldosa isométrica a su centro en píxeles en la habitación
+[[nodiscard]] constexpr PointInt IsoTileToRoomCenter(
+    const int tileU, const int tileV,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const int clampedU = (tileU < 0) ? 0 : ((tileU >= gridTilesU) ? (gridTilesU - 1) : tileU);
+    const int clampedV = (tileV < 0) ? 0 : ((tileV >= gridTilesV) ? (gridTilesV - 1) : tileV);
     return IsoGridEdgeToRoomOffset(static_cast<double>(clampedU) + 0.5,
-                                   static_cast<double>(clampedV) + 0.5);
+                                   static_cast<double>(clampedV) + 0.5,
+                                   gridTilesU, gridTilesV);
 }
 
 // EN: Project a multi-tile footprint (tileU, tileV, spanU x spanV) to its center pixel offset
 // ES: Proyecta una huella multi-baldosa al centro en píxeles dentro de la habitación
-[[nodiscard]] constexpr PointInt IsoFootprintToRoomCenter(const int tileU, const int tileV,
-                                                          const HomeFootprint footprint) noexcept {
-    const int maxU = kHomeGridTiles - footprint.spanU;
-    const int maxV = kHomeGridTiles - footprint.spanV;
+[[nodiscard]] constexpr PointInt IsoFootprintToRoomCenter(
+    const int tileU, const int tileV, const HomeFootprint footprint,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const int maxU = (gridTilesU > footprint.spanU) ? (gridTilesU - footprint.spanU) : 0;
+    const int maxV = (gridTilesV > footprint.spanV) ? (gridTilesV - footprint.spanV) : 0;
     const int clampedU = (tileU < 0) ? 0 : ((tileU > maxU) ? maxU : tileU);
     const int clampedV = (tileV < 0) ? 0 : ((tileV > maxV) ? maxV : tileV);
     return IsoGridEdgeToRoomOffset(
         static_cast<double>(clampedU) + static_cast<double>(footprint.spanU) * 0.5,
-        static_cast<double>(clampedV) + static_cast<double>(footprint.spanV) * 0.5);
+        static_cast<double>(clampedV) + static_cast<double>(footprint.spanV) * 0.5,
+        gridTilesU, gridTilesV);
 }
 
 // EN: Project a multi-tile footprint to its bottom-most front floor corner in room pixels
 // ES: Proyecta la esquina frontal inferior de una huella multi-baldosa sobre el suelo
-[[nodiscard]] constexpr PointInt IsoFootprintToFrontCorner(const int tileU, const int tileV,
-                                                               const HomeFootprint footprint) noexcept {
-    const int maxU = kHomeGridTiles - footprint.spanU;
-    const int maxV = kHomeGridTiles - footprint.spanV;
+[[nodiscard]] constexpr PointInt IsoFootprintToFrontCorner(
+    const int tileU, const int tileV, const HomeFootprint footprint,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const int maxU = (gridTilesU > footprint.spanU) ? (gridTilesU - footprint.spanU) : 0;
+    const int maxV = (gridTilesV > footprint.spanV) ? (gridTilesV - footprint.spanV) : 0;
     const int clampedU = (tileU < 0) ? 0 : ((tileU > maxU) ? maxU : tileU);
     const int clampedV = (tileV < 0) ? 0 : ((tileV > maxV) ? maxV : tileV);
     return IsoGridEdgeToRoomOffset(
         static_cast<double>(clampedU + footprint.spanU),
-        static_cast<double>(clampedV + footprint.spanV));
+        static_cast<double>(clampedV + footprint.spanV),
+        gridTilesU, gridTilesV);
 }
 
-// EN: Convert a room-relative cursor position to the nearest isometric floor tile (0..8, 0..8)
+// EN: Convert a room-relative cursor position to the nearest isometric floor tile
 // ES: Convierte una posición del cursor en la habitación a la baldosa isométrica más cercana
-[[nodiscard]] constexpr PointInt RoomOffsetToIsoTile(const int roomOffsetX, const int roomOffsetY) noexcept {
+[[nodiscard]] constexpr PointInt RoomOffsetToIsoTile(
+    const int roomOffsetX, const int roomOffsetY,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
     const double deltaX = static_cast<double>(roomOffsetX - kHomeFloorCornerX);
-    const double deltaY = static_cast<double>(roomOffsetY - kHomeFloorCornerY);
+    const double deltaY = static_cast<double>(roomOffsetY) -
+                          (static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY);
     const double normUminusV = (deltaX * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanX;
     const double normUplusV = (deltaY * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanY;
-    const double floatU = 0.5 * (normUplusV + normUminusV);
-    const double floatV = 0.5 * (normUplusV - normUminusV);
+    const double floatU = 0.5 * (normUplusV + normUminusV) + static_cast<double>(gridTilesU) * 0.5;
+    const double floatV = 0.5 * (normUplusV - normUminusV) + static_cast<double>(gridTilesV) * 0.5;
     const int rawU = (floatU >= 0.0) ? static_cast<int>(floatU) : 0;
     const int rawV = (floatV >= 0.0) ? static_cast<int>(floatV) : 0;
     return PointInt{
-        (rawU < 0) ? 0 : ((rawU >= kHomeGridTiles) ? (kHomeGridTiles - 1) : rawU),
-        (rawV < 0) ? 0 : ((rawV >= kHomeGridTiles) ? (kHomeGridTiles - 1) : rawV)
+        (rawU < 0) ? 0 : ((rawU >= gridTilesU) ? (gridTilesU - 1) : rawU),
+        (rawV < 0) ? 0 : ((rawV >= gridTilesV) ? (gridTilesV - 1) : rawV)
+    };
+}
+
+// EN: Convert a room-relative cursor position to the nearest isometric grid corner vertex
+// ES: Convierte una posición del cursor en la habitación al vértice de esquina más cercano de la cuadrícula
+[[nodiscard]] constexpr PointInt RoomOffsetToIsoVertex(
+    const int roomOffsetX, const int roomOffsetY,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const double deltaX = static_cast<double>(roomOffsetX - kHomeFloorCornerX);
+    const double deltaY = static_cast<double>(roomOffsetY) -
+                          (static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY);
+    const double normUminusV = (deltaX * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanX;
+    const double normUplusV = (deltaY * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanY;
+    const double floatU = 0.5 * (normUplusV + normUminusV) + static_cast<double>(gridTilesU) * 0.5;
+    const double floatV = 0.5 * (normUplusV - normUminusV) + static_cast<double>(gridTilesV) * 0.5;
+    const int roundedU = static_cast<int>(floatU + (floatU >= 0.0 ? 0.5 : -0.5));
+    const int roundedV = static_cast<int>(floatV + (floatV >= 0.0 ? 0.5 : -0.5));
+    return PointInt{
+        (roundedU < 0) ? 0 : ((roundedU > gridTilesU) ? gridTilesU : roundedU),
+        (roundedV < 0) ? 0 : ((roundedV > gridTilesV) ? gridTilesV : roundedV)
     };
 }
 
@@ -865,7 +1122,48 @@ enum class UiHitTargetKind : std::uint8_t {
     DesktopCancelPowerOff = 116,
     ToggleHomeObjectsDrawer = 117,
     HomeZoomInBtn = 118,
-    HomeZoomOutBtn = 119
+    HomeZoomOutBtn = 119,
+    LeaveHomeToCityMap = 120,
+    BackToHomeFromCityMap = 121,
+    VisitCityLocation = 122,
+    CityMapSelectLocation = 123,
+    ShopPreviewItem = 124,
+    ShopPreviewFloor = 125,
+    DesktopSelectSopVertical = 126,
+    DesktopSelectSopCase = 127,
+    SaveExternalRoomFile = 128,
+    ReloadExternalRoomFile = 129,
+    CycleExternalRoomPlace = 130,
+    EnterCityLocationRoom = 131,
+    ToggleCreativeBuildFree = 132,
+    RoomSizeDecWidth = 133,
+    RoomSizeIncWidth = 134,
+    RoomSizeDecDepth = 135,
+    RoomSizeIncDepth = 136,
+    RoomSizeSetPreset = 137,
+    ToggleRoomOpenArea = 138,
+    ApplyRoomTemplate = 139,
+    OpenRoomBuilder = 140,
+    NewBuilderFile = 141,
+    ImportCustomSpriteFile = 142,
+    RefreshCustomSprites = 143,
+    SelectCustomSpriteSlot = 144,
+    SelectCustomSpriteTarget = 145,
+    SelectPlacedCustomSpriteObject = 146,
+    DeleteCustomSpriteObject = 147,
+    BuilderUndo = 148,
+    BuilderRedo = 149,
+    BuilderSelectEditTool = 150,
+    BuilderSelectColorSwap = 151,
+    BuilderCopyObject = 152,
+    BuilderPasteObject = 153,
+    BuilderDuplicateObject = 154,
+    ToggleBuilderFileMenu = 155,
+    FocusBuilderGridWidthX = 156,
+    FocusBuilderGridDepthY = 157,
+    SelectBuilderObjectCategory = 158,
+    ToggleBuilderGridVisible = 159,
+    BuilderSelectCatalogObject = 160
 };
 
 // EN: Categorized system settings adjustable in the Options Menu
@@ -882,7 +1180,18 @@ enum class SystemOptionKind : std::uint8_t {
     ReduceMotion = 8,
     HighContrastUi = 9,
     ShowHudKpis = 10,
-    ShowToastAlerts = 11
+    ShowToastAlerts = 11,
+    VideoAspectMode = 12,
+    VideoFilterMode = 13,
+    VSyncEnabled = 14
+};
+
+// EN: Video aspect-ratio scaling modes applied to the OpenGL presentation viewport
+// ES: Modos de relación de aspecto y escalado de video aplicados al viewport OpenGL
+enum class VideoAspectMode : std::uint8_t {
+    FillWindow = 0,
+    Keep16x9 = 1,
+    PixelPerfect = 2
 };
 
 // EN: Floating mini-applications available from the PcDesktop side dock
@@ -894,7 +1203,8 @@ enum class DesktopAppKind : std::uint8_t {
     Calculator = 3,
     Email = 4,
     Browser = 5,
-    Terminal = 6
+    Terminal = 6,
+    SopManual = 7
 };
 
 // EN: Static website entry accessible inside the Zbrowser desktop web browser
@@ -1140,6 +1450,94 @@ enum class DemandLevel : std::uint8_t {
         {FloorStyleKind::OrnateAzulejo,   "Mosaico Azulejo",   "Ornate Azulejo",    130, "Cerámica azul y dorada",   "Blue and gold ceramic"},
         {FloorStyleKind::Cobblestone,     "Piedra Noble",      "Cobblestone",       110, "Adoquín gris texturizado", "Textured gray stone"}
     }};
+}
+
+// EN: Normalized bounding box and metadata for a clickable city map building
+// ES: Rectángulo normalizado y metadatos de un edificio clicable en el mapa de la ciudad
+struct CityLocationInfo {
+    CityLocationKind locationKind{CityLocationKind::PlayerHome};
+    float normMinX{0.0F};
+    float normMinY{0.0F};
+    float normWidth{0.04F};
+    float normHeight{0.04F};
+    std::string_view nameEs;
+    std::string_view nameEn;
+    std::string_view descEs;
+    std::string_view descEn;
+    std::string_view effectEs;
+    std::string_view effectEn;
+    ColorRGBA accentColor{250, 204, 21, 255};
+};
+
+// EN: Static catalog of interactive city buildings calibrated to city_map_gray.png (1024x1024)
+// ES: Catálogo estático de edificios interactivos calibrados sobre city_map_gray.png (1024x1024)
+[[nodiscard]] inline const std::array<CityLocationInfo, 7>& GetCityLocations() noexcept {
+    static constexpr std::array<CityLocationInfo, 7> kLocations = {{
+        {
+            CityLocationKind::PlayerHome,
+            0.278F, 0.328F, 0.044F, 0.046F,
+            "Tu Casa", "Your Home",
+            "Tu departamento residencial cerca de la avenida oeste.",
+            "Your residential apartment near the west avenue.",
+            "Volver a descansar o usar tu PC", "Return home to rest or use PC",
+            ColorRGBA{56, 189, 248, 255}
+        },
+        {
+            CityLocationKind::Hospital,
+            0.586F, 0.122F, 0.052F, 0.054F,
+            "Hospital Central", "Central Hospital",
+            "Centro medico de urgencias en el distrito norte.",
+            "Emergency medical center in the northern district.",
+            "Chequeo medico (+Salud / +Energia)", "Medical checkup (+Health / +Energy)",
+            ColorRGBA{248, 113, 113, 255}
+        },
+        {
+            CityLocationKind::ZCorpTower,
+            0.501F, 0.498F, 0.036F, 0.094F,
+            "Torre Z-Corp / LoG", "Z-Corp Tower / LoG",
+            "Rascacielos central donde operan Z-Corp y LoG.",
+            "Central skyscraper where Z-Corp and LoG operate.",
+            "Entrar a Oficinas LoG / Turno", "Enter LoG Offices / Shift",
+            ColorRGBA{34, 211, 238, 255}
+        },
+        {
+            CityLocationKind::OldBasilica,
+            0.454F, 0.518F, 0.042F, 0.072F,
+            "Basilica Historica", "Historic Basilica",
+            "Edificio historico y plaza arbolada junto a la avenida.",
+            "Historic building and leafy plaza along the avenue.",
+            "Paseo tranquilo (+Animo)", "Peaceful walk (+Mood)",
+            ColorRGBA{250, 204, 21, 255}
+        },
+        {
+            CityLocationKind::DowntownCafe,
+            0.540F, 0.524F, 0.048F, 0.064F,
+            "Cafe & Tienda Centro", "Downtown Cafe & Shop",
+            "Cafeteria y galerias comerciales del centro urbano.",
+            "Coffee house and commercial galleries downtown.",
+            "Abrir Tienda del Hogar / Cafe", "Open Home Shop / Coffee",
+            ColorRGBA{251, 146, 60, 255}
+        },
+        {
+            CityLocationKind::SouthCathedral,
+            0.550F, 0.674F, 0.060F, 0.082F,
+            "Catedral del Sur", "South Cathedral",
+            "Gran catedral de dos torres en el corazon del sur.",
+            "Grand twin-tower cathedral in the southern heart.",
+            "Visitar mirador (+Calma)", "Visit lookout (+Calm)",
+            ColorRGBA{192, 132, 252, 255}
+        },
+        {
+            CityLocationKind::CityStadium,
+            0.940F, 0.830F, 0.054F, 0.088F,
+            "Estadio Municipal", "Municipal Stadium",
+            "Cancha deportiva en la isla este cruzando el puente.",
+            "Sports field on the east island across the bridge.",
+            "Entrenar al aire libre (+Energia)", "Outdoor workout (+Energy)",
+            ColorRGBA{74, 222, 128, 255}
+        }
+    }};
+    return kLocations;
 }
 
 } // namespace PixelDesk

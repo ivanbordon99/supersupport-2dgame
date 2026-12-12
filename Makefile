@@ -1,5 +1,5 @@
 CXX := g++
-CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude
+CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude -isystem third_party/stb
 LDFLAGS := -lX11 -lGL -lpthread -lz
 TEST_LDFLAGS := -lGL -lpthread -lz
 
@@ -19,6 +19,8 @@ endif
 
 CORE_SRCS := \
 	src/PlatformGL.cpp \
+	src/RuntimeLogger.cpp \
+	src/RoomLayoutEngine.cpp \
 	src/PixelCanvas.cpp \
 	src/PixelSprites.cpp \
 	src/IsoSpriteBatch.cpp \
@@ -33,15 +35,22 @@ CORE_SRCS := \
 	src/GameRenderer.cpp
 
 APP_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/main.cpp
+BUILDER_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/builder_main.cpp
 TEST_SRCS := $(CORE_SRCS) tests/test_game.cpp
 
-.PHONY: all test windows clean
+.PHONY: all builder test windows clean
 
-all: bin/pixel_support_desk
+all: bin/pixel_support_desk bin/place_builder
+
+builder: bin/place_builder
 
 bin/pixel_support_desk: $(APP_SRCS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(APP_SRCS) -o $@ $(LDFLAGS)
+
+bin/place_builder: $(BUILDER_SRCS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $(BUILDER_SRCS) -o $@ $(LDFLAGS)
 
 bin/pixel_support_desk.exe: $(APP_SRCS)
 	@mkdir -p bin

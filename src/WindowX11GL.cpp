@@ -1,6 +1,7 @@
 #include "WindowX11GL.hpp"
 #include "IsoSpriteBatch.hpp"
 #include "PlatformGL.hpp"
+#include "RuntimeLogger.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -25,16 +26,40 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace PixelDesk {
 
 namespace {
 
-// EN: Compute full-window viewport so there are never pillarbox or letterbox bars on resize
-// ES: Calcula el viewport a ventana completa sin franjas laterales ni superiores al redimensionar
-[[nodiscard]] RectInt ComputeResponsiveViewport(const int windowWidth, const int windowHeight) noexcept {
-    return RectInt{0, 0, std::max(1, windowWidth), std::max(1, windowHeight)};
+// EN: Compute presentation viewport according to the selected video aspect scaling mode
+// ES: Calcula el viewport de presentación según el modo de relación de aspecto elegido
+[[nodiscard]] RectInt ComputeResponsiveViewport(const int windowWidth,
+                                                const int windowHeight,
+                                                const VideoAspectMode aspectMode) noexcept {
+    const int safeWinW = std::max(1, windowWidth);
+    const int safeWinH = std::max(1, windowHeight);
+    if (aspectMode == VideoAspectMode::FillWindow) {
+        return RectInt{0, 0, safeWinW, safeWinH};
+    }
+    if (aspectMode == VideoAspectMode::PixelPerfect) {
+        const int intScale = std::max(1, std::min(safeWinW / kCanvasWidth, safeWinH / kCanvasHeight));
+        const int viewW = std::min(safeWinW, kCanvasWidth * intScale);
+        const int viewH = std::min(safeWinH, kCanvasHeight * intScale);
+        return RectInt{(safeWinW - viewW) / 2, (safeWinH - viewH) / 2, viewW, viewH};
+    }
+    // Keep16x9
+    const float targetAspect = static_cast<float>(kCanvasWidth) / static_cast<float>(kCanvasHeight);
+    const float windowAspect = static_cast<float>(safeWinW) / static_cast<float>(safeWinH);
+    int viewW = safeWinW;
+    int viewH = safeWinH;
+    if (windowAspect > targetAspect) {
+        viewW = std::max(1, static_cast<int>(std::lround(static_cast<float>(safeWinH) * targetAspect)));
+    } else {
+        viewH = std::max(1, static_cast<int>(std::lround(static_cast<float>(safeWinW) / targetAspect)));
+    }
+    return RectInt{(safeWinW - viewW) / 2, (safeWinH - viewH) / 2, viewW, viewH};
 }
 
 #ifdef _WIN32
@@ -304,7 +329,7 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
     XSetWindowAttributes setAttribs{};
     setAttribs.colormap = colorMap;
     setAttribs.event_mask = ExposureMask | KeyPressMask | ButtonPressMask |
-                            PointerMotionMask | StructureNotifyMask;
+                            ButtonReleaseMask | PointerMotionMask | StructureNotifyMask;
 
     native_->window = XCreateWindow(
         native_->display, rootWindow, 0, 0,
@@ -388,7 +413,7 @@ WindowX11GL::~WindowX11GL() {
 }
 
 PointInt WindowX11GL::MapWindowToCanvas(const int windowX, const int windowY) const noexcept {
-    const RectInt viewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
+    const RectInt viewport = ComputeResponsiveViewport(currentWidth_, currentHeight_, aspectMode_);
     const int safeWidth = std::max(1, viewport.width);
     const int safeHeight = std::max(1, viewport.height);
     const int localX = windowX - viewport.posX;
@@ -497,19 +522,42 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 }
                 break;
 
+            case ButtonRelease:
+                mouseCanvasPos_ = MapWindowToCanvas(xEvent.xbutton.x, xEvent.xbutton.y);
+                if (xEvent.xbutton.button == Button1) {
+                    events.push_back(InputEvent{
+                        InputEvent::Kind::MouseRelease, mouseCanvasPos_, 0, KeyCode::Unknown});
+                }
+                break;
+
             case KeyPress: {
                 char textBuffer[8]{};
                 KeySym keySym = NoSymbol;
                 const int charCount = XLookupString(&xEvent.xkey, textBuffer,
                                                     sizeof(textBuffer), &keySym, nullptr);
                 const bool isControlHeld = (xEvent.xkey.state & ControlMask) != 0;
-                const KeyCode translatedCode = (isControlHeld && keySym == XK_F2)
-                    ? KeyCode::ToggleCheatConsole
-                    : TranslateKeySym(keySym);
+                const bool isShiftHeld = (xEvent.xkey.state & ShiftMask) != 0;
+                KeyCode translatedCode = TranslateKeySym(keySym);
+                if (isControlHeld && keySym == XK_F2) {
+                    translatedCode = KeyCode::ToggleCheatConsole;
+                } else if (isControlHeld && (keySym == XK_z || keySym == XK_Z)) {
+                    translatedCode = isShiftHeld ? KeyCode::Redo : KeyCode::Undo;
+                } else if (isControlHeld && (keySym == XK_y || keySym == XK_Y)) {
+                    translatedCode = KeyCode::Redo;
+                } else if (isControlHeld && (keySym == XK_c || keySym == XK_C)) {
+                    translatedCode = KeyCode::Copy;
+                } else if (isControlHeld && (keySym == XK_v || keySym == XK_V)) {
+                    translatedCode = KeyCode::Paste;
+                } else if (isControlHeld && (keySym == XK_d || keySym == XK_D)) {
+                    translatedCode = KeyCode::Duplicate;
+                } else if (keySym == XK_Delete) {
+                    translatedCode = KeyCode::Delete;
+                }
                 events.push_back(InputEvent{
                     InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0,
                     translatedCode, 0});
-                if (translatedCode != KeyCode::ToggleCheatConsole &&
+                if (!isControlHeld &&
+                    translatedCode != KeyCode::ToggleCheatConsole &&
                     charCount == 1 && textBuffer[0] >= 32 && textBuffer[0] <= 126) {
                     events.push_back(InputEvent{
                         InputEvent::Kind::TextInput, mouseCanvasPos_, 0,
@@ -532,13 +580,17 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
                           const MapPaletteKind mapPalette,
                           const bool renderMapViewport,
                           const PixelCanvas* homeRoomHiRes,
-                          const float homeZoomLevel) {
+                          const float homeZoomLevel,
+                          const CityMapOverlayState* cityMapOverlay,
+                          const int roomCenterOffsetX,
+                          const std::span<const GpuAtlasQuadCmd> gpuAtlasQuads,
+                          const std::span<const PixelImage* const> atlasSourceSprites) {
     // EN: Clear full window including letterbox margins, then blit native buffer responsively
     // ES: Limpia toda la ventana y proyecta el lienzo nativo de forma responsiva con GL_NEAREST
     glViewport(0, 0, std::max(1, currentWidth_), std::max(1, currentHeight_));
     glClear(GL_COLOR_BUFFER_BIT);
 
-    const RectInt responsiveViewport = ComputeResponsiveViewport(currentWidth_, currentHeight_);
+    const RectInt responsiveViewport = ComputeResponsiveViewport(currentWidth_, currentHeight_, aspectMode_);
     glViewport(responsiveViewport.posX, responsiveViewport.posY,
                responsiveViewport.width, responsiveViewport.height);
 
@@ -574,13 +626,27 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
 
         native_->isoSpriteBatch.RenderCanvasHiRes(
             *homeRoomHiRes, responsiveViewport, homeZoomLevel,
-            kHomeRoomOriginX + 140, kHomeRoomOriginY + 140);
+            kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140);
+
+        if (!gpuAtlasQuads.empty()) {
+            if (!native_->isoSpriteBatch.IsAtlasReady() && !atlasSourceSprites.empty()) {
+                (void)native_->isoSpriteBatch.BuildSpriteAtlas(atlasSourceSprites);
+            }
+            if (native_->isoSpriteBatch.IsAtlasReady()) {
+                native_->isoSpriteBatch.RenderAtlasBatch(
+                    gpuAtlasQuads, homeZoomLevel,
+                    kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140);
+            }
+        }
 
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 
     glBindTexture(GL_TEXTURE_2D, native_->textureId);
+    const GLint activeTexFilter = smoothVideoFilter_ ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, activeTexFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, activeTexFilter);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, canvas.GetWidth(), canvas.GetHeight(),
                     GL_RGBA, GL_UNSIGNED_BYTE, canvas.GetRawRgbaData());
 
@@ -613,9 +679,31 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
         const int glMapY = responsiveViewport.posY + responsiveViewport.height -
                            static_cast<int>(std::lround(static_cast<float>(canvasMapRect.posY + canvasMapRect.height) * scaleY));
 
+        const RectInt glMapViewport{glMapX, glMapY, glMapW, glMapH};
+        const bool isCityMapMode = (cityMapOverlay != nullptr && cityMapOverlay->enabled);
         native_->paletteShader.RenderMapQuad(
-            *mapCamera, *mapEngine, mapPalette,
-            RectInt{glMapX, glMapY, glMapW, glMapH});
+            *mapCamera, *mapEngine, mapPalette, glMapViewport, isCityMapMode);
+
+        if (isCityMapMode) {
+            native_->paletteShader.RenderCityLocationHighlights(
+                *mapCamera,
+                glMapViewport,
+                cityMapOverlay->selectedLocation,
+                cityMapOverlay->hoveredLocation,
+                cityMapOverlay->hasHoveredLocation,
+                cityMapOverlay->animClockSeconds);
+        }
+    }
+
+    const GLenum glErr = glGetError();
+    if (glErr != GL_NO_ERROR) {
+        static GLenum lastLoggedGlErr = GL_NO_ERROR;
+        if (glErr != lastLoggedGlErr) {
+            lastLoggedGlErr = glErr;
+            RuntimeLogger::WriteLine(
+                LogSeverity::Error, "OpenGL",
+                "glGetError() reported code " + std::to_string(static_cast<unsigned int>(glErr)));
+        }
     }
 
 #ifdef _WIN32
@@ -706,6 +794,44 @@ void WindowX11GL::SetWindowSize(const int windowWidth, const int windowHeight) {
                   static_cast<unsigned int>(safeH));
     XFlush(native_->display);
 #endif
+}
+
+void WindowX11GL::SetVideoSettings(const VideoAspectMode aspectMode,
+                                   const bool smoothFilter,
+                                   const bool vsyncEnabled) {
+    aspectMode_ = aspectMode;
+    smoothVideoFilter_ = smoothFilter;
+    if (vsyncEnabled_ != vsyncEnabled) {
+        vsyncEnabled_ = vsyncEnabled;
+        const int interval = vsyncEnabled ? 1 : 0;
+#ifdef _WIN32
+        using PfnWglSwapIntervalExt = BOOL(WINAPI*)(int);
+        auto swapIntervalFn = reinterpret_cast<PfnWglSwapIntervalExt>(wglGetProcAddress("wglSwapIntervalEXT"));
+        if (swapIntervalFn != nullptr) {
+            swapIntervalFn(interval);
+        }
+#else
+        if (native_ && native_->display != nullptr && native_->window != 0) {
+            const char* glxExts = glXQueryExtensionsString(
+                native_->display, DefaultScreen(native_->display));
+            if (glxExts != nullptr && std::strstr(glxExts, "GLX_EXT_swap_control") != nullptr) {
+                using PfnGlxSwapIntervalExt = void(*)(Display*, GLXDrawable, int);
+                auto swapIntervalExt = reinterpret_cast<PfnGlxSwapIntervalExt>(
+                    glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalEXT")));
+                if (swapIntervalExt != nullptr) {
+                    swapIntervalExt(native_->display, native_->window, interval);
+                }
+            } else if (glxExts != nullptr && std::strstr(glxExts, "GLX_MESA_swap_control") != nullptr) {
+                using PfnGlxSwapIntervalMesa = int(*)(unsigned int);
+                auto swapIntervalMesa = reinterpret_cast<PfnGlxSwapIntervalMesa>(
+                    glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalMESA")));
+                if (swapIntervalMesa != nullptr) {
+                    swapIntervalMesa(static_cast<unsigned int>(interval));
+                }
+            }
+        }
+#endif
+    }
 }
 
 } // namespace PixelDesk

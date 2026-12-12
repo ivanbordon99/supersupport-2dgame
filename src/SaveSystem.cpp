@@ -285,19 +285,23 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
         outStream << "HOME_POS_" << posIdx << "_L=" << snapshot.homePlacements[posIdx].layerOffset << "\n";
     }
     outStream << "HOME_CUSTOM_BUILD=" << (snapshot.hasCustomConstruction ? 1 : 0) << "\n";
+    outStream << "HOME_GRID_WIDTH=" << snapshot.homeGridWidth << "\n";
+    outStream << "HOME_GRID_DEPTH=" << snapshot.homeGridDepth << "\n";
+    outStream << "HOME_OPEN_AREA=" << (snapshot.homeIsOpenArea ? 1 : 0) << "\n";
     outStream << "HOME_TILE_FLOORS=";
-    for (int tileV = 0; tileV < kHomeGridTiles; ++tileV) {
-        for (int tileU = 0; tileU < kHomeGridTiles; ++tileU) {
-            outStream << static_cast<int>(
+    for (int tileV = 0; tileV < kMaxHomeGridTiles; ++tileV) {
+        for (int tileU = 0; tileU < kMaxHomeGridTiles; ++tileU) {
+            const int floorVal = static_cast<int>(
                 snapshot.homeTileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)]);
+            outStream << static_cast<char>(floorVal < 10 ? ('0' + floorVal) : ('A' + (floorVal - 10)));
         }
     }
     outStream << "\n";
     auto writeWallRow = [&](const char* fieldKey,
-                            const std::array<std::array<HomeWallSegment, kHomeGridTiles>, kHomeWallEdgeLines>& wallGrid) {
+                            const std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines>& wallGrid) {
         outStream << fieldKey << "=";
         for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
-            for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+            for (int spanIdx = 0; spanIdx < kMaxHomeGridTiles; ++spanIdx) {
                 const HomeWallSegment& seg =
                     wallGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)];
                 outStream << static_cast<int>(seg.kind) << static_cast<int>(seg.wallpaper);
@@ -429,10 +433,10 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
                     const std::string_view axis = tail.substr(sep + 1);
                     if (axis == "U") {
                         parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].tileU =
-                            std::clamp(ParseIntSafe(rawValue, 0), 0, kHomeGridTiles - 1);
+                            std::clamp(ParseIntSafe(rawValue, 0), 0, kMaxHomeGridTiles - 1);
                     } else if (axis == "V") {
                         parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].tileV =
-                            std::clamp(ParseIntSafe(rawValue, 0), 0, kHomeGridTiles - 1);
+                            std::clamp(ParseIntSafe(rawValue, 0), 0, kMaxHomeGridTiles - 1);
                     } else if (axis == "R") {
                         parsedSnapshot.homePlacements[static_cast<std::size_t>(posIdx)].rotationStep =
                             std::clamp(ParseIntSafe(rawValue, 0), 0, 3);
@@ -444,13 +448,25 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
             }
         } else if (keyName == "HOME_CUSTOM_BUILD") {
             parsedSnapshot.hasCustomConstruction = (ParseIntSafe(rawValue, 0) != 0);
+        } else if (keyName == "HOME_GRID_WIDTH") {
+            parsedSnapshot.homeGridWidth = std::clamp(ParseIntSafe(rawValue, kHomeGridTiles),
+                                                      kMinHomeGridTiles, kMaxHomeGridTiles);
+        } else if (keyName == "HOME_GRID_DEPTH") {
+            parsedSnapshot.homeGridDepth = std::clamp(ParseIntSafe(rawValue, kHomeGridTiles),
+                                                      kMinHomeGridTiles, kMaxHomeGridTiles);
+        } else if (keyName == "HOME_OPEN_AREA") {
+            parsedSnapshot.homeIsOpenArea = (ParseIntSafe(rawValue, 0) != 0);
         } else if (keyName == "HOME_TILE_FLOORS") {
+            const int savedGridSpan = (rawValue.size() == 81U) ? 9 : kMaxHomeGridTiles;
             int charCursor = 0;
-            for (int tileV = 0; tileV < kHomeGridTiles; ++tileV) {
-                for (int tileU = 0; tileU < kHomeGridTiles; ++tileU) {
+            for (int tileV = 0; tileV < savedGridSpan; ++tileV) {
+                for (int tileU = 0; tileU < savedGridSpan; ++tileU) {
                     if (charCursor < static_cast<int>(rawValue.size())) {
-                        const int floorDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor)] - '0',
-                                                          0, static_cast<int>(kTileFloorKindCount) - 1);
+                        const char rawCh = rawValue[static_cast<std::size_t>(charCursor)];
+                        const int decodedVal = (rawCh >= 'A' && rawCh <= 'Z')
+                            ? (10 + (rawCh - 'A'))
+                            : (rawCh - '0');
+                        const int floorDigit = std::clamp(decodedVal, 0, static_cast<int>(kTileFloorKindCount) - 1);
                         parsedSnapshot.homeTileFloors[static_cast<std::size_t>(tileU)]
                                                      [static_cast<std::size_t>(tileV)] =
                             static_cast<TileFloorKind>(floorDigit);
@@ -460,9 +476,11 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
             }
         } else if (keyName == "HOME_WALLS_U" || keyName == "HOME_WALLS_V") {
             auto& targetGrid = (keyName == "HOME_WALLS_U") ? parsedSnapshot.homeWallsU : parsedSnapshot.homeWallsV;
+            const int savedEdges = (rawValue.size() == 180U) ? 10 : kHomeWallEdgeLines;
+            const int savedSpans = (rawValue.size() == 180U) ? 9 : kMaxHomeGridTiles;
             int charCursor = 0;
-            for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
-                for (int spanIdx = 0; spanIdx < kHomeGridTiles; ++spanIdx) {
+            for (int edgeIdx = 0; edgeIdx < savedEdges; ++edgeIdx) {
+                for (int spanIdx = 0; spanIdx < savedSpans; ++spanIdx) {
                     if (charCursor + 1 < static_cast<int>(rawValue.size())) {
                         const int kindDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor)] - '0',
                                                          0, static_cast<int>(kWallSegmentKindCount) - 1);

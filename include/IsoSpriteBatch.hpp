@@ -10,6 +10,28 @@
 namespace PixelDesk {
 
 class PixelCanvas;
+struct PixelImage;
+
+// EN: Texel rectangle of a sprite packed inside the static GPU texture atlas
+// ES: Rectángulo en texels de un sprite empaquetado dentro del atlas estático en GPU
+struct AtlasSpriteRegion {
+    int texelX{0};
+    int texelY{0};
+    int width{0};
+    int height{0};
+    bool valid{false};
+};
+
+// EN: Lightweight GPU draw command for a sprite in the static texture atlas
+// ES: Comando ligero de dibujo GPU para un sprite del atlas estático de texturas
+struct GpuAtlasQuadCmd {
+    int atlasSpriteId{-1};
+    float roomOriginRelX{0.0F};
+    float roomOriginRelY{0.0F};
+    float widthLogical{0.0F};
+    float heightLogical{0.0F};
+    ColorRGBA tint{255, 255, 255, 255};
+};
 
 // EN: Compact 32-byte GPU instance payload for instanced isometric sprite rendering
 // ES: Estructura compacta de 32 bytes por instancia para renderizado isométrico en GPU
@@ -98,6 +120,18 @@ public:
     [[nodiscard]] bool InitializeGl();
     void ShutdownGl();
     [[nodiscard]] bool IsGlReady() const noexcept { return glReady_; }
+    [[nodiscard]] bool IsAtlasReady() const noexcept { return atlasReady_; }
+
+    // EN: Pack all full-resolution sprites into one static premultiplied-alpha GPU texture atlas
+    // ES: Empaqueta todos los sprites en resolución completa en un único atlas estático en GPU
+    [[nodiscard]] bool BuildSpriteAtlas(std::span<const PixelImage* const> sourceSprites);
+
+    // EN: Render batched atlas sprites directly to native GPU viewport without CPU downscaling
+    // ES: Renderiza el lote de sprites del atlas directamente en GPU sin reescalado en CPU
+    void RenderAtlasBatch(std::span<const GpuAtlasQuadCmd> quads,
+                          float roomZoomLevel,
+                          int roomAnchorCanvasX,
+                          int roomAnchorCanvasY) const;
 
     // EN: Upload a premultiplied-alpha canvas to GPU and render with analytical texel AA
     // ES: Sube un lienzo con alfa premultiplicado a GPU y lo renderiza con AA analítico
@@ -109,14 +143,22 @@ public:
 
 private:
     bool glReady_{false};
+    bool atlasReady_{false};
     unsigned int shaderProgram_{0U};
     unsigned int vertexShader_{0U};
     unsigned int fragmentShader_{0U};
+    unsigned int atlasShaderProgram_{0U};
+    unsigned int atlasVertexShader_{0U};
+    unsigned int atlasFragmentShader_{0U};
     unsigned int roomTextureId_{0U};
+    unsigned int atlasTextureId_{0U};
     int roomTexWidth_{0};
     int roomTexHeight_{0};
+    int atlasWidth_{0};
+    int atlasHeight_{0};
     int uniformAtlasSizeLoc_{-1};
     int uniformTexelBoundsLoc_{-1};
+    std::vector<AtlasSpriteRegion> atlasRegions_;
     std::vector<std::uint8_t> premulScratchBytes_;
 };
 

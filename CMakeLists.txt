@@ -15,6 +15,8 @@ option(WITH_LLAMA "Enable local llama.cpp customer AI backend" OFF)
 
 set(CORE_SOURCES
     src/PlatformGL.cpp
+    src/RuntimeLogger.cpp
+    src/RoomLayoutEngine.cpp
     src/PixelCanvas.cpp
     src/PixelSprites.cpp
     src/IsoSpriteBatch.cpp

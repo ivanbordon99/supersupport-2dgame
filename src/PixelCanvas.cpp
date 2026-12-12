@@ -1,8 +1,15 @@
 #include "PixelCanvas.hpp"
 #include "TerminalGrotesqueFont.hpp"
 
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#undef STBI_NO_STDIO
+#include "stb_image.h"
+
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 
@@ -65,17 +72,42 @@ void PixelCanvas::PutPixel(const int pixelX, const int pixelY, const ColorRGBA c
         return;
     }
 
-    // EN: Standard integer alpha blending over existing background pixel
-    // ES: Mezcla alfa entera estándar sobre el píxel de fondo existente
-    const std::uint32_t alphaFactor = color.alpha;
-    const std::uint32_t inverseAlpha = 255U - alphaFactor;
+    // EN: Standard straight-alpha Porter-Duff over blending preserving destination transparency
+    // ES: Mezcla alfa Porter-Duff estándar preservando la transparencia del lienzo destino
+    const std::uint32_t dstAlpha = pixelBuffer_[byteOffset + 3];
+    if (dstAlpha == 0U) {
+        pixelBuffer_[byteOffset + 0] = color.red;
+        pixelBuffer_[byteOffset + 1] = color.green;
+        pixelBuffer_[byteOffset + 2] = color.blue;
+        pixelBuffer_[byteOffset + 3] = color.alpha;
+        return;
+    }
+
+    const std::uint32_t srcAlpha = color.alpha;
+    const std::uint32_t inverseAlpha = 255U - srcAlpha;
+    if (dstAlpha == 255U) {
+        pixelBuffer_[byteOffset + 0] = static_cast<std::uint8_t>(
+            (color.red * srcAlpha + pixelBuffer_[byteOffset + 0] * inverseAlpha) / 255U);
+        pixelBuffer_[byteOffset + 1] = static_cast<std::uint8_t>(
+            (color.green * srcAlpha + pixelBuffer_[byteOffset + 1] * inverseAlpha) / 255U);
+        pixelBuffer_[byteOffset + 2] = static_cast<std::uint8_t>(
+            (color.blue * srcAlpha + pixelBuffer_[byteOffset + 2] * inverseAlpha) / 255U);
+        pixelBuffer_[byteOffset + 3] = 255U;
+        return;
+    }
+
+    const std::uint32_t dstContrib = (dstAlpha * inverseAlpha) / 255U;
+    const std::uint32_t outAlpha = std::min<std::uint32_t>(255U, srcAlpha + dstContrib);
+    if (outAlpha == 0U) {
+        return;
+    }
     pixelBuffer_[byteOffset + 0] = static_cast<std::uint8_t>(
-        (color.red * alphaFactor + pixelBuffer_[byteOffset + 0] * inverseAlpha) / 255U);
+        (color.red * srcAlpha + pixelBuffer_[byteOffset + 0] * dstContrib) / outAlpha);
     pixelBuffer_[byteOffset + 1] = static_cast<std::uint8_t>(
-        (color.green * alphaFactor + pixelBuffer_[byteOffset + 1] * inverseAlpha) / 255U);
+        (color.green * srcAlpha + pixelBuffer_[byteOffset + 1] * dstContrib) / outAlpha);
     pixelBuffer_[byteOffset + 2] = static_cast<std::uint8_t>(
-        (color.blue * alphaFactor + pixelBuffer_[byteOffset + 2] * inverseAlpha) / 255U);
-    pixelBuffer_[byteOffset + 3] = 255;
+        (color.blue * srcAlpha + pixelBuffer_[byteOffset + 2] * dstContrib) / outAlpha);
+    pixelBuffer_[byteOffset + 3] = static_cast<std::uint8_t>(outAlpha);
 }
 
 void PixelCanvas::FillRect(const RectInt rect, const ColorRGBA fillColor) {
@@ -426,69 +458,53 @@ bool PixelCanvas::SaveToPpm(const std::string_view filePath) const {
     return outputFile.good();
 }
 
-PixelImage PixelCanvas::LoadFromPpm(const std::string_view filePath) {
+PixelImage PixelCanvas::LoadFromPng(const std::string_view filePath) {
     PixelImage loadedImage{};
-    std::ifstream inputFile(std::string(filePath), std::ios::binary);
-    if (!inputFile.is_open()) {
+    if (filePath.empty()) {
         return loadedImage;
     }
 
-    std::string magicToken;
-    inputFile >> magicToken;
-    if (magicToken != "P6") {
-        return loadedImage;
-    }
-
-    auto readNextInt = [&inputFile]() -> int {
-        while (inputFile >> std::ws && inputFile.peek() == '#') {
-            std::string commentLine;
-            std::getline(inputFile, commentLine);
+    // EN: Decode PNG into tightly packed 4-channel RGBA pixels via stb_image.h
+    // ES: Decodifica PNG en píxeles RGBA de 4 canales usando stb_image.h
+    const std::string resolvedPath(filePath);
+    int pngWidth = 0;
+    int pngHeight = 0;
+    int sourceChannels = 0;
+    stbi_uc* decodedPixels = stbi_load(resolvedPath.c_str(), &pngWidth, &pngHeight, &sourceChannels, 4);
+    if (decodedPixels == nullptr || pngWidth <= 0 || pngHeight <= 0) {
+        if (decodedPixels != nullptr) {
+            stbi_image_free(decodedPixels);
         }
-        int parsedValue = 0;
-        inputFile >> parsedValue;
-        return parsedValue;
-    };
-
-    const int imgWidth = readNextInt();
-    const int imgHeight = readNextInt();
-    const int maxChannel = readNextInt();
-    if (imgWidth <= 0 || imgHeight <= 0 || maxChannel <= 0) {
         return loadedImage;
     }
 
-    // EN: Consume single whitespace byte separating PPM header from binary RGB data
-    // ES: Consume el único byte de espacio que separa la cabecera PPM de los datos RGB
-    (void)inputFile.get();
-
-    const std::size_t pixelCount = static_cast<std::size_t>(imgWidth) * static_cast<std::size_t>(imgHeight);
-    std::vector<char> rawBytes(pixelCount * 3U);
-    inputFile.read(rawBytes.data(), static_cast<std::streamsize>(rawBytes.size()));
-    if (!inputFile) {
-        return loadedImage;
-    }
-
-    loadedImage.imageWidth = imgWidth;
-    loadedImage.imageHeight = imgHeight;
+    loadedImage.imageWidth = pngWidth;
+    loadedImage.imageHeight = pngHeight;
+    const std::size_t pixelCount = static_cast<std::size_t>(pngWidth) * static_cast<std::size_t>(pngHeight);
     loadedImage.pixelData.resize(pixelCount);
     for (std::size_t pixelIdx = 0; pixelIdx < pixelCount; ++pixelIdx) {
-        const std::size_t srcOffset = pixelIdx * 3U;
+        const std::size_t byteOffset = pixelIdx * 4U;
         loadedImage.pixelData[pixelIdx] = ColorRGBA{
-            static_cast<std::uint8_t>(rawBytes[srcOffset + 0]),
-            static_cast<std::uint8_t>(rawBytes[srcOffset + 1]),
-            static_cast<std::uint8_t>(rawBytes[srcOffset + 2]),
-            255
+            decodedPixels[byteOffset + 0U],
+            decodedPixels[byteOffset + 1U],
+            decodedPixels[byteOffset + 2U],
+            decodedPixels[byteOffset + 3U]
         };
     }
+    stbi_image_free(decodedPixels);
     return loadedImage;
 }
 
-PixelImage PixelCanvas::LoadFromPpmWithChromaKey(const std::string_view filePath,
+PixelImage PixelCanvas::LoadFromPngWithChromaKey(const std::string_view filePath,
                                                  const ColorRGBA keyColor) {
-    PixelImage loadedImage = LoadFromPpm(filePath);
+    PixelImage loadedImage = LoadFromPng(filePath);
     if (!loadedImage.IsValid()) {
         return loadedImage;
     }
     for (ColorRGBA& pixel : loadedImage.pixelData) {
+        if (pixel.alpha == 0) {
+            continue;
+        }
         const int diffRed = std::abs(static_cast<int>(pixel.red) - static_cast<int>(keyColor.red));
         const int diffGreen = std::abs(static_cast<int>(pixel.green) - static_cast<int>(keyColor.green));
         const int diffBlue = std::abs(static_cast<int>(pixel.blue) - static_cast<int>(keyColor.blue));
@@ -497,6 +513,20 @@ PixelImage PixelCanvas::LoadFromPpmWithChromaKey(const std::string_view filePath
         }
     }
     return loadedImage;
+}
+
+PixelImage PixelCanvas::LoadFromImageFile(const std::string_view filePath) {
+    if (filePath.size() >= 4) {
+        std::string ext;
+        ext.reserve(4);
+        for (const char ch : filePath.substr(filePath.size() - 4)) {
+            ext.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+        }
+        if (ext == ".png") {
+            return LoadFromPng(filePath);
+        }
+    }
+    return PixelImage{};
 }
 
 void PixelCanvas::BlitImage(const int originPosX, const int originPosY,
@@ -516,20 +546,119 @@ void PixelCanvas::BlitImage(const int originPosX, const int originPosY,
 
 void PixelCanvas::BlitImageScaled(const int originPosX, const int originPosY,
                                   const int destWidth, const int destHeight,
-                                  const PixelImage& sourceImage) {
+                                  const PixelImage& sourceImage, const bool flipHoriz,
+                                  const ColorRGBA tintColor) {
     if (!sourceImage.IsValid() || destWidth <= 0 || destHeight <= 0) {
         return;
     }
+    const bool hasTint = (tintColor.red != 255 || tintColor.green != 255 ||
+                          tintColor.blue != 255 || tintColor.alpha != 255);
     for (int destRow = 0; destRow < destHeight; ++destRow) {
         const int srcRow = (destRow * sourceImage.imageHeight) / destHeight;
         const std::size_t rowOffset = static_cast<std::size_t>(srcRow) *
                                       static_cast<std::size_t>(sourceImage.imageWidth);
         for (int destCol = 0; destCol < destWidth; ++destCol) {
-            const int srcCol = (destCol * sourceImage.imageWidth) / destWidth;
-            PutPixel(originPosX + destCol, originPosY + destRow,
-                     sourceImage.pixelData[rowOffset + static_cast<std::size_t>(srcCol)]);
+            const int mappedCol = (destCol * sourceImage.imageWidth) / destWidth;
+            const int srcCol = flipHoriz ? (sourceImage.imageWidth - 1 - mappedCol) : mappedCol;
+            ColorRGBA texel = sourceImage.pixelData[rowOffset + static_cast<std::size_t>(srcCol)];
+            if (hasTint && texel.alpha > 0) {
+                texel.red = static_cast<std::uint8_t>((texel.red * tintColor.red) / 255);
+                texel.green = static_cast<std::uint8_t>((texel.green * tintColor.green) / 255);
+                texel.blue = static_cast<std::uint8_t>((texel.blue * tintColor.blue) / 255);
+                texel.alpha = static_cast<std::uint8_t>((texel.alpha * tintColor.alpha) / 255);
+            }
+            PutPixel(originPosX + destCol, originPosY + destRow, texel);
         }
     }
+}
+
+void PixelCanvas::ApplyColorTintToRect(const RectInt rect, const ColorRGBA tintColor) {
+    if (tintColor.red == 255 && tintColor.green == 255 &&
+        tintColor.blue == 255 && tintColor.alpha == 255) {
+        return;
+    }
+    const int minX = std::max(0, rect.posX);
+    const int maxX = std::min(width_ - 1, rect.posX + rect.width - 1);
+    const int minY = std::max(0, rect.posY);
+    const int maxY = std::min(height_ - 1, rect.posY + rect.height - 1);
+    for (int pixelY = minY; pixelY <= maxY; ++pixelY) {
+        for (int pixelX = minX; pixelX <= maxX; ++pixelX) {
+            const std::size_t offset = static_cast<std::size_t>((pixelY * width_ + pixelX) * 4);
+            if (pixelBuffer_[offset + 3U] == 0) {
+                continue;
+            }
+            pixelBuffer_[offset + 0U] = static_cast<std::uint8_t>((pixelBuffer_[offset + 0U] * tintColor.red) / 255);
+            pixelBuffer_[offset + 1U] = static_cast<std::uint8_t>((pixelBuffer_[offset + 1U] * tintColor.green) / 255);
+            pixelBuffer_[offset + 2U] = static_cast<std::uint8_t>((pixelBuffer_[offset + 2U] * tintColor.blue) / 255);
+            pixelBuffer_[offset + 3U] = static_cast<std::uint8_t>((pixelBuffer_[offset + 3U] * tintColor.alpha) / 255);
+        }
+    }
+}
+
+void PixelCanvas::BlitTexturedQuad(const PointInt corner00, const PointInt corner10,
+                                   const PointInt corner11, const PointInt corner01,
+                                   const PixelImage& sourceImage,
+                                   const ColorRGBA tintColor) {
+    // EN: Rasterize an affine quad by splitting into two UV-mapped triangles (00-10-11 and 00-11-01)
+    // ES: Rasteriza un cuadrilátero afín dividiéndolo en dos triángulos UV (00-10-11 y 00-11-01)
+    if (!sourceImage.IsValid()) {
+        return;
+    }
+
+    auto rasterTriangle = [&](const PointInt vertA, const float uA, const float vA,
+                              const PointInt vertB, const float uB, const float vB,
+                              const PointInt vertC, const float uC, const float vC) {
+        const int minX = std::max(clipRect_.posX, std::min({vertA.posX, vertB.posX, vertC.posX}));
+        const int maxX = std::min(clipRect_.posX + clipRect_.width - 1, std::max({vertA.posX, vertB.posX, vertC.posX}));
+        const int minY = std::max(clipRect_.posY, std::min({vertA.posY, vertB.posY, vertC.posY}));
+        const int maxY = std::min(clipRect_.posY + clipRect_.height - 1, std::max({vertA.posY, vertB.posY, vertC.posY}));
+        if (minX > maxX || minY > maxY) {
+            return;
+        }
+        const float areaDenom = static_cast<float>(
+            (vertB.posY - vertC.posY) * (vertA.posX - vertC.posX) +
+            (vertC.posX - vertB.posX) * (vertA.posY - vertC.posY));
+        if (std::abs(areaDenom) < 0.001F) {
+            return;
+        }
+        const float invDenom = 1.0F / areaDenom;
+
+        for (int pixelY = minY; pixelY <= maxY; ++pixelY) {
+            for (int pixelX = minX; pixelX <= maxX; ++pixelX) {
+                const float px = static_cast<float>(pixelX) + 0.5F;
+                const float py = static_cast<float>(pixelY) + 0.5F;
+                const float wA = ((static_cast<float>(vertB.posY - vertC.posY)) * (px - static_cast<float>(vertC.posX)) +
+                                  (static_cast<float>(vertC.posX - vertB.posX)) * (py - static_cast<float>(vertC.posY))) * invDenom;
+                const float wB = ((static_cast<float>(vertC.posY - vertA.posY)) * (px - static_cast<float>(vertC.posX)) +
+                                  (static_cast<float>(vertA.posX - vertC.posX)) * (py - static_cast<float>(vertC.posY))) * invDenom;
+                const float wC = 1.0F - wA - wB;
+                if (wA < -0.001F || wB < -0.001F || wC < -0.001F) {
+                    continue;
+                }
+                const float texU = std::clamp(wA * uA + wB * uB + wC * uC, 0.0F, 0.9999F);
+                const float texV = std::clamp(wA * vA + wB * vB + wC * vC, 0.0F, 0.9999F);
+                const int srcCol = static_cast<int>(texU * static_cast<float>(sourceImage.imageWidth));
+                const int srcRow = static_cast<int>(texV * static_cast<float>(sourceImage.imageHeight));
+                ColorRGBA texel = sourceImage.pixelData[
+                    static_cast<std::size_t>(srcRow) * static_cast<std::size_t>(sourceImage.imageWidth) +
+                    static_cast<std::size_t>(srcCol)];
+                if (texel.alpha == 0) {
+                    continue;
+                }
+                if (tintColor.red != 255 || tintColor.green != 255 ||
+                    tintColor.blue != 255 || tintColor.alpha != 255) {
+                    texel.red = static_cast<std::uint8_t>((texel.red * tintColor.red) / 255);
+                    texel.green = static_cast<std::uint8_t>((texel.green * tintColor.green) / 255);
+                    texel.blue = static_cast<std::uint8_t>((texel.blue * tintColor.blue) / 255);
+                    texel.alpha = static_cast<std::uint8_t>((texel.alpha * tintColor.alpha) / 255);
+                }
+                PutPixel(pixelX, pixelY, texel);
+            }
+        }
+    };
+
+    rasterTriangle(corner00, 0.0F, 0.0F, corner10, 1.0F, 0.0F, corner11, 1.0F, 1.0F);
+    rasterTriangle(corner00, 0.0F, 0.0F, corner11, 1.0F, 1.0F, corner01, 0.0F, 1.0F);
 }
 
 } // namespace PixelDesk

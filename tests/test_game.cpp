@@ -197,7 +197,7 @@ int main() {
         game.DismissPressAnyKey();
         assert(game.GetScreenState() == GameScreenState::TitleScreen);
         const auto titleHits = renderer.Render(canvas, game, PointInt{220, 190});
-        assert(titleHits.size() == 5);
+        assert(titleHits.size() == 6);
         assert(canvas.SaveToPpm("/tmp/super_support_title.ppm"));
 
         game.OpenNewGameMenu();
@@ -1339,6 +1339,27 @@ int main() {
         assert(batchStorage.gpuUploadInstances.size() == 2U);
         assert(batchStorage.gpuUploadInstances[0].worldPosY == 40.0F);
         assert(batchStorage.gpuUploadInstances[1].worldPosY == 120.0F);
+    }
+
+    // EN: Verify external .room layout save & load round-trip via RoomLayoutEngine
+    // ES: Verifica lectura y escritura en archivo externo .room mediante RoomLayoutEngine
+    {
+        RoomPlaceDefinition hospitalRoom = RoomLayoutEngine::CreatePresetRoom(CityLocationKind::Hospital);
+        hospitalRoom.tileFloors[2][3] = TileFloorKind::Azulejo;
+        hospitalRoom.wallsU[4][5] = HomeWallSegment{WallSegmentKind::DoorWall, WallpaperStyleKind::SkyStripes};
+        hospitalRoom.placements[0].tileU = 5;
+        hospitalRoom.placements[0].tileV = 6;
+
+        const std::string testRoomPath = "/tmp/test_hospital_layout.room";
+        assert(RoomLayoutEngine::SaveRoomFile(testRoomPath, hospitalRoom));
+
+        RoomPlaceDefinition loadedRoom{};
+        assert(RoomLayoutEngine::LoadRoomFile(testRoomPath, loadedRoom));
+        assert(loadedRoom.roomId == "hospital");
+        assert(loadedRoom.tileFloors[2][3] == TileFloorKind::Azulejo);
+        assert(loadedRoom.wallsU[4][5].kind == WallSegmentKind::DoorWall);
+        assert(loadedRoom.wallsU[4][5].wallpaper == WallpaperStyleKind::SkyStripes);
+        assert(loadedRoom.placements[0].tileU == 5 && loadedRoom.placements[0].tileV == 6);
     }
 
     std::cout << "All Pixel Support Desk 2D tests passed!\n";
