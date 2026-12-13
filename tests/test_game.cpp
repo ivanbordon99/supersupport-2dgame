@@ -1362,6 +1362,162 @@ int main() {
         assert(loadedRoom.placements[0].tileU == 5 && loadedRoom.placements[0].tileV == 6);
     }
 
+    // EN: Verify continuous long-click drag strokes for all Place Builder add/remove tools
+    // ES: Verifica trazos continuos con clic largo para todas las herramientas agregar/quitar del Constructor
+    {
+        SupportGame dragGame(20261213U);
+        dragGame.SetAudioEnabled(false);
+        dragGame.OpenRoomBuilderFromTitle(BuilderBaseKind::EmptyMap);
+        assert(dragGame.IsHomeBuildMode());
+
+        // 1. Floor tiles: fast click-and-drag from (0,2) to (4,2) interpolates all 5 tiles in 1 Undo step
+        dragGame.SelectHomeBuildCategory(HomeBuildCategory::FloorTiles);
+        dragGame.SelectHomeBuildTool(0); // OakWood
+        const PointInt floorStart = IsoTileToRoomCenter(0, 2);
+        const PointInt floorEnd = IsoTileToRoomCenter(4, 2);
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(floorStart.posX, floorStart.posY);
+        dragGame.ContinuePaintStrokeAt(floorEnd.posX, floorEnd.posY);
+        dragGame.EndPaintStroke();
+        for (int u = 0; u <= 4; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 2) == TileFloorKind::OakWood);
+        }
+        assert(dragGame.UndoRoomCommand());
+        for (int u = 0; u <= 4; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 2) == TileFloorKind::InheritGlobal);
+        }
+        assert(dragGame.RedoRoomCommand());
+
+        // 2. Columns: orthogonal drag places a straight row of columns in 1 Undo step
+        dragGame.SelectHomeBuildCategory(HomeBuildCategory::Structure);
+        const auto wallCatalog = GetWallBuildCatalog();
+        int columnIdx = -1;
+        int solidIdx = -1;
+        for (std::size_t idx = 0; idx < wallCatalog.size(); ++idx) {
+            if (wallCatalog[idx].wallKind == WallSegmentKind::ColumnWall) {
+                columnIdx = static_cast<int>(idx);
+            } else if (wallCatalog[idx].wallKind == WallSegmentKind::SolidWall) {
+                solidIdx = static_cast<int>(idx);
+            }
+        }
+        assert(columnIdx >= 0 && solidIdx >= 0);
+        dragGame.SelectHomeBuildTool(columnIdx);
+        assert(dragGame.IsOrthogonalWallDragToolActive());
+        const PointInt colStart = IsoGridEdgeToRoomOffset(1.0, 2.0);
+        const PointInt colEnd = IsoGridEdgeToRoomOffset(4.0, 2.0);
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(colStart.posX, colStart.posY);
+        dragGame.ContinuePaintStrokeAt(colEnd.posX, colEnd.posY);
+        dragGame.EndPaintStroke();
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            assert(dragGame.GetHomeWallU(2, spanU).kind == WallSegmentKind::ColumnWall);
+        }
+
+        // 3. Hammer (Delete) drag across walls demolishes all swept walls WITHOUT deleting underlying floor tiles
+        dragGame.SelectBuilderEditTool(BuilderEditTool::Delete);
+        assert(dragGame.IsHomeEditMode() && dragGame.IsDragCapableEditTool());
+        dragGame.BeginEditToolStroke();
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            const PointInt wallMid = IsoGridEdgeToRoomOffset(static_cast<double>(spanU) + 0.5, 2.0);
+            dragGame.ContinueEditToolStrokeAt(wallMid.posX, wallMid.posY - kHomeWallHeightPx / 2, -1);
+        }
+        dragGame.EndEditToolStroke();
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            assert(dragGame.GetHomeWallU(2, spanU).kind == WallSegmentKind::None);
+        }
+        // Floor tiles at row v=2 must remain intact after wall-delete drag
+        for (int u = 0; u <= 4; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 2) == TileFloorKind::OakWood);
+        }
+        // Single Undo restores all 3 demolished walls
+        assert(dragGame.UndoRoomCommand());
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            assert(dragGame.GetHomeWallU(2, spanU).kind == WallSegmentKind::ColumnWall);
+        }
+
+        // 4. Hammer (Delete) drag across floor tiles clears all interpolated tiles WITHOUT demolishing walls
+        const PointInt floorDelStart = IsoTileToRoomCenter(0, 2);
+        const PointInt floorDelEnd = IsoTileToRoomCenter(4, 2);
+        dragGame.BeginEditToolStroke();
+        dragGame.ContinueEditToolStrokeAt(floorDelStart.posX, floorDelStart.posY, -1);
+        dragGame.ContinueEditToolStrokeAt(floorDelEnd.posX, floorDelEnd.posY, -1);
+        dragGame.EndEditToolStroke();
+        for (int u = 0; u <= 4; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 2) == TileFloorKind::InheritGlobal);
+        }
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            assert(dragGame.GetHomeWallU(2, spanU).kind == WallSegmentKind::ColumnWall);
+        }
+
+        // 5. ColorTint drag across walls applies swatch color cleanly in Edit Mode
+        dragGame.SelectBuilderEditTool(BuilderEditTool::ColorTint);
+        dragGame.SelectBuilderColorSwatch(2);
+        const ColorRGBA expectedTint = dragGame.GetSelectedBuilderColor();
+        dragGame.BeginEditToolStroke();
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            const PointInt wallMid = IsoGridEdgeToRoomOffset(static_cast<double>(spanU) + 0.5, 2.0);
+            dragGame.ContinueEditToolStrokeAt(wallMid.posX, wallMid.posY - kHomeWallHeightPx / 2, -1);
+        }
+        dragGame.EndEditToolStroke();
+        for (int spanU = 1; spanU < 4; ++spanU) {
+            const ColorRGBA actualTint = dragGame.GetHomeWallU(2, spanU).wallTint;
+            assert(actualTint.red == expectedTint.red &&
+                   actualTint.green == expectedTint.green &&
+                   actualTint.blue == expectedTint.blue);
+        }
+
+        // 6. Verify floor cell place/remove tools (+ CELDA / - CELDA) & sprite footprints
+        assert(GetHomeObjectFootprint(static_cast<int>(HomeItemKind::ProDeskPc), 0).spanU == 1);
+        assert(GetHomeObjectFootprint(static_cast<int>(HomeItemKind::ProDeskPc), 0).spanV == 3);
+        assert(GetHomeObjectFootprint(static_cast<int>(HomeItemKind::Bookshelf), 0).spanU == 2);
+        assert(GetHomeObjectFootprint(static_cast<int>(HomeItemKind::Bookshelf), 0).spanV == 1);
+
+        dragGame.ToggleHomeBuildMode();
+        assert(dragGame.IsHomeBuildMode());
+        dragGame.SelectHomeBuildCategory(HomeBuildCategory::FloorTiles);
+        dragGame.SelectHomeBuildTool(11); // EmptyVoid (- CELDA)
+        assert(dragGame.GetSelectedTileFloor() == TileFloorKind::EmptyVoid);
+        const PointInt voidStart = IsoTileToRoomCenter(0, 4);
+        const PointInt voidEnd = IsoTileToRoomCenter(3, 4);
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(voidStart.posX, voidStart.posY);
+        dragGame.ContinuePaintStrokeAt(voidEnd.posX, voidEnd.posY);
+        dragGame.EndPaintStroke();
+        for (int u = 0; u <= 3; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 4) == TileFloorKind::EmptyVoid);
+        }
+
+        // Painting a baldosa on EmptyVoid must not overwrite EmptyVoid until a floor cell is placed
+        dragGame.SelectHomeBuildTool(0); // OakWood
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(voidStart.posX, voidStart.posY);
+        dragGame.EndPaintStroke();
+        assert(dragGame.GetHomeTileFloor(0, 4) == TileFloorKind::EmptyVoid);
+
+        // FillAll with OakWood only fills active cells and preserves EmptyVoid cutouts
+        dragGame.ApplyHomeBuildFillAll();
+        assert(dragGame.GetHomeTileFloor(0, 4) == TileFloorKind::EmptyVoid);
+        assert(dragGame.GetHomeTileFloor(4, 4) == TileFloorKind::OakWood);
+
+        // Place floor cells back (+ CELDA) with long-click drag, then tile them with Marble
+        dragGame.SelectHomeBuildTool(10); // InheritGlobal (+ CELDA)
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(voidStart.posX, voidStart.posY);
+        dragGame.ContinuePaintStrokeAt(voidEnd.posX, voidEnd.posY);
+        dragGame.EndPaintStroke();
+        for (int u = 0; u <= 3; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 4) == TileFloorKind::InheritGlobal);
+        }
+        dragGame.SelectHomeBuildTool(1); // MarbleTile
+        dragGame.BeginPaintStroke();
+        dragGame.ContinuePaintStrokeAt(voidStart.posX, voidStart.posY);
+        dragGame.ContinuePaintStrokeAt(voidEnd.posX, voidEnd.posY);
+        dragGame.EndPaintStroke();
+        for (int u = 0; u <= 3; ++u) {
+            assert(dragGame.GetHomeTileFloor(u, 4) == TileFloorKind::MarbleTile);
+        }
+    }
+
     std::cout << "All Pixel Support Desk 2D tests passed!\n";
     return 0;
 }

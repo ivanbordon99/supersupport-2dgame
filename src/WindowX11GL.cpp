@@ -186,10 +186,27 @@ LRESULT CALLBACK Win32WindowProc(HWND windowHandle, UINT messageId, WPARAM wordP
             return 0;
 
         case WM_LBUTTONDOWN:
+            SetCapture(windowHandle);
             ownerWindow->HandleWin32MouseButton(
                 GET_X_LPARAM(longParam),
                 GET_Y_LPARAM(longParam),
                 false);
+            return 0;
+
+        case WM_LBUTTONUP:
+            if (GetCapture() == windowHandle) {
+                ReleaseCapture();
+            }
+            ownerWindow->HandleWin32MouseRelease(
+                GET_X_LPARAM(longParam),
+                GET_Y_LPARAM(longParam));
+            return 0;
+
+        case WM_CANCELMODE:
+            if (GetCapture() == windowHandle) {
+                ReleaseCapture();
+            }
+            ownerWindow->HandleWin32CancelMouseCapture();
             return 0;
 
         case WM_RBUTTONDOWN:
@@ -209,7 +226,8 @@ LRESULT CALLBACK Win32WindowProc(HWND windowHandle, UINT messageId, WPARAM wordP
 
         case WM_KEYDOWN: {
             const bool isCtrlHeld = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-            ownerWindow->HandleWin32KeyDown(wordParam, isCtrlHeld);
+            const bool isShiftHeld = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            ownerWindow->HandleWin32KeyDown(wordParam, isCtrlHeld, isShiftHeld);
             return 0;
         }
 
@@ -468,16 +486,42 @@ void WindowX11GL::HandleWin32MouseButton(const int posX, const int posY, const b
         mouseCanvasPos_, 0, KeyCode::Unknown});
 }
 
+void WindowX11GL::HandleWin32MouseRelease(const int posX, const int posY) {
+    mouseCanvasPos_ = MapWindowToCanvas(posX, posY);
+    native_->pendingEvents.push_back(InputEvent{
+        InputEvent::Kind::MouseRelease, mouseCanvasPos_, 0, KeyCode::Unknown});
+}
+
+void WindowX11GL::HandleWin32CancelMouseCapture() {
+    native_->pendingEvents.push_back(InputEvent{
+        InputEvent::Kind::MouseRelease, mouseCanvasPos_, 0, KeyCode::Unknown});
+}
+
 void WindowX11GL::HandleWin32MouseWheel(const int posX, const int posY, const int wheelDelta) {
     mouseCanvasPos_ = MapWindowToCanvas(posX, posY);
     native_->pendingEvents.push_back(InputEvent{
         InputEvent::Kind::MouseWheel, mouseCanvasPos_, wheelDelta, KeyCode::Unknown});
 }
 
-void WindowX11GL::HandleWin32KeyDown(const std::uintptr_t virtualKey, const bool isControlHeld) {
-    const KeyCode translatedCode = (isControlHeld && virtualKey == VK_F2)
-        ? KeyCode::ToggleCheatConsole
-        : TranslateVirtualKey(static_cast<WPARAM>(virtualKey));
+void WindowX11GL::HandleWin32KeyDown(const std::uintptr_t virtualKey,
+                                     const bool isControlHeld,
+                                     const bool isShiftHeld) {
+    KeyCode translatedCode = TranslateVirtualKey(static_cast<WPARAM>(virtualKey));
+    if (isControlHeld && virtualKey == VK_F2) {
+        translatedCode = KeyCode::ToggleCheatConsole;
+    } else if (isControlHeld && virtualKey == 'Z') {
+        translatedCode = isShiftHeld ? KeyCode::Redo : KeyCode::Undo;
+    } else if (isControlHeld && virtualKey == 'Y') {
+        translatedCode = KeyCode::Redo;
+    } else if (isControlHeld && virtualKey == 'C') {
+        translatedCode = KeyCode::Copy;
+    } else if (isControlHeld && virtualKey == 'V') {
+        translatedCode = KeyCode::Paste;
+    } else if (isControlHeld && virtualKey == 'D') {
+        translatedCode = KeyCode::Duplicate;
+    } else if (virtualKey == VK_DELETE) {
+        translatedCode = KeyCode::Delete;
+    }
     native_->pendingEvents.push_back(InputEvent{
         InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0, translatedCode, 0});
 }

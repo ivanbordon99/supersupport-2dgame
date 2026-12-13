@@ -1321,6 +1321,9 @@ void DrawCustomTileFloorGrid(
             const int tileV = gridV / kTileSubdivs;
             TileFloorKind activeKind =
                 tileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+            if (activeKind == TileFloorKind::EmptyVoid) {
+                continue;
+            }
             if (activeKind == TileFloorKind::InheritGlobal) {
                 activeKind = fallbackKind;
             }
@@ -1330,6 +1333,19 @@ void DrawCustomTileFloorGrid(
 
             const int subU = gridU % kTileSubdivs;
             const int subV = gridV % kTileSubdivs;
+            const bool hasNeighborPrevU = (tileU > 0) &&
+                (tileFloors[static_cast<std::size_t>(tileU - 1)][static_cast<std::size_t>(tileV)] != TileFloorKind::EmptyVoid);
+            const bool hasNeighborPrevV = (tileV > 0) &&
+                (tileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV - 1)] != TileFloorKind::EmptyVoid);
+            const bool hasNeighborNextU = (tileU + 1 < clampedU) &&
+                (tileFloors[static_cast<std::size_t>(tileU + 1)][static_cast<std::size_t>(tileV)] != TileFloorKind::EmptyVoid);
+            const bool hasNeighborNextV = (tileV + 1 < clampedV) &&
+                (tileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV + 1)] != TileFloorKind::EmptyVoid);
+            const bool isExposedOuterEdge =
+                (subU == 0 && !hasNeighborPrevU) ||
+                (subV == 0 && !hasNeighborPrevV) ||
+                (subU == kTileSubdivs - 1 && !hasNeighborNextU) ||
+                (subV == kTileSubdivs - 1 && !hasNeighborNextV);
             const int localU = subU / safeScale;
             const int localV = subV / safeScale;
             const bool isSeam = (subU == 0 || subV == 0);
@@ -1455,9 +1471,7 @@ void DrawCustomTileFloorGrid(
                     break;
                 }
                 case TileFloorKind::InheritGlobal: {
-                    const bool isOuterBorder = (gridU == 0 || gridV == 0 ||
-                                                gridU == spanU - 1 || gridV == spanV - 1);
-                    if (isOuterBorder) {
+                    if (isExposedOuterEdge) {
                         tileColor = ColorRGBA{58, 62, 74, 255};
                     } else if (isSeam) {
                         tileColor = ColorRGBA{128, 132, 142, 255};
@@ -1468,6 +1482,8 @@ void DrawCustomTileFloorGrid(
                     }
                     break;
                 }
+                case TileFloorKind::EmptyVoid:
+                    break;
             }
 
             const double centeredU = static_cast<double>(gridU) / static_cast<double>(kTileSubdivs) -
@@ -1478,11 +1494,13 @@ void DrawCustomTileFloorGrid(
             const int pxY = static_cast<int>(std::lround(originCenterY + (centeredU + centeredV) * stepY));
             canvas.PutPixel(pxX, pxY, tileColor);
             canvas.PutPixel(pxX + 1, pxY, tileColor);
-            if (drawBaseSlab && (gridU == spanU - 1 || gridV == spanV - 1)) {
-                // EN: Draw isometric slab thickness along the front perimeter
-                // ES: Dibuja el grosor de losa en el perímetro frontal
+            const bool isExposedFrontU = (subU == kTileSubdivs - 1 && !hasNeighborNextU);
+            const bool isExposedFrontV = (subV == kTileSubdivs - 1 && !hasNeighborNextV);
+            if (drawBaseSlab && (isExposedFrontU || isExposedFrontV)) {
+                // EN: Draw isometric slab thickness along every exposed front edge (including custom cell shapes)
+                // ES: Dibuja el grosor de losa en cada borde frontal expuesto (incluyendo formas personalizadas)
                 const int slabThicknessPx = 4 * safeScale;
-                const ColorRGBA slabCol = (gridU == spanU - 1)
+                const ColorRGBA slabCol = isExposedFrontU
                     ? ColorRGBA{78, 82, 96, 255}
                     : ColorRGBA{94, 98, 114, 255};
                 for (int slabZ = 1; slabZ <= slabThicknessPx; ++slabZ) {

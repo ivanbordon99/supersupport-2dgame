@@ -562,6 +562,56 @@ GameRenderer::GameRenderer()
     for (const PixelImage& frame : homeBedFrames_)        { atlasSourceSprites_.push_back(&frame); }
     for (const PixelImage& frame : homeBookshelfFrames_)  { atlasSourceSprites_.push_back(&frame); }
     for (const PixelImage& frame : homePlantFrames_)      { atlasSourceSprites_.push_back(&frame); }
+
+    // EN: Precompute each furniture frame's exact bottom floor-contact X anchor so sprites snap cleanly to grid corners
+    // ES: Precalcula el ancla X inferior exacta de cada sprite para alinear sus patas con las celdas isométricas
+    auto computeBottomFootNormX = [](const PixelImage& img) -> float {
+        if (!img.IsValid() || img.imageWidth <= 0 || img.imageHeight <= 0) {
+            return 0.5F;
+        }
+        int bottomY = -1;
+        for (int row = img.imageHeight - 1; row >= 0; --row) {
+            const std::size_t rowOff = static_cast<std::size_t>(row) * static_cast<std::size_t>(img.imageWidth);
+            for (int col = 0; col < img.imageWidth; ++col) {
+                if (img.pixelData[rowOff + static_cast<std::size_t>(col)].alpha > 24U) {
+                    bottomY = row;
+                    break;
+                }
+            }
+            if (bottomY >= 0) {
+                break;
+            }
+        }
+        if (bottomY < 0) {
+            return 0.5F;
+        }
+        const int minSampleRow = std::max(0, bottomY - 2);
+        double sumX = 0.0;
+        int sampleCount = 0;
+        for (int row = minSampleRow; row <= bottomY; ++row) {
+            const std::size_t rowOff = static_cast<std::size_t>(row) * static_cast<std::size_t>(img.imageWidth);
+            for (int col = 0; col < img.imageWidth; ++col) {
+                if (img.pixelData[rowOff + static_cast<std::size_t>(col)].alpha > 24U) {
+                    sumX += static_cast<double>(col) + 0.5;
+                    ++sampleCount;
+                }
+            }
+        }
+        if (sampleCount == 0) {
+            return 0.5F;
+        }
+        return std::clamp(static_cast<float>((sumX / static_cast<double>(sampleCount)) /
+                                             static_cast<double>(img.imageWidth)),
+                          0.10F, 0.90F);
+    };
+    for (std::size_t rotIdx = 0; rotIdx < 4U; ++rotIdx) {
+        homeDeskFootNormX_[rotIdx] = computeBottomFootNormX(homeDeskFrames_[rotIdx]);
+        homeLaptopFootNormX_[rotIdx] = computeBottomFootNormX(homeLaptopFrames_[rotIdx]);
+        homeChairFootNormX_[rotIdx] = computeBottomFootNormX(homeChairFrames_[rotIdx]);
+        homeBedFootNormX_[rotIdx] = computeBottomFootNormX(homeBedFrames_[rotIdx]);
+        homeBookshelfFootNormX_[rotIdx] = computeBottomFootNormX(homeBookshelfFrames_[rotIdx]);
+        homePlantFootNormX_[rotIdx] = computeBottomFootNormX(homePlantFrames_[rotIdx]);
+    }
     atlasSourceSprites_.push_back(&homeWallPanelU_);
     atlasSourceSprites_.push_back(&homeWallPanelV_);
     for (const PixelImage& wp : homeWallpaperPanels_)     { atlasSourceSprites_.push_back(&wp); }
@@ -822,7 +872,10 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
     };
     auto emitAtlasOrBlit = [&](const int atlasBaseId, const PixelImage& img,
                                const float destWLogical, const float destHLogical,
-                               const float anchorYLogical) {
+                               const float anchorXLogical, const float anchorYLogical,
+                               const float anchorNormX) {
+        const float leftLogical = anchorXLogical - destWLogical * anchorNormX;
+        const float topLogical = anchorYLogical - destHLogical;
         if (useHiRes && gpuHomeComposite_) {
             const float laptopBias = (objectKind == kHomePlacementLaptop) ? 0.35F : 0.0F;
             const float isoSum = static_cast<float>(placement.tileU + placement.tileV) +
@@ -831,8 +884,8 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
             const float objNdcZ = computeIsoNdcZ(isoSum);
             gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
                 atlasBaseId + static_cast<int>(frameIdx),
-                static_cast<float>(centerPt.posX) - destWLogical * 0.5F,
-                anchorYLogical - destHLogical,
+                leftLogical,
+                topLogical,
                 destWLogical,
                 destHLogical,
                 objectTint,
@@ -844,22 +897,29 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
             });
             return;
         }
-        const int destW = static_cast<int>(destWLogical * static_cast<float>(hiScale) + 0.5F);
-        const int destH = static_cast<int>(destHLogical * static_cast<float>(hiScale) + 0.5F);
-        canvas.BlitImageScaled(roomOriginX + centerPt.posX * hiScale - destW / 2,
-                               roomOriginY + static_cast<int>(anchorYLogical * static_cast<float>(hiScale)) - destH,
-                               destW, destH, img, false, objectTint);
+        const int destW = std::max(1, static_cast<int>(std::lround(destWLogical * static_cast<float>(hiScale))));
+        const int destH = std::max(1, static_cast<int>(std::lround(destHLogical * static_cast<float>(hiScale))));
+        const int drawX = roomOriginX + static_cast<int>(std::lround(leftLogical * static_cast<float>(hiScale)));
+        const int drawY = roomOriginY + static_cast<int>(std::lround(topLogical * static_cast<float>(hiScale)));
+        canvas.BlitImageScaled(drawX, drawY, destW, destH, img, false, objectTint);
     };
 
-    // EN: Fit sprite width exactly to the isometric footprint span (spanU + spanV) while preserving aspect ratio
-    // ES: Ajusta el ancho del sprite exactamente al rombo de celdas (spanU + spanV) manteniendo su proporción
-    auto drawFootprintFittedSprite = [&](const int atlasBaseId, const PixelImage& img) {
-        const double tileStepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+    // EN: Fit 2:1 isometric sprite base cleanly onto the room's grid footprint corners using exact bottom-foot anchor
+    // ES: Ajusta la base del sprite isométrico 2:1 a las esquinas de la huella usando su ancla inferior exacta
+    const double tileStepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+    const double tileStepY = kHomeFloorHalfSpanY / static_cast<double>(kHomeGridTiles);
+    const float isoYRatio = static_cast<float>((2.0 * tileStepY) / tileStepX);
+    auto drawFootprintFittedSprite = [&](const int atlasBaseId, const PixelImage& img,
+                                         const float footNormX, const float widthScale = 1.0F,
+                                         const float verticalLiftPx = 0.0F) {
         const float destWLogical = static_cast<float>(
-            static_cast<double>(footprint.spanU + footprint.spanV) * tileStepX);
-        const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
-                                   static_cast<float>(std::max(1, img.imageWidth));
-        emitAtlasOrBlit(atlasBaseId, img, destWLogical, destHLogical, static_cast<float>(frontCornerPt.posY));
+            static_cast<double>(footprint.spanU + footprint.spanV) * tileStepX) * widthScale;
+        const float destHLogical = ((static_cast<float>(img.imageHeight) * destWLogical) /
+                                    static_cast<float>(std::max(1, img.imageWidth))) * isoYRatio;
+        emitAtlasOrBlit(atlasBaseId, img, destWLogical, destHLogical,
+                        static_cast<float>(frontCornerPt.posX),
+                        static_cast<float>(frontCornerPt.posY) - verticalLiftPx,
+                        footNormX);
     };
 
     if (objectKind == static_cast<int>(HomeItemKind::ProDeskPc)) {
@@ -868,7 +928,7 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
                                   game.GetShopPreviewItemKind() == static_cast<int>(HomeItemKind::ProDeskPc));
         const PixelImage& img = homeDeskFrames_[frameIdx];
         if (img.IsValid()) {
-            drawFootprintFittedSprite(0, img);
+            drawFootprintFittedSprite(0, img, homeDeskFootNormX_[frameIdx], 1.0F);
         } else if (showProDesk) {
             PixelSprites::DrawHomeFurnitureItem(canvas, roomOriginX, roomOriginY,
                                                 HomeItemKind::ProDeskPc, game.GetAnimationClockSeconds());
@@ -879,21 +939,21 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
     if (objectKind == static_cast<int>(HomeItemKind::CozyBed)) {
         const PixelImage& img = homeBedFrames_[frameIdx];
         if (img.IsValid()) {
-            drawFootprintFittedSprite(12, img);
+            drawFootprintFittedSprite(12, img, homeBedFootNormX_[frameIdx], 1.0F);
             return;
         }
     }
     if (objectKind == static_cast<int>(HomeItemKind::Bookshelf)) {
         const PixelImage& img = homeBookshelfFrames_[frameIdx];
         if (img.IsValid()) {
-            drawFootprintFittedSprite(16, img);
+            drawFootprintFittedSprite(16, img, homeBookshelfFootNormX_[frameIdx], 1.0F);
             return;
         }
     }
     if (objectKind == static_cast<int>(HomeItemKind::PottedPlant)) {
         const PixelImage& img = homePlantFrames_[frameIdx];
         if (img.IsValid()) {
-            drawFootprintFittedSprite(20, img);
+            drawFootprintFittedSprite(20, img, homePlantFootNormX_[frameIdx], 0.90F, 1.0F);
             return;
         }
     }
@@ -907,12 +967,14 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
                                    placement.tileU < deskPos.tileU + deskFoot.spanU &&
                                    placement.tileV >= deskPos.tileV &&
                                    placement.tileV < deskPos.tileV + deskFoot.spanV);
-            const int laptopOffsetY = isOnDesk ? -12 : 4;
-            const float destWLogical = 14.0F;
-            const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
-                                       static_cast<float>(std::max(1, img.imageWidth));
+            const float destWLogical = 13.5F;
+            const float destHLogical = ((static_cast<float>(img.imageHeight) * destWLogical) /
+                                        static_cast<float>(std::max(1, img.imageWidth))) * isoYRatio;
+            const float anchorY = isOnDesk
+                ? static_cast<float>(centerPt.posY) - 19.0F
+                : static_cast<float>(frontCornerPt.posY) - 2.0F;
             emitAtlasOrBlit(4, img, destWLogical, destHLogical,
-                            static_cast<float>(centerPt.posY + laptopOffsetY));
+                            static_cast<float>(centerPt.posX), anchorY, homeLaptopFootNormX_[frameIdx]);
         } else {
             PixelSprites::DrawStarterLaptop(canvas, roomOriginX, roomOriginY, game.GetAnimationClockSeconds());
         }
@@ -921,10 +983,13 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
     if (objectKind == kHomePlacementChair) {
         const PixelImage& img = homeChairFrames_[frameIdx];
         if (img.IsValid()) {
-            const float destWLogical = 19.0F;
+            const float destWLogical = static_cast<float>(1.42 * tileStepX);
             const float destHLogical = (static_cast<float>(img.imageHeight) * destWLogical) /
                                        static_cast<float>(std::max(1, img.imageWidth));
-            emitAtlasOrBlit(8, img, destWLogical, destHLogical, static_cast<float>(centerPt.posY + 4));
+            emitAtlasOrBlit(8, img, destWLogical, destHLogical,
+                            static_cast<float>(frontCornerPt.posX),
+                            static_cast<float>(frontCornerPt.posY) - 2.0F,
+                            homeChairFootNormX_[frameIdx]);
         }
         return;
     }
@@ -1409,15 +1474,15 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             if (const PixelImage* customImg = game.GetCustomSpriteImage(customObj.spriteId)) {
                 const int hiScale = isHiRes ? 2 : 1;
                 const HomeFootprint singleTile{1, 1};
-                const PointInt centerPt = IsoFootprintToRoomCenter(
-                    customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
                 const PointInt frontCornerPt = IsoFootprintToFrontCorner(
                     customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
-                const int destW = std::clamp(
-                    (customImg->imageWidth * customObj.scalePercent) / 100, 18, 48) * hiScale;
-                const int destH = std::max(18 * hiScale,
-                    (destW * customImg->imageHeight) / std::max(1, customImg->imageWidth));
-                const int drawX = roomOriginX * hiScale + centerPt.posX * hiScale - destW / 2;
+                const double tileStepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+                const float cellSpanW = static_cast<float>(2.0 * tileStepX);
+                const float scaledW = std::clamp(
+                    (cellSpanW * static_cast<float>(customObj.scalePercent)) / 100.0F, 14.0F, cellSpanW * 1.4F);
+                const int destW = std::max(1, static_cast<int>(std::lround(scaledW * static_cast<float>(hiScale))));
+                const int destH = std::max(1, (destW * customImg->imageHeight) / std::max(1, customImg->imageWidth));
+                const int drawX = roomOriginX * hiScale + frontCornerPt.posX * hiScale - destW / 2;
                 const int drawY = roomOriginY * hiScale + frontCornerPt.posY * hiScale - destH;
                 canvas.BlitImageScaled(drawX, drawY, destW, destH, *customImg,
                                        (customObj.rotationStep & 1) != 0, customObj.tintColor);
@@ -2292,6 +2357,9 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     // ES: Superpone sprites personalizados y tintes de Color Swap sobre los rombos isométricos del suelo
     for (int tileU = 0; tileU < gridW; ++tileU) {
         for (int tileV = 0; tileV < gridD; ++tileV) {
+            if (game.GetHomeTileFloor(tileU, tileV) == TileFloorKind::EmptyVoid) {
+                continue;
+            }
             const int tileSpriteId = game.GetHomeCustomTileSprite(tileU, tileV);
             const ColorRGBA tileTint = game.GetHomeTileTint(tileU, tileV);
             const bool hasTint = (tileTint.red != 255 || tileTint.green != 255 || tileTint.blue != 255);
@@ -2337,15 +2405,33 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         // EN: Render crisp 2x isometric tile grid on the floor beneath objects and highlight active tile/edge
         // ES: Renderiza la cuadrícula isométrica nítida a 2x sobre el suelo y resalta la celda o borde activo
         if (game.GetScreenState() != GameScreenState::RoomBuilder || game.IsBuilderGridVisible()) {
+            // EN: Subtle reference grid across empty cells plus crisp outline over active floor cells
+            // ES: Grilla de referencia sutil en celdas vacías y contorno nítido en celdas de piso activas
             for (int lineIdx = 0; lineIdx <= gridW; ++lineIdx) {
                 const PointInt uStart = isoVertexHiRes(lineIdx, 0);
                 const PointInt uEnd = isoVertexHiRes(lineIdx, gridD);
-                homeRoomCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{96, 192, 234, 130});
+                homeRoomCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{72, 138, 178, 65});
             }
             for (int lineIdx = 0; lineIdx <= gridD; ++lineIdx) {
                 const PointInt vStart = isoVertexHiRes(0, lineIdx);
                 const PointInt vEnd = isoVertexHiRes(gridW, lineIdx);
-                homeRoomCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{96, 192, 234, 130});
+                homeRoomCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{72, 138, 178, 65});
+            }
+            for (int tileU = 0; tileU < gridW; ++tileU) {
+                for (int tileV = 0; tileV < gridD; ++tileV) {
+                    if (game.GetHomeTileFloor(tileU, tileV) == TileFloorKind::EmptyVoid) {
+                        continue;
+                    }
+                    const PointInt pTop = isoVertexHiRes(tileU, tileV);
+                    const PointInt pRight = isoVertexHiRes(tileU + 1, tileV);
+                    const PointInt pBot = isoVertexHiRes(tileU + 1, tileV + 1);
+                    const PointInt pLeft = isoVertexHiRes(tileU, tileV + 1);
+                    constexpr ColorRGBA kActiveCellGrid{96, 192, 234, 145};
+                    homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kActiveCellGrid);
+                    homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kActiveCellGrid);
+                    homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kActiveCellGrid);
+                    homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kActiveCellGrid);
+                }
             }
         }
         if (editMode && heldObject >= 0) {
@@ -2373,10 +2459,22 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 const PointInt pRight = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY);
                 const PointInt pBot = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY + 1);
                 const PointInt pLeft = isoVertexHiRes(hoveredTile.posX, hoveredTile.posY + 1);
-                homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kSnesGlobeSpecular);
-                homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
-                homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
-                homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
+                ColorRGBA hoverOutline = kSnesGlobeSpecular;
+                if (game.GetHomeBuildCategory() == HomeBuildCategory::FloorTiles) {
+                    const TileFloorKind selTile = game.GetSelectedTileFloor();
+                    const TileFloorKind curCell = game.GetHomeTileFloor(hoveredTile.posX, hoveredTile.posY);
+                    if (selTile == TileFloorKind::InheritGlobal) {
+                        hoverOutline = ColorRGBA{74, 222, 128, 255}; // Green: place floor cell
+                    } else if (selTile == TileFloorKind::EmptyVoid) {
+                        hoverOutline = ColorRGBA{248, 113, 113, 255}; // Red: remove floor cell
+                    } else if (curCell == TileFloorKind::EmptyVoid) {
+                        hoverOutline = ColorRGBA{239, 68, 68, 200}; // Red warning: needs floor cell first
+                    }
+                }
+                homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, hoverOutline);
+                homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, hoverOutline);
+                homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, hoverOutline);
+                homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, hoverOutline);
             } else if (game.HasWallDragLine()) {
                 // EN: Render live orthogonal wall preview from point A to point B at 2x resolution
                 // ES: Renderiza la vista previa ortogonal en vivo desde el punto A al punto B a 2x
@@ -3094,7 +3192,8 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 ColorRGBA{196, 84, 62, 255},   // StadiumTrack
                 ColorRGBA{58, 62, 72, 255},    // AsphaltRoad
                 ColorRGBA{56, 156, 214, 255},  // WaterPool
-                ColorRGBA{140, 144, 152, 255}  // InheritGlobal
+                ColorRGBA{140, 144, 152, 255}, // InheritGlobal (Floor Cell)
+                ColorRGBA{220, 68, 68, 255}    // EmptyVoid (Remove Cell)
             }};
             // EN: 2-column compact tile grid so indoor & outdoor terrain tiles fit cleanly
             // ES: Grilla compacta de 2 columnas para que quepan baldosas de interior y exterior
@@ -3846,6 +3945,22 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
                     });
                 }
             } else if (activeCat == HomeBuildCategory::FloorTiles) {
+                // EN: Dedicated Floor Cell placement / removal bar directly above tile styles
+                // ES: Barra dedicada para colocar / quitar celdas de piso arriba de las baldosas
+                drawSimsBtn(RectInt{catX, gridTopY, 88, 15},
+                            PickLangText(lang, "+ CELDA", "+ CELL"),
+                            UiHitTargetKind::HomeBuildSelectTool, 10,
+                            game.GetSelectedTileFloor() == TileFloorKind::InheritGlobal, true,
+                            PickLangText(lang, "Colocar celdas de piso donde iran baldosas (clic largo)",
+                                         "Place floor cells for tiles (long click)"));
+                drawSimsBtn(RectInt{catX + 92, gridTopY, 88, 15},
+                            PickLangText(lang, "- CELDA", "- CELL"),
+                            UiHitTargetKind::HomeBuildSelectTool, 11,
+                            game.GetSelectedTileFloor() == TileFloorKind::EmptyVoid, true,
+                            PickLangText(lang, "Quitar celdas de piso (clic largo)",
+                                         "Remove floor cells (long click)"));
+                gridTopY += 18;
+
                 const auto catalog = GetTileFloorCatalog();
                 struct TileThumbSpec { ColorRGBA base; ColorRGBA hi; ColorRGBA lo; int pat; };
                 const std::array<TileThumbSpec, kTileFloorKindCount> kTileSpecs = {{
@@ -3859,19 +3974,28 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
                     {ColorRGBA{196, 84, 62, 255},   ColorRGBA{242, 242, 242, 255}, ColorRGBA{156, 62, 46, 255},  2},
                     {ColorRGBA{58, 62, 72, 255},    ColorRGBA{234, 196, 64, 255},  ColorRGBA{40, 44, 52, 255},   4},
                     {ColorRGBA{56, 156, 214, 255},  ColorRGBA{136, 216, 248, 255}, ColorRGBA{38, 120, 176, 255}, 3},
-                    {ColorRGBA{140, 144, 152, 255}, ColorRGBA{164, 168, 176, 255}, ColorRGBA{112, 116, 124, 255},1}
+                    {ColorRGBA{140, 144, 152, 255}, ColorRGBA{164, 168, 176, 255}, ColorRGBA{112, 116, 124, 255},1},
+                    {ColorRGBA{36, 46, 72, 255},    ColorRGBA{248, 113, 113, 255}, ColorRGBA{22, 30, 50, 255},   0}
                 }};
                 for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
                     const int colIdx = static_cast<int>(idx % 4U);
                     const int rowIdx = static_cast<int>(idx / 4U);
                     const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
                     const std::string_view title = PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn);
+                    const TileFloorKind tileKind = catalog[idx].tileKind;
                     drawThumbCard(cardRect, title,
-                                  game.GetSelectedTileFloor() == catalog[idx].tileKind,
+                                  game.GetSelectedTileFloor() == tileKind,
                                   UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx),
-                                  [&, idx](const int tx, const int ty) {
+                                  [&, idx, tileKind](const int tx, const int ty) {
                         const auto& sp = kTileSpecs[idx];
                         drawIsoDiamondThumb(tx, ty, sp.base, sp.hi, sp.lo, sp.pat);
+                        if (tileKind == TileFloorKind::InheritGlobal) {
+                            canvas.FillRect(RectInt{tx + 8, ty + 5, 4, 10}, ColorRGBA{34, 197, 94, 255});
+                            canvas.FillRect(RectInt{tx + 5, ty + 8, 10, 4}, ColorRGBA{34, 197, 94, 255});
+                        } else if (tileKind == TileFloorKind::EmptyVoid) {
+                            canvas.DrawLine(tx + 5, ty + 5, tx + 14, ty + 14, ColorRGBA{248, 113, 113, 255});
+                            canvas.DrawLine(tx + 14, ty + 5, tx + 5, ty + 14, ColorRGBA{248, 113, 113, 255});
+                        }
                     });
                 }
             } else {

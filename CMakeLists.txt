@@ -40,6 +40,7 @@ set(APP_SOURCES
 
 add_executable(pixel_support_desk ${APP_SOURCES})
 target_include_directories(pixel_support_desk PRIVATE include)
+target_include_directories(pixel_support_desk SYSTEM PRIVATE third_party/stb)
 
 if(WIN32)
     # EN: Link standard Win32 OpenGL, windowing, and multimedia audio libraries (no external DLLs needed)
@@ -72,9 +73,42 @@ add_custom_command(TARGET pixel_support_desk POST_BUILD
         "$<TARGET_FILE_DIR:pixel_support_desk>/assets"
 )
 
+set(BUILDER_SOURCES
+    ${CORE_SOURCES}
+    src/PaletteShader.cpp
+    src/WindowX11GL.cpp
+    src/builder_main.cpp
+)
+
+add_executable(place_builder ${BUILDER_SOURCES})
+target_include_directories(place_builder PRIVATE include)
+target_include_directories(place_builder SYSTEM PRIVATE third_party/stb)
+
+if(WIN32)
+    target_link_libraries(place_builder PRIVATE opengl32 gdi32 user32 winmm)
+    if(MSVC)
+        target_compile_options(place_builder PRIVATE /W4 /utf-8)
+        set_target_properties(place_builder PROPERTIES WIN32_EXECUTABLE TRUE)
+        target_link_options(place_builder PRIVATE /ENTRY:mainCRTStartup)
+    else()
+        target_compile_options(place_builder PRIVATE -Wall -Wextra -Wpedantic)
+        target_link_options(place_builder PRIVATE -mwindows -static-libgcc -static-libstdc++)
+    endif()
+else()
+    target_link_libraries(place_builder PRIVATE X11::X11 OpenGL::GL ZLIB::ZLIB Threads::Threads)
+    target_compile_options(place_builder PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_custom_command(TARGET place_builder POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:place_builder>/assets"
+)
+
 enable_testing()
 add_executable(test_suite ${CORE_SOURCES} tests/test_game.cpp)
 target_include_directories(test_suite PRIVATE include)
+target_include_directories(test_suite SYSTEM PRIVATE third_party/stb)
 if(WIN32)
     target_link_libraries(test_suite PRIVATE opengl32 gdi32 user32 winmm)
     if(MSVC)

@@ -292,10 +292,12 @@ struct HomeFootprint {
         case 0: // WovenRug
             return HomeFootprint{3, 3};
         case 1: // NightWindow
-        case 2: // Bookshelf
             return rotatedQuarter ? HomeFootprint{2, 1} : HomeFootprint{1, 2};
-        case 3: // ProDeskPc
-        case 4: // CozyBed
+        case 2: // Bookshelf (long face along +U at rot 0/2, +V at rot 1/3)
+            return rotatedQuarter ? HomeFootprint{1, 2} : HomeFootprint{2, 1};
+        case 3: // ProDeskPc (1x3 depth-by-width desk)
+            return rotatedQuarter ? HomeFootprint{3, 1} : HomeFootprint{1, 3};
+        case 4: // CozyBed (2x3)
             return rotatedQuarter ? HomeFootprint{3, 2} : HomeFootprint{2, 3};
         default: // PottedPlant, Laptop, OfficeChair
             return HomeFootprint{1, 1};
@@ -306,12 +308,12 @@ struct HomeFootprint {
     return {{
         {3, 3, 0}, // 0: WovenRug (3x3)
         {0, 3, 0}, // 1: NightWindow (1x2)
-        {4, 0, 0}, // 2: Bookshelf (1x2)
-        {1, 1, 0}, // 3: ProDeskPc (2x3)
+        {4, 0, 0}, // 2: Bookshelf (2x1)
+        {1, 1, 0}, // 3: ProDeskPc (1x3)
         {1, 5, 0}, // 4: CozyBed (2x3)
         {6, 2, 0}, // 5: PottedPlant (1x1)
         {1, 2, 0}, // 6: Laptop (1x1, centered on desk)
-        {3, 2, 0}, // 7: OfficeChair (1x1, in front of desk)
+        {2, 2, 0}, // 7: OfficeChair (1x1, in front of desk)
         {4, 3, 0}  // 8: Custom Character (1x1, standing in room)
     }};
 }
@@ -387,10 +389,11 @@ enum class TileFloorKind : std::uint8_t {
     GrassTurf = 7,
     StadiumTrack = 8,
     AsphaltRoad = 9,
-    WaterPool = 10
+    WaterPool = 10,
+    EmptyVoid = 11
 };
 
-inline constexpr std::size_t kTileFloorKindCount = 11;
+inline constexpr std::size_t kTileFloorKindCount = 12;
 
 // EN: Active tool category in House Build Mode
 // ES: Categoría de herramienta activa en el Modo Construcción de Casa
@@ -547,7 +550,8 @@ struct TileFloorCatalogItem {
         {TileFloorKind::StadiumTrack,  "Cancha/Pista", "Track/Court", 18},
         {TileFloorKind::AsphaltRoad,   "Asfalto",      "Asphalt",     14},
         {TileFloorKind::WaterPool,     "Agua/Fuente",  "Water/Pool",  22},
-        {TileFloorKind::InheritGlobal, "Base Gris",    "Base Floor",  0}
+        {TileFloorKind::InheritGlobal, "Celda Piso",   "Floor Cell",  0},
+        {TileFloorKind::EmptyVoid,     "Quitar Celda", "Remove Cell", 0}
     }};
 }
 

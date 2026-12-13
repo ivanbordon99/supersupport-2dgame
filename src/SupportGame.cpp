@@ -1410,6 +1410,9 @@ void SupportGame::NewStandaloneBuilderFile() {
     undoStack_.clear();
     redoStack_.clear();
     hasActivePaintStroke_ = false;
+    hasActiveEditToolStroke_ = false;
+    editStrokeTarget_ = EditStrokeTargetKind::None;
+    editStrokeAppliedCount_ = 0;
     builderSceneData_ = CaptureActiveRoomSceneData();
     isHomeBuildMode_ = true;
     isHomeEditMode_ = false;
@@ -1628,6 +1631,11 @@ void SupportGame::ToggleHomeEditMode() {
         isHomeBuildMode_ = false;
         isHomeObjectsDrawerOpen_ = false;
     }
+    hasActivePaintStroke_ = false;
+    hasWallDragLine_ = false;
+    hasActiveEditToolStroke_ = false;
+    editStrokeTarget_ = EditStrokeTargetKind::None;
+    editStrokeAppliedCount_ = 0;
     selectedEditObject_ = -1;
     SetFeedback(std::string(isHomeEditMode_
         ? PickLangText(language_,
@@ -2079,6 +2087,11 @@ void SupportGame::ToggleHomeBuildMode() {
         isHomeObjectsDrawerOpen_ = false;
         selectedEditObject_ = -1;
     }
+    hasActivePaintStroke_ = false;
+    hasWallDragLine_ = false;
+    hasActiveEditToolStroke_ = false;
+    editStrokeTarget_ = EditStrokeTargetKind::None;
+    editStrokeAppliedCount_ = 0;
     SetFeedback(std::string(isHomeBuildMode_
         ? PickLangText(language_,
                        "Modo Construcción activo: agrega paredes, columnas, ventanas, puertas, tapiz y baldosas!",
@@ -2236,21 +2249,22 @@ void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOff
     hoveredBuildEdge_ = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, requireExistingWall, targetFloorPlaneOnly);
 }
 
-void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY) {
-    if (!isHomeBuildMode_) {
-        return;
-    }
-    UpdateHomeBuildCursor(roomOffsetX, roomOffsetY);
+bool SupportGame::ApplyHomeBuildToTile(const int rawTileU, const int rawTileV, const bool isDragContinuation) {
+    const int tileU = std::clamp(rawTileU, 0, homeGridWidth_ - 1);
+    const int tileV = std::clamp(rawTileV, 0, homeGridDepth_ - 1);
 
     if (homeBuildCategory_ == HomeBuildCategory::CustomSprites) {
-        const int tileU = std::clamp(hoveredBuildTile_.posX, 0, homeGridWidth_ - 1);
-        const int tileV = std::clamp(hoveredBuildTile_.posY, 0, homeGridDepth_ - 1);
         if (selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FreeObject) {
             if (selectedCustomSpriteId_ <= 0) {
-                SetFeedback(std::string(PickLangText(language_,
-                    "Primero agrega o selecciona una imagen sprite.",
-                    "Add or select a sprite image first.")), false);
-                return;
+                if (!isDragContinuation) {
+                    SetFeedback(std::string(PickLangText(language_,
+                        "Primero agrega o selecciona una imagen sprite.",
+                        "Add or select a sprite image first.")), false);
+                }
+                return false;
+            }
+            if (isDragContinuation && FindCustomSpriteObjectAtTile(tileU, tileV) >= 0) {
+                return false;
             }
             CustomSpriteObjectPlacement placement{};
             placement.spriteId = selectedCustomSpriteId_;
@@ -2260,14 +2274,116 @@ void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY)
             customSpriteObjects_.push_back(placement);
             selectedCustomObjectIndex_ = static_cast<int>(customSpriteObjects_.size()) - 1;
             SetFeedback(std::string(PickLangText(language_, "Sprite de objeto colocado!", "Object sprite placed!")), true);
-            return;
+            return true;
         }
         if (selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FloorTile) {
-            homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = selectedCustomSpriteId_;
-            homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = GetSelectedBuilderColor();
+            if (homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] ==
+                TileFloorKind::EmptyVoid) {
+                if (!isDragContinuation) {
+                    SetFeedback(std::string(PickLangText(language_,
+                        "Error: primero coloca una celda de piso aquí.",
+                        "Error: place a floor cell here first.")), false);
+                }
+                return false;
+            }
+            int& customTileRef = homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+            ColorRGBA& tintRef = homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+            const ColorRGBA activeTint = GetSelectedBuilderColor();
+            if (customTileRef == selectedCustomSpriteId_ &&
+                tintRef.red == activeTint.red && tintRef.green == activeTint.green &&
+                tintRef.blue == activeTint.blue && tintRef.alpha == activeTint.alpha) {
+                return false;
+            }
+            customTileRef = selectedCustomSpriteId_;
+            tintRef = activeTint;
             SetFeedback(std::string(PickLangText(language_,
                 selectedCustomSpriteId_ > 0 ? "Sprite de suelo aplicado!" : "Sprite de suelo limpiado!",
                 selectedCustomSpriteId_ > 0 ? "Floor sprite applied!" : "Floor sprite cleared!")), true);
+            return true;
+        }
+        return false;
+    }
+
+    if (homeBuildCategory_ == HomeBuildCategory::FloorTiles) {
+        TileFloorKind& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+        int& customTileRef = homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+        ColorRGBA& tintRef = homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+        const ColorRGBA activeTint = GetSelectedBuilderColor();
+
+        if (selectedTileFloor_ == TileFloorKind::EmptyVoid) {
+            if (cellRef == TileFloorKind::EmptyVoid && customTileRef == 0) {
+                return false;
+            }
+            cellRef = TileFloorKind::EmptyVoid;
+            customTileRef = 0;
+            tintRef = ColorRGBA{255, 255, 255, 255};
+            SetFeedback(std::string(PickLangText(language_, "Celda de piso quitada!", "Floor cell removed!")), true);
+            return true;
+        }
+        if (selectedTileFloor_ == TileFloorKind::InheritGlobal) {
+            if (cellRef == TileFloorKind::InheritGlobal && customTileRef == 0 &&
+                tintRef.red == activeTint.red && tintRef.green == activeTint.green &&
+                tintRef.blue == activeTint.blue && tintRef.alpha == activeTint.alpha) {
+                return false;
+            }
+            cellRef = TileFloorKind::InheritGlobal;
+            customTileRef = 0;
+            tintRef = activeTint;
+            SetFeedback(std::string(PickLangText(language_, "Celda de piso colocada!", "Floor cell placed!")), true);
+            return true;
+        }
+        if (cellRef == TileFloorKind::EmptyVoid) {
+            if (!isDragContinuation) {
+                SetFeedback(std::string(PickLangText(language_,
+                    "Error: primero coloca una celda de piso aquí.",
+                    "Error: place a floor cell here first.")), false);
+            }
+            return false;
+        }
+        if (cellRef == selectedTileFloor_ && customTileRef == 0 &&
+            tintRef.red == activeTint.red && tintRef.green == activeTint.green &&
+            tintRef.blue == activeTint.blue && tintRef.alpha == activeTint.alpha) {
+            return false;
+        }
+        int tilePrice = 0;
+        std::string_view tileTitle = "Baldosa";
+        for (const auto& entry : GetTileFloorCatalog()) {
+            if (entry.tileKind == selectedTileFloor_) {
+                tilePrice = entry.priceDollars;
+                tileTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
+                break;
+            }
+        }
+        if (!IsFreeConstructionActive()) {
+            if (playerMoney_ < tilePrice) {
+                SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
+                                std::to_string(tilePrice) + " (" + std::string(tileTitle) + ").",
+                            false);
+                return false;
+            }
+            playerMoney_ -= tilePrice;
+        }
+        cellRef = selectedTileFloor_;
+        customTileRef = 0;
+        tintRef = activeTint;
+        SetFeedback(std::string(tileTitle) +
+                        std::string(PickLangText(language_, " colocada!", " placed!")),
+                    true);
+        return true;
+    }
+    return false;
+}
+
+void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY) {
+    if (!isHomeBuildMode_) {
+        return;
+    }
+    UpdateHomeBuildCursor(roomOffsetX, roomOffsetY);
+
+    if (homeBuildCategory_ == HomeBuildCategory::CustomSprites) {
+        if (selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FreeObject ||
+            selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FloorTile) {
+            (void)ApplyHomeBuildToTile(hoveredBuildTile_.posX, hoveredBuildTile_.posY, false);
             return;
         }
         if (selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::ReplaceHomeObject) {
@@ -2316,37 +2432,7 @@ void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY)
     }
 
     if (homeBuildCategory_ == HomeBuildCategory::FloorTiles) {
-        const int tileU = std::clamp(hoveredBuildTile_.posX, 0, homeGridWidth_ - 1);
-        const int tileV = std::clamp(hoveredBuildTile_.posY, 0, homeGridDepth_ - 1);
-        TileFloorKind& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
-        int& customTileRef = homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
-        if (cellRef == selectedTileFloor_ && customTileRef == 0) {
-            return;
-        }
-        int tilePrice = 0;
-        std::string_view tileTitle = "Baldosa";
-        for (const auto& entry : GetTileFloorCatalog()) {
-            if (entry.tileKind == selectedTileFloor_) {
-                tilePrice = entry.priceDollars;
-                tileTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
-                break;
-            }
-        }
-        if (!IsFreeConstructionActive()) {
-            if (playerMoney_ < tilePrice) {
-                SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                                std::to_string(tilePrice) + " (" + std::string(tileTitle) + ").",
-                            false);
-                return;
-            }
-            playerMoney_ -= tilePrice;
-        }
-        cellRef = selectedTileFloor_;
-        customTileRef = 0;
-        homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = GetSelectedBuilderColor();
-        SetFeedback(std::string(tileTitle) +
-                        std::string(PickLangText(language_, " colocada!", " placed!")),
-                    true);
+        (void)ApplyHomeBuildToTile(hoveredBuildTile_.posX, hoveredBuildTile_.posY, false);
         return;
     }
 
@@ -2461,6 +2547,63 @@ void SupportGame::ApplyHomeBuildFillAll() {
         return;
     }
     if (homeBuildCategory_ == HomeBuildCategory::FloorTiles) {
+        const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
+        if (selectedTileFloor_ == TileFloorKind::EmptyVoid) {
+            int clearedCount = 0;
+            for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
+                for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
+                    auto& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+                    if (cellRef != TileFloorKind::EmptyVoid) {
+                        cellRef = TileFloorKind::EmptyVoid;
+                        homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = 0;
+                        homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = ColorRGBA{255, 255, 255, 255};
+                        ++clearedCount;
+                    }
+                }
+            }
+            if (clearedCount > 0) {
+                CommitImmediateRoomCommand(beforeState, "Clear Floor Cells");
+                SetFeedback(std::string(PickLangText(language_,
+                    "Todas las celdas quitadas! Dibuja tus celdas de piso.",
+                    "All floor cells cleared! Paint your floor cells.")), true);
+            }
+            return;
+        }
+        if (selectedTileFloor_ == TileFloorKind::InheritGlobal) {
+            int voidCount = 0;
+            for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
+                for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
+                    if (homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] ==
+                        TileFloorKind::EmptyVoid) {
+                        ++voidCount;
+                    }
+                }
+            }
+            int changedCount = 0;
+            for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
+                for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
+                    auto& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+                    if (voidCount > 0) {
+                        if (cellRef == TileFloorKind::EmptyVoid) {
+                            cellRef = TileFloorKind::InheritGlobal;
+                            ++changedCount;
+                        }
+                    } else if (cellRef != TileFloorKind::InheritGlobal ||
+                               homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] != 0) {
+                        cellRef = TileFloorKind::InheritGlobal;
+                        homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = 0;
+                        ++changedCount;
+                    }
+                }
+            }
+            if (changedCount > 0) {
+                CommitImmediateRoomCommand(beforeState, "Fill Floor Cells");
+                SetFeedback(std::string(PickLangText(language_,
+                    "Celdas de piso completadas!", "All floor cells placed!")), true);
+            }
+            return;
+        }
+
         int unitPrice = 0;
         for (const auto& entry : GetTileFloorCatalog()) {
             if (entry.tileKind == selectedTileFloor_) {
@@ -2471,7 +2614,9 @@ void SupportGame::ApplyHomeBuildFillAll() {
         int changedCount = 0;
         for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
             for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
-                if (homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] != selectedTileFloor_) {
+                const TileFloorKind curKind =
+                    homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+                if (curKind != TileFloorKind::EmptyVoid && curKind != selectedTileFloor_) {
                     ++changedCount;
                 }
             }
@@ -2492,9 +2637,16 @@ void SupportGame::ApplyHomeBuildFillAll() {
             }
             playerMoney_ -= totalCost;
         }
-        for (auto& tileCol : homeTileFloors_) {
-            tileCol.fill(selectedTileFloor_);
+        for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
+            for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
+                auto& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+                if (cellRef != TileFloorKind::EmptyVoid) {
+                    cellRef = selectedTileFloor_;
+                    homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = 0;
+                }
+            }
         }
+        CommitImmediateRoomCommand(beforeState, "Fill Floor Tiles");
         SetFeedback(std::string(PickLangText(language_, "Piso completo renovado!", "Full floor tiled!")), true);
         return;
     }
@@ -2798,12 +2950,13 @@ void SupportGame::CommitImmediateRoomCommand(const IsoRoomSceneData& beforeState
 }
 
 bool SupportGame::IsOrthogonalWallDragToolActive() const noexcept {
-    // EN: Orthogonal point-A-to-point-B row dragging applies to full walls, half walls, and wall removal
-    // ES: El arrastre ortogonal de punto A a punto B aplica a paredes completas, medias paredes y quitar pared
+    // EN: Orthogonal point-A-to-point-B row dragging applies to full walls, half walls, columns, and wall removal
+    // ES: El arrastre ortogonal de punto A a punto B aplica a paredes completas, medias paredes, columnas y quitar pared
     return isHomeBuildMode_ &&
            homeBuildCategory_ == HomeBuildCategory::Structure &&
            (selectedWallTool_ == WallSegmentKind::SolidWall ||
             selectedWallTool_ == WallSegmentKind::HalfWall ||
+            selectedWallTool_ == WallSegmentKind::ColumnWall ||
             selectedWallTool_ == WallSegmentKind::None);
 }
 
@@ -2942,6 +3095,40 @@ void SupportGame::BeginPaintStroke() {
     wallDragInitialEdge_ = HomeWallEdgeTarget{};
 }
 
+namespace {
+
+// EN: Integer Bresenham line traversal across isometric grid tiles for gap-free drag strokes
+// ES: Recorrido entero de línea Bresenham sobre celdas isométricas para trazos continuos sin huecos
+template <typename VisitFn>
+void ForEachGridTileOnLine(const PointInt fromTile, const PointInt toTile, VisitFn&& visit) {
+    int x0 = fromTile.posX;
+    int y0 = fromTile.posY;
+    const int x1 = toTile.posX;
+    const int y1 = toTile.posY;
+    const int dx = std::abs(x1 - x0);
+    const int sx = (x0 < x1) ? 1 : -1;
+    const int dy = -std::abs(y1 - y0);
+    const int sy = (y0 < y1) ? 1 : -1;
+    int err = dx + dy;
+    while (true) {
+        visit(x0, y0);
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+        const int e2 = 2 * err;
+        if (e2 >= dy) {
+            err += dy;
+            x0 += sx;
+        }
+        if (e2 <= dx) {
+            err += dx;
+            y0 += sy;
+        }
+    }
+}
+
+} // namespace
+
 void SupportGame::ContinuePaintStrokeAt(const int roomOffsetX, const int roomOffsetY) {
     if (!hasActivePaintStroke_ || !isHomeBuildMode_) {
         return;
@@ -2966,12 +3153,26 @@ void SupportGame::ContinuePaintStrokeAt(const int roomOffsetX, const int roomOff
          (selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FreeObject ||
           selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::FloorTile));
     if (isTileTarget) {
-        if (hoveredBuildTile_.posX == lastStrokeTile_.posX &&
-            hoveredBuildTile_.posY == lastStrokeTile_.posY) {
+        const PointInt targetTile{
+            std::clamp(hoveredBuildTile_.posX, 0, homeGridWidth_ - 1),
+            std::clamp(hoveredBuildTile_.posY, 0, homeGridDepth_ - 1)};
+        if (lastStrokeTile_.posX < 0) {
+            lastStrokeTile_ = targetTile;
+            (void)ApplyHomeBuildToTile(targetTile.posX, targetTile.posY, false);
             return;
         }
-        lastStrokeTile_ = hoveredBuildTile_;
-        ApplyHomeBuildAt(roomOffsetX, roomOffsetY);
+        if (targetTile.posX == lastStrokeTile_.posX &&
+            targetTile.posY == lastStrokeTile_.posY) {
+            return;
+        }
+        const PointInt previousTile = lastStrokeTile_;
+        lastStrokeTile_ = targetTile;
+        ForEachGridTileOnLine(previousTile, targetTile, [&](const int tileU, const int tileV) {
+            if (tileU == previousTile.posX && tileV == previousTile.posY) {
+                return;
+            }
+            (void)ApplyHomeBuildToTile(tileU, tileV, true);
+        });
         return;
     }
     if (!hoveredBuildEdge_.isValid) {
@@ -3010,6 +3211,405 @@ void SupportGame::EndPaintStroke() {
     CommitImmediateRoomCommand(paintStrokeBeforeState_, "Paint Stroke");
 }
 
+void SupportGame::BeginEditToolStroke() {
+    if (!isHomeEditMode_ || !IsDragCapableEditTool()) {
+        return;
+    }
+    hasActiveEditToolStroke_ = true;
+    editStrokeTarget_ = EditStrokeTargetKind::None;
+    editStrokeAppliedCount_ = 0;
+    paintStrokeBeforeState_ = CaptureActiveRoomSceneData();
+    lastStrokeTile_ = PointInt{-1, -1};
+    lastStrokeEdge_ = HomeWallEdgeTarget{};
+}
+
+bool SupportGame::DeleteBuilderElementAtTileOrWall(const int roomOffsetX,
+                                                   const int roomOffsetY,
+                                                   const bool isDragContinuation) {
+    const PointInt tile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
+    const PointInt clampedTile{
+        std::clamp(tile.posX, 0, homeGridWidth_ - 1),
+        std::clamp(tile.posY, 0, homeGridDepth_ - 1)};
+
+    auto deleteCustomSpriteAtTile = [&](const int tileU, const int tileV) -> bool {
+        bool removedAny = false;
+        int customIdx = FindCustomSpriteObjectAtTile(tileU, tileV);
+        while (customIdx >= 0) {
+            customSpriteObjects_.erase(customSpriteObjects_.begin() + customIdx);
+            if (selectedCustomObjectIndex_ == customIdx) {
+                selectedCustomObjectIndex_ = -1;
+            } else if (selectedCustomObjectIndex_ > customIdx) {
+                --selectedCustomObjectIndex_;
+            }
+            ++editStrokeAppliedCount_;
+            removedAny = true;
+            if (!isDragContinuation) {
+                break;
+            }
+            customIdx = FindCustomSpriteObjectAtTile(tileU, tileV);
+        }
+        return removedAny;
+    };
+
+    auto deleteWallAtCursor = [&]() -> bool {
+        const HomeWallEdgeTarget targetWall = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, true, false);
+        if (!targetWall.isValid || targetWall.edgeIndex < 0 || targetWall.spanIndex < 0) {
+            return false;
+        }
+        auto& wallGrid = targetWall.isVerticalV ? homeWallsV_ : homeWallsU_;
+        const auto edgeIdx = static_cast<std::size_t>(targetWall.edgeIndex);
+        const auto spanIdx = static_cast<std::size_t>(targetWall.spanIndex);
+        if (edgeIdx >= wallGrid.size() || spanIdx >= wallGrid[edgeIdx].size()) {
+            return false;
+        }
+        HomeWallSegment& segRef = wallGrid[edgeIdx][spanIdx];
+        if (segRef.kind == WallSegmentKind::None) {
+            return false;
+        }
+        segRef = HomeWallSegment{};
+        lastStrokeEdge_ = targetWall;
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    auto clearFloorTileAt = [&](const int tileU, const int tileV) -> bool {
+        if (tileU < 0 || tileU >= homeGridWidth_ || tileV < 0 || tileV >= homeGridDepth_) {
+            return false;
+        }
+        const auto u = static_cast<std::size_t>(tileU);
+        const auto v = static_cast<std::size_t>(tileV);
+        if (homeTileFloors_[u][v] == TileFloorKind::EmptyVoid ||
+            (homeTileFloors_[u][v] == TileFloorKind::InheritGlobal &&
+             homeCustomTileSprites_[u][v] == 0)) {
+            return false;
+        }
+        homeTileFloors_[u][v] = TileFloorKind::InheritGlobal;
+        homeCustomTileSprites_[u][v] = 0;
+        homeTileTints_[u][v] = ColorRGBA{255, 255, 255, 255};
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    auto removeFloorCellAt = [&](const int tileU, const int tileV) -> bool {
+        if (tileU < 0 || tileU >= homeGridWidth_ || tileV < 0 || tileV >= homeGridDepth_) {
+            return false;
+        }
+        const auto u = static_cast<std::size_t>(tileU);
+        const auto v = static_cast<std::size_t>(tileV);
+        if (homeTileFloors_[u][v] == TileFloorKind::EmptyVoid) {
+            return false;
+        }
+        homeTileFloors_[u][v] = TileFloorKind::EmptyVoid;
+        homeCustomTileSprites_[u][v] = 0;
+        homeTileTints_[u][v] = ColorRGBA{255, 255, 255, 255};
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::None) {
+        if (deleteCustomSpriteAtTile(tile.posX, tile.posY)) {
+            editStrokeTarget_ = EditStrokeTargetKind::CustomSprite;
+            lastStrokeTile_ = clampedTile;
+            SetFeedback(std::string(PickLangText(language_, "Sprite eliminado.", "Sprite deleted.")), true);
+            return true;
+        }
+        if (deleteWallAtCursor()) {
+            editStrokeTarget_ = EditStrokeTargetKind::Wall;
+            SetFeedback(std::string(PickLangText(language_, "Pared demolida.", "Wall demolished.")), true);
+            return true;
+        }
+        if (clearFloorTileAt(tile.posX, tile.posY)) {
+            editStrokeTarget_ = EditStrokeTargetKind::FloorTile;
+            lastStrokeTile_ = clampedTile;
+            SetFeedback(std::string(PickLangText(language_, "Baldosa eliminada.", "Floor tile cleared.")), true);
+            return true;
+        }
+        if (removeFloorCellAt(tile.posX, tile.posY)) {
+            editStrokeTarget_ = EditStrokeTargetKind::FloorCell;
+            lastStrokeTile_ = clampedTile;
+            SetFeedback(std::string(PickLangText(language_, "Celda de piso quitada.", "Floor cell removed.")), true);
+            return true;
+        }
+        return false;
+    }
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::Wall) {
+        if (deleteWallAtCursor()) {
+            SetFeedback(std::string(PickLangText(language_, "Pared demolida.", "Wall demolished.")), true);
+            return true;
+        }
+        return false;
+    }
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::CustomSprite) {
+        const PointInt prevTile = (lastStrokeTile_.posX >= 0) ? lastStrokeTile_ : clampedTile;
+        lastStrokeTile_ = clampedTile;
+        bool changed = false;
+        ForEachGridTileOnLine(prevTile, clampedTile, [&](const int tileU, const int tileV) {
+            if (deleteCustomSpriteAtTile(tileU, tileV)) {
+                changed = true;
+            }
+        });
+        if (changed) {
+            SetFeedback(std::string(PickLangText(language_, "Sprite eliminado.", "Sprite deleted.")), true);
+        }
+        return changed;
+    }
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::FloorTile) {
+        const PointInt prevTile = (lastStrokeTile_.posX >= 0) ? lastStrokeTile_ : clampedTile;
+        lastStrokeTile_ = clampedTile;
+        bool changed = false;
+        ForEachGridTileOnLine(prevTile, clampedTile, [&](const int tileU, const int tileV) {
+            if (clearFloorTileAt(tileU, tileV)) {
+                changed = true;
+            }
+        });
+        if (changed) {
+            SetFeedback(std::string(PickLangText(language_, "Baldosa eliminada.", "Floor tile cleared.")), true);
+        }
+        return changed;
+    }
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::FloorCell) {
+        const PointInt prevTile = (lastStrokeTile_.posX >= 0) ? lastStrokeTile_ : clampedTile;
+        lastStrokeTile_ = clampedTile;
+        bool changed = false;
+        ForEachGridTileOnLine(prevTile, clampedTile, [&](const int tileU, const int tileV) {
+            if (removeFloorCellAt(tileU, tileV)) {
+                changed = true;
+            }
+        });
+        if (changed) {
+            SetFeedback(std::string(PickLangText(language_, "Celda de piso quitada.", "Floor cell removed.")), true);
+        }
+        return changed;
+    }
+
+    return false;
+}
+
+bool SupportGame::ColorBuilderElementAt(const int roomOffsetX,
+                                        const int roomOffsetY,
+                                        const int pickedBuiltInObjectKind,
+                                        const bool isDragContinuation) {
+    const ColorRGBA activeTint = GetSelectedBuilderColor();
+    const PointInt tile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
+    const PointInt clampedTile{
+        std::clamp(tile.posX, 0, homeGridWidth_ - 1),
+        std::clamp(tile.posY, 0, homeGridDepth_ - 1)};
+
+    auto colorsEqual = [](const ColorRGBA lhs, const ColorRGBA rhs) noexcept {
+        return lhs.red == rhs.red && lhs.green == rhs.green &&
+               lhs.blue == rhs.blue && lhs.alpha == rhs.alpha;
+    };
+
+    auto tintCustomSpriteAtTile = [&](const int tileU, const int tileV) -> bool {
+        const int customIdx = FindCustomSpriteObjectAtTile(tileU, tileV);
+        if (customIdx < 0) {
+            return false;
+        }
+        auto& spriteRef = customSpriteObjects_[static_cast<std::size_t>(customIdx)];
+        if (colorsEqual(spriteRef.tintColor, activeTint)) {
+            return false;
+        }
+        spriteRef.tintColor = activeTint;
+        selectedCustomObjectIndex_ = customIdx;
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    auto tintBuiltInObject = [&]() -> bool {
+        if (pickedBuiltInObjectKind < 0 ||
+            static_cast<std::size_t>(pickedBuiltInObjectKind) >= kHomePlacementCount) {
+            return false;
+        }
+        ColorRGBA& tintRef = homeObjectTints_[static_cast<std::size_t>(pickedBuiltInObjectKind)];
+        if (colorsEqual(tintRef, activeTint)) {
+            return false;
+        }
+        tintRef = activeTint;
+        lastEditedObject_ = pickedBuiltInObjectKind;
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    auto tintWallAtCursor = [&]() -> bool {
+        const HomeWallEdgeTarget targetWall = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, true, false);
+        if (!targetWall.isValid || targetWall.edgeIndex < 0 || targetWall.spanIndex < 0) {
+            return false;
+        }
+        auto& wallGrid = targetWall.isVerticalV ? homeWallsV_ : homeWallsU_;
+        const auto edgeIdx = static_cast<std::size_t>(targetWall.edgeIndex);
+        const auto spanIdx = static_cast<std::size_t>(targetWall.spanIndex);
+        if (edgeIdx >= wallGrid.size() || spanIdx >= wallGrid[edgeIdx].size()) {
+            return false;
+        }
+        HomeWallSegment& segRef = wallGrid[edgeIdx][spanIdx];
+        if (segRef.kind == WallSegmentKind::None) {
+            return false;
+        }
+        if (colorsEqual(segRef.wallTint, activeTint) && colorsEqual(segRef.wallpaperTint, activeTint)) {
+            return false;
+        }
+        segRef.wallTint = activeTint;
+        segRef.wallpaperTint = activeTint;
+        lastStrokeEdge_ = targetWall;
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    auto tintFloorTileAt = [&](const int tileU, const int tileV) -> bool {
+        const auto u = static_cast<std::size_t>(std::clamp(tileU, 0, homeGridWidth_ - 1));
+        const auto v = static_cast<std::size_t>(std::clamp(tileV, 0, homeGridDepth_ - 1));
+        if (colorsEqual(homeTileTints_[u][v], activeTint)) {
+            return false;
+        }
+        homeTileTints_[u][v] = activeTint;
+        ++editStrokeAppliedCount_;
+        return true;
+    };
+
+    if (editStrokeTarget_ == EditStrokeTargetKind::None) {
+        if (FindCustomSpriteObjectAtTile(tile.posX, tile.posY) >= 0) {
+            editStrokeTarget_ = EditStrokeTargetKind::CustomSprite;
+            lastStrokeTile_ = clampedTile;
+            if (tintCustomSpriteAtTile(tile.posX, tile.posY)) {
+                SetFeedback(std::string(PickLangText(language_, "Color aplicado al sprite!", "Color applied to sprite!")), true);
+                return true;
+            }
+            return false;
+        }
+        if (pickedBuiltInObjectKind >= 0 &&
+            static_cast<std::size_t>(pickedBuiltInObjectKind) < kHomePlacementCount) {
+            editStrokeTarget_ = EditStrokeTargetKind::BuiltInObject;
+            if (tintBuiltInObject()) {
+                SetFeedback(std::string(PickLangText(language_, "Color aplicado al objeto!", "Color applied to object!")), true);
+                return true;
+            }
+            return false;
+        }
+        const HomeWallEdgeTarget hitWall = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, true, false);
+        if (hitWall.isValid) {
+            editStrokeTarget_ = EditStrokeTargetKind::Wall;
+            if (tintWallAtCursor()) {
+                SetFeedback(std::string(PickLangText(language_, "Color aplicado a la pared!", "Color applied to wall!")), true);
+                return true;
+            }
+            return false;
+        }
+        editStrokeTarget_ = EditStrokeTargetKind::FloorTile;
+        lastStrokeTile_ = clampedTile;
+        if (tintFloorTileAt(clampedTile.posX, clampedTile.posY)) {
+            SetFeedback(std::string(PickLangText(language_, "Color aplicado al suelo!", "Color applied to floor!")), true);
+            return true;
+        }
+        return false;
+    }
+
+    (void)isDragContinuation;
+    if (editStrokeTarget_ == EditStrokeTargetKind::Wall) {
+        if (tintWallAtCursor()) {
+            SetFeedback(std::string(PickLangText(language_, "Color aplicado a la pared!", "Color applied to wall!")), true);
+            return true;
+        }
+        return false;
+    }
+    if (editStrokeTarget_ == EditStrokeTargetKind::BuiltInObject) {
+        if (tintBuiltInObject()) {
+            SetFeedback(std::string(PickLangText(language_, "Color aplicado al objeto!", "Color applied to object!")), true);
+            return true;
+        }
+        return false;
+    }
+    if (editStrokeTarget_ == EditStrokeTargetKind::CustomSprite) {
+        const PointInt prevTile = (lastStrokeTile_.posX >= 0) ? lastStrokeTile_ : clampedTile;
+        lastStrokeTile_ = clampedTile;
+        bool changed = false;
+        ForEachGridTileOnLine(prevTile, clampedTile, [&](const int tileU, const int tileV) {
+            if (tintCustomSpriteAtTile(tileU, tileV)) {
+                changed = true;
+            }
+        });
+        if (changed) {
+            SetFeedback(std::string(PickLangText(language_, "Color aplicado al sprite!", "Color applied to sprite!")), true);
+        }
+        return changed;
+    }
+    if (editStrokeTarget_ == EditStrokeTargetKind::FloorTile) {
+        const PointInt prevTile = (lastStrokeTile_.posX >= 0) ? lastStrokeTile_ : clampedTile;
+        lastStrokeTile_ = clampedTile;
+        bool changed = false;
+        ForEachGridTileOnLine(prevTile, clampedTile, [&](const int tileU, const int tileV) {
+            if (tintFloorTileAt(tileU, tileV)) {
+                changed = true;
+            }
+        });
+        if (changed) {
+            SetFeedback(std::string(PickLangText(language_, "Color aplicado al suelo!", "Color applied to floor!")), true);
+        }
+        return changed;
+    }
+    return false;
+}
+
+void SupportGame::ContinueEditToolStrokeAt(const int roomOffsetX,
+                                           const int roomOffsetY,
+                                           const int pickedBuiltInObjectKind) {
+    if (!hasActiveEditToolStroke_ || !isHomeEditMode_) {
+        return;
+    }
+    const bool isDragContinuation = (editStrokeTarget_ != EditStrokeTargetKind::None);
+    if (activeEditTool_ == BuilderEditTool::Delete) {
+        (void)DeleteBuilderElementAtTileOrWall(roomOffsetX, roomOffsetY, isDragContinuation);
+    } else if (activeEditTool_ == BuilderEditTool::ColorTint) {
+        (void)ColorBuilderElementAt(roomOffsetX, roomOffsetY, pickedBuiltInObjectKind, isDragContinuation);
+    }
+}
+
+void SupportGame::EndEditToolStroke() {
+    if (!hasActiveEditToolStroke_) {
+        return;
+    }
+    const int appliedCount = editStrokeAppliedCount_;
+    const EditStrokeTargetKind targetKind = editStrokeTarget_;
+    hasActiveEditToolStroke_ = false;
+    editStrokeTarget_ = EditStrokeTargetKind::None;
+    editStrokeAppliedCount_ = 0;
+
+    if (appliedCount > 0) {
+        if (activeEditTool_ == BuilderEditTool::Delete) {
+            CommitImmediateRoomCommand(paintStrokeBeforeState_, "Delete Stroke");
+            if (appliedCount > 1) {
+                if (targetKind == EditStrokeTargetKind::Wall) {
+                    SetFeedback(std::to_string(appliedCount) +
+                                    std::string(PickLangText(language_, " paredes demolidas.", " walls demolished.")),
+                                true);
+                } else if (targetKind == EditStrokeTargetKind::FloorTile) {
+                    SetFeedback(std::to_string(appliedCount) +
+                                    std::string(PickLangText(language_, " baldosas eliminadas.", " floor tiles cleared.")),
+                                true);
+                } else if (targetKind == EditStrokeTargetKind::FloorCell) {
+                    SetFeedback(std::to_string(appliedCount) +
+                                    std::string(PickLangText(language_, " celdas quitadas.", " floor cells removed.")),
+                                true);
+                } else if (targetKind == EditStrokeTargetKind::CustomSprite) {
+                    SetFeedback(std::to_string(appliedCount) +
+                                    std::string(PickLangText(language_, " sprites eliminados.", " sprites deleted.")),
+                                true);
+                }
+            }
+        } else if (activeEditTool_ == BuilderEditTool::ColorTint) {
+            CommitImmediateRoomCommand(paintStrokeBeforeState_, "Color Stroke");
+            if (appliedCount > 1) {
+                SetFeedback(std::string(PickLangText(language_, "Color aplicado (", "Color applied (")) +
+                                std::to_string(appliedCount) + ").",
+                            true);
+            }
+        }
+    }
+}
+
 bool SupportGame::UndoRoomCommand() {
     if (undoStack_.empty()) {
         SetFeedback(std::string(PickLangText(language_, "Nada que deshacer.", "Nothing to undo.")), false);
@@ -3044,6 +3644,9 @@ void SupportGame::SelectBuilderEditTool(const BuilderEditTool editTool) noexcept
         selectedEditObject_ = -1;
         hasWallDragLine_ = false;
         hasActivePaintStroke_ = false;
+        hasActiveEditToolStroke_ = false;
+        editStrokeTarget_ = EditStrokeTargetKind::None;
+        editStrokeAppliedCount_ = 0;
     }
 }
 
@@ -3141,11 +3744,11 @@ void SupportGame::ApplyColorToBuilderElementAt(const int roomOffsetX, const int 
     }
 
     // Check nearest existing wall edge within 24px before falling back to floor tile
-    UpdateHomeBuildCursor(roomOffsetX, roomOffsetY);
-    if (hoveredBuildEdge_.isValid) {
-        auto& wallGrid = hoveredBuildEdge_.isVerticalV ? homeWallsV_ : homeWallsU_;
-        HomeWallSegment& segRef = wallGrid[static_cast<std::size_t>(hoveredBuildEdge_.edgeIndex)]
-                                          [static_cast<std::size_t>(hoveredBuildEdge_.spanIndex)];
+    const HomeWallEdgeTarget targetWall = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, true, false);
+    if (targetWall.isValid) {
+        auto& wallGrid = targetWall.isVerticalV ? homeWallsV_ : homeWallsU_;
+        HomeWallSegment& segRef = wallGrid[static_cast<std::size_t>(targetWall.edgeIndex)]
+                                          [static_cast<std::size_t>(targetWall.spanIndex)];
         if (segRef.kind != WallSegmentKind::None) {
             segRef.wallTint = activeTint;
             segRef.wallpaperTint = activeTint;

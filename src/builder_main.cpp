@@ -197,7 +197,12 @@ int main(int argc, char* argv[]) {
                             } else if (game.IsHomeEditMode()) {
                                 const int pickedKind = renderer.PickHomeObjectAtPixel(
                                     game, roomPoint.posX, roomPoint.posY);
-                                game.ApplyBuilderEditToolAt(roomPoint.posX, roomPoint.posY, pickedKind);
+                                if (game.IsDragCapableEditTool()) {
+                                    game.BeginEditToolStroke();
+                                    game.ContinueEditToolStrokeAt(roomPoint.posX, roomPoint.posY, pickedKind);
+                                } else {
+                                    game.ApplyBuilderEditToolAt(roomPoint.posX, roomPoint.posY, pickedKind);
+                                }
                                 dispatch.StopPropagation();
                             } else {
                                 const int pickedKind = renderer.PickHomeObjectAtPixel(
@@ -217,7 +222,8 @@ int main(int argc, char* argv[]) {
                         HandleBuilderMouseClick(game, activeHitBoxes, dispatch, false);
                     }
                 } else if (event.kind == InputEvent::Kind::MouseMoved) {
-                    if (event.leftButtonDown && game.IsHomeBuildMode()) {
+                    if (event.leftButtonDown &&
+                        (game.HasActivePaintStroke() || game.HasActiveEditToolStroke())) {
                         bool overFloatingUi = false;
                         for (auto hitIter = activeHitBoxes.rbegin(); hitIter != activeHitBoxes.rend(); ++hitIter) {
                             if (hitIter->targetKind == UiHitTargetKind::HomeInteractObject ||
@@ -234,11 +240,19 @@ int main(int argc, char* argv[]) {
                             const int roomShiftX = game.GetHomeRoomStageShiftX();
                             const PointInt roomPoint = CanvasToHomeRoomOffset(
                                 event.canvasPos.posX, event.canvasPos.posY, game.GetHomeZoomLevel(), roomShiftX);
-                            game.ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
+                            if (game.HasActivePaintStroke() && game.IsHomeBuildMode()) {
+                                game.ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
+                            } else if (game.HasActiveEditToolStroke() && game.IsHomeEditMode()) {
+                                const int pickedKind = (game.GetBuilderEditTool() == BuilderEditTool::ColorTint)
+                                    ? renderer.PickHomeObjectAtPixel(game, roomPoint.posX, roomPoint.posY)
+                                    : -1;
+                                game.ContinueEditToolStrokeAt(roomPoint.posX, roomPoint.posY, pickedKind);
+                            }
                         }
                     }
                 } else if (event.kind == InputEvent::Kind::MouseRelease) {
                     game.EndPaintStroke();
+                    game.EndEditToolStroke();
                 } else if (event.kind == InputEvent::Kind::MouseWheel) {
                     game.AdjustHomeZoom(event.wheelDelta > 0 ? -0.25F : 0.25F);
                 } else if (event.kind == InputEvent::Kind::KeyPressed) {

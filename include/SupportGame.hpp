@@ -12,6 +12,7 @@
 #include "SaveSystem.hpp"
 #include "Types.hpp"
 
+#include <algorithm>
 #include <random>
 #include <string>
 #include <vector>
@@ -256,6 +257,15 @@ public:
     void BeginPaintStroke();
     void ContinuePaintStrokeAt(int roomOffsetX, int roomOffsetY);
     void EndPaintStroke();
+    [[nodiscard]] bool HasActivePaintStroke() const noexcept { return hasActivePaintStroke_; }
+    void BeginEditToolStroke();
+    void ContinueEditToolStrokeAt(int roomOffsetX, int roomOffsetY, int pickedBuiltInObjectKind);
+    void EndEditToolStroke();
+    [[nodiscard]] bool HasActiveEditToolStroke() const noexcept { return hasActiveEditToolStroke_; }
+    [[nodiscard]] bool IsDragCapableEditTool() const noexcept {
+        return activeEditTool_ == BuilderEditTool::Delete ||
+               activeEditTool_ == BuilderEditTool::ColorTint;
+    }
     [[nodiscard]] bool IsOrthogonalWallDragToolActive() const noexcept;
     [[nodiscard]] bool HasWallDragLine() const noexcept { return hasWallDragLine_; }
     [[nodiscard]] PointInt GetWallDragStartVertex() const noexcept { return wallDragStartVertex_; }
@@ -709,6 +719,17 @@ private:
     BuilderEditTool activeEditTool_{BuilderEditTool::Move};
     int selectedColorSwatchIndex_{0};
     bool hasActivePaintStroke_{false};
+    bool hasActiveEditToolStroke_{false};
+    enum class EditStrokeTargetKind : std::uint8_t {
+        None = 0,
+        CustomSprite = 1,
+        BuiltInObject = 2,
+        Wall = 3,
+        FloorTile = 4,
+        FloorCell = 5
+    };
+    EditStrokeTargetKind editStrokeTarget_{EditStrokeTargetKind::None};
+    int editStrokeAppliedCount_{0};
     IsoRoomSceneData paintStrokeBeforeState_{};
     PointInt lastStrokeTile_{-1, -1};
     HomeWallEdgeTarget lastStrokeEdge_{};
@@ -717,6 +738,9 @@ private:
     PointInt wallDragEndVertex_{0, 0};
     HomeWallEdgeTarget wallDragInitialEdge_{};
     bool ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget, bool showFeedback);
+    bool ApplyHomeBuildToTile(int tileU, int tileV, bool isDragContinuation);
+    bool DeleteBuilderElementAtTileOrWall(int roomOffsetX, int roomOffsetY, bool isDragContinuation);
+    bool ColorBuilderElementAt(int roomOffsetX, int roomOffsetY, int pickedBuiltInObjectKind, bool isDragContinuation);
     std::vector<RoomEditCommand> undoStack_;
     std::vector<RoomEditCommand> redoStack_;
     ObjectClipboardEntry objectClipboard_{};

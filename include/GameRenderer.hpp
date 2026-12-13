@@ -75,6 +75,12 @@ private:
     std::array<PixelImage, 4> homeBedFrames_;
     std::array<PixelImage, 4> homeBookshelfFrames_;
     std::array<PixelImage, 4> homePlantFrames_;
+    std::array<float, 4> homeDeskFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
+    std::array<float, 4> homeLaptopFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
+    std::array<float, 4> homeChairFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
+    std::array<float, 4> homeBedFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
+    std::array<float, 4> homeBookshelfFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
+    std::array<float, 4> homePlantFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
     PixelImage homeWallPanelU_;
     PixelImage homeWallPanelV_;
     std::array<PixelImage, 5> homeWallpaperPanels_;

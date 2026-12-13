@@ -113,8 +113,10 @@ public:
     void HandleWin32Resize(int clientWidth, int clientHeight) noexcept;
     void HandleWin32MouseMove(int posX, int posY, bool leftButtonDown);
     void HandleWin32MouseButton(int posX, int posY, bool isRightButton);
+    void HandleWin32MouseRelease(int posX, int posY);
+    void HandleWin32CancelMouseCapture();
     void HandleWin32MouseWheel(int posX, int posY, int wheelDelta);
-    void HandleWin32KeyDown(std::uintptr_t virtualKey, bool isControlHeld);
+    void HandleWin32KeyDown(std::uintptr_t virtualKey, bool isControlHeld, bool isShiftHeld);
     void HandleWin32Char(unsigned int charCode);
 #endif
 

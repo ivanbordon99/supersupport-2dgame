@@ -1,5 +1,6 @@
 # Build outputs & binaries
 bin/
+build_win/
 *.o
 *.a
 
