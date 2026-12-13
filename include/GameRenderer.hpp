@@ -89,6 +89,9 @@ private:
     mutable PixelCanvas scratchOutlineCanvas_;
     mutable PixelCanvas homeRoomCanvas_;
     mutable std::vector<GpuAtlasQuadCmd> gpuAtlasQuads_;
+    mutable std::vector<int> topoInDegreeScratch_;
+    mutable std::vector<std::uint8_t> topoEmittedScratch_;
+    mutable std::vector<std::uint8_t> topoBehindMatrixScratch_;
     std::vector<const PixelImage*> atlasSourceSprites_;
     bool gpuHomeComposite_{false};
 

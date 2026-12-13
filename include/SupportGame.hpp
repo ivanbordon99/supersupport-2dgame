@@ -138,6 +138,21 @@ public:
     }
     [[nodiscard]] bool IsBuilderGridVisible() const noexcept { return builderGridVisible_; }
     void ToggleBuilderGridVisible() noexcept { builderGridVisible_ = !builderGridVisible_; }
+    // EN: Horizontal pixel offset of the isometric room stage depending on active builder/drawer panels
+    // ES: Desplazamiento horizontal en píxeles de la escena isométrica según los paneles activos
+    [[nodiscard]] int GetHomeRoomStageShiftX() const noexcept {
+        if (screenState_ == GameScreenState::RoomBuilder) {
+            return 88;
+        }
+        if (IsIsoRoomScreenState(screenState_) &&
+            (isHomeObjectsDrawerOpen_ || isHomeEditMode_ || isHomeBuildMode_)) {
+            return -90;
+        }
+        return 0;
+    }
+    // EN: Shared hit-target dispatcher for Place Builder and in-game Room Builder controls
+    // ES: Despachador compartido de hit-targets para el Place Builder y el constructor en juego
+    bool DispatchBuilderUiHitTarget(const UiHitBox& hitBox, PointInt canvasPos);
     void ClosePlayerHome();
     void OpenCityMap();
     void CloseCityMapToHome();
@@ -803,6 +818,12 @@ private:
     // EN: Spawn a new ticket if queue capacity allows
     // ES: Genera un nuevo ticket si la capacidad de la cola lo permite
     void SpawnTicketIfRoom();
+
+    // EN: Pick the front-most wall edge or face under a room-space cursor position
+    // ES: Selecciona el borde o cara de pared más frontal bajo una posición del cursor
+    [[nodiscard]] HomeWallEdgeTarget FindBestWallEdgeAt(int roomOffsetX, int roomOffsetY,
+                                                        bool requireExistingWall,
+                                                        bool targetFloorPlaneOnly) const;
     void SendTeamLeaderOnboardingEmail();
     void SendTeamLeaderWeeklyReportEmail();
     void ResetSessionEphemeralState(bool seedInitialInbox);

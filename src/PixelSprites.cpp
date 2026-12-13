@@ -1280,7 +1280,8 @@ void DrawCustomTileFloorGrid(
     PixelCanvas& canvas, const int roomOriginX, const int roomOriginY,
     const FloorStyleKind globalFloor,
     const std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles>& tileFloors,
-    const int gridTilesU, const int gridTilesV, const bool drawBaseSlab) {
+    const int gridTilesU, const int gridTilesV, const bool drawBaseSlab,
+    const int resolutionScale) {
     // EN: Map global FloorStyleKind fallback to TileFloorKind for uncustomized cells
     // ES: Convierte el piso global en TileFloorKind para celdas sin baldosa personalizada
     auto mapGlobalFloor = [](const FloorStyleKind style) -> TileFloorKind {
@@ -1295,21 +1296,29 @@ void DrawCustomTileFloorGrid(
         return TileFloorKind::InheritGlobal;
     };
 
-    constexpr int kTileSize = 16;
+    const int safeScale = std::max(1, resolutionScale);
+    const int kTileSubdivs = 16 * safeScale;
     const int clampedU = std::clamp(gridTilesU, kMinHomeGridTiles, kMaxHomeGridTiles);
     const int clampedV = std::clamp(gridTilesV, kMinHomeGridTiles, kMaxHomeGridTiles);
-    const int spanU = clampedU * kTileSize;
-    const int spanV = clampedV * kTileSize;
-    const int startGridU = drawBaseSlab ? 0 : 2;
-    const int startGridV = drawBaseSlab ? 0 : 2;
+    const int spanU = clampedU * kTileSubdivs;
+    const int spanV = clampedV * kTileSubdivs;
+    const int startGridU = drawBaseSlab ? 0 : (2 * safeScale);
+    const int startGridV = drawBaseSlab ? 0 : (2 * safeScale);
     const int endGridU = drawBaseSlab ? spanU : (spanU - 1);
     const int endGridV = drawBaseSlab ? spanV : (spanV - 1);
     const TileFloorKind fallbackKind = mapGlobalFloor(globalFloor);
+    const double stepX = (kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles)) * static_cast<double>(safeScale);
+    const double stepY = (kHomeFloorHalfSpanY / static_cast<double>(kHomeGridTiles)) * static_cast<double>(safeScale);
+    const double originCenterX = static_cast<double>(roomOriginX) +
+                                 static_cast<double>(kHomeFloorCornerX * safeScale);
+    const double originCenterY = static_cast<double>(roomOriginY) +
+                                 (static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY) *
+                                     static_cast<double>(safeScale);
 
     for (int gridV = startGridV; gridV < endGridV; ++gridV) {
         for (int gridU = startGridU; gridU < endGridU; ++gridU) {
-            const int tileU = gridU / kTileSize;
-            const int tileV = gridV / kTileSize;
+            const int tileU = gridU / kTileSubdivs;
+            const int tileV = gridV / kTileSubdivs;
             TileFloorKind activeKind =
                 tileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
             if (activeKind == TileFloorKind::InheritGlobal) {
@@ -1319,15 +1328,17 @@ void DrawCustomTileFloorGrid(
                 continue;
             }
 
-            const int localU = gridU % kTileSize;
-            const int localV = gridV % kTileSize;
-            const bool isSeam = (localU == 0 || localV == 0);
+            const int subU = gridU % kTileSubdivs;
+            const int subV = gridV % kTileSubdivs;
+            const int localU = subU / safeScale;
+            const int localV = subV / safeScale;
+            const bool isSeam = (subU == 0 || subV == 0);
             ColorRGBA tileColor{140, 140, 140, 255};
 
             switch (activeKind) {
                 case TileFloorKind::OakWood: {
-                    const bool plankSeam = (localU == 0) || ((localV == 0) && ((tileU % 2) == 0));
-                    const bool grain = ((gridU + gridV * 3) % 7 == 0);
+                    const bool plankSeam = (subU == 0) || ((subV == 0) && ((tileU % 2) == 0));
+                    const bool grain = (((gridU / safeScale) + (gridV / safeScale) * 3) % 7 == 0);
                     if (plankSeam) {
                         tileColor = ColorRGBA{88, 52, 30, 255};
                     } else if ((tileU % 2) == 0) {
@@ -1459,23 +1470,23 @@ void DrawCustomTileFloorGrid(
                 }
             }
 
-            const PointInt floorPt = IsoGridEdgeToRoomOffset(
-                static_cast<double>(gridU) / static_cast<double>(kTileSize),
-                static_cast<double>(gridV) / static_cast<double>(kTileSize),
-                clampedU, clampedV);
-            const int pxX = roomOriginX + floorPt.posX;
-            const int pxY = roomOriginY + floorPt.posY;
+            const double centeredU = static_cast<double>(gridU) / static_cast<double>(kTileSubdivs) -
+                                     static_cast<double>(clampedU) * 0.5;
+            const double centeredV = static_cast<double>(gridV) / static_cast<double>(kTileSubdivs) -
+                                     static_cast<double>(clampedV) * 0.5;
+            const int pxX = static_cast<int>(std::lround(originCenterX + (centeredU - centeredV) * stepX));
+            const int pxY = static_cast<int>(std::lround(originCenterY + (centeredU + centeredV) * stepY));
             canvas.PutPixel(pxX, pxY, tileColor);
             canvas.PutPixel(pxX + 1, pxY, tileColor);
             if (drawBaseSlab && (gridU == spanU - 1 || gridV == spanV - 1)) {
-                // EN: Draw 4px isometric slab thickness along the front perimeter
-                // ES: Dibuja el grosor de losa de 4px en el perímetro frontal
-                constexpr int kSlabThicknessPx = 4;
+                // EN: Draw isometric slab thickness along the front perimeter
+                // ES: Dibuja el grosor de losa en el perímetro frontal
+                const int slabThicknessPx = 4 * safeScale;
                 const ColorRGBA slabCol = (gridU == spanU - 1)
                     ? ColorRGBA{78, 82, 96, 255}
                     : ColorRGBA{94, 98, 114, 255};
-                for (int slabZ = 1; slabZ <= kSlabThicknessPx; ++slabZ) {
-                    const ColorRGBA drawCol = (slabZ == kSlabThicknessPx)
+                for (int slabZ = 1; slabZ <= slabThicknessPx; ++slabZ) {
+                    const ColorRGBA drawCol = (slabZ == slabThicknessPx)
                         ? ColorRGBA{46, 50, 60, 255}
                         : slabCol;
                     canvas.PutPixel(pxX, pxY + slabZ, drawCol);

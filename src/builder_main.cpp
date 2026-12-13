@@ -63,162 +63,14 @@ void HandleBuilderMouseClick(SupportGame& game, const std::vector<UiHitBox>& hit
             hitIter->targetKind != UiHitTargetKind::FocusBuilderGridDepthY) {
             game.CommitBuilderGridInput();
         }
-        switch (hitIter->targetKind) {
-            case UiHitTargetKind::FocusBuilderGridWidthX:
-                game.FocusBuilderGridInput(SupportGame::BuilderGridInputField::WidthX);
-                return;
-            case UiHitTargetKind::FocusBuilderGridDepthY:
-                game.FocusBuilderGridInput(SupportGame::BuilderGridInputField::DepthY);
-                return;
-            case UiHitTargetKind::SelectBuilderObjectCategory:
-                game.SelectBuilderObjectCategory(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::ToggleBuilderGridVisible:
-                game.ToggleBuilderGridVisible();
-                return;
-            case UiHitTargetKind::ToggleBuilderFileMenu:
-                game.ToggleBuilderFileMenu();
-                return;
-            case UiHitTargetKind::NewBuilderFile:
-                game.CloseBuilderFileMenu();
-                game.NewStandaloneBuilderFile();
-                return;
-            case UiHitTargetKind::SaveExternalRoomFile:
-                game.CloseBuilderFileMenu();
-                (void)game.SaveActiveRoomToExternalFile();
-                return;
-            case UiHitTargetKind::ReloadExternalRoomFile:
-                game.CloseBuilderFileMenu();
-                (void)game.ReloadActiveRoomFromExternalFile();
-                return;
-            case UiHitTargetKind::CycleExternalRoomPlace:
-                game.CycleActiveRoomLocation();
-                return;
-            case UiHitTargetKind::ToggleHomeEditBtn:
-                game.ToggleHomeEditMode();
-                return;
-            case UiHitTargetKind::ToggleHomeObjectsDrawer:
-                game.ToggleHomeObjectsDrawer();
-                return;
-            case UiHitTargetKind::ToggleHomeBuildBtn:
-                game.ToggleHomeBuildMode();
-                return;
-            case UiHitTargetKind::ToggleCreativeBuildFree:
-                game.ToggleCreativeBuildFree();
-                return;
-            case UiHitTargetKind::HomeZoomInBtn:
-                game.AdjustHomeZoom(0.25F);
-                return;
-            case UiHitTargetKind::HomeZoomOutBtn:
-                game.AdjustHomeZoom(-0.25F);
-                return;
-            case UiHitTargetKind::RoomSizeDecWidth:
-                game.SetRoomGridSize(game.GetHomeGridWidth() - 1, game.GetHomeGridDepth());
-                return;
-            case UiHitTargetKind::RoomSizeIncWidth:
-                game.SetRoomGridSize(game.GetHomeGridWidth() + 1, game.GetHomeGridDepth());
-                return;
-            case UiHitTargetKind::RoomSizeDecDepth:
-                game.SetRoomGridSize(game.GetHomeGridWidth(), game.GetHomeGridDepth() - 1);
-                return;
-            case UiHitTargetKind::RoomSizeIncDepth:
-                game.SetRoomGridSize(game.GetHomeGridWidth(), game.GetHomeGridDepth() + 1);
-                return;
-            case UiHitTargetKind::RoomSizeSetPreset:
-                game.SetRoomGridSize(hitIter->payloadValue, hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::ToggleRoomOpenArea:
-                game.ToggleRoomOpenArea();
-                return;
-            case UiHitTargetKind::ApplyRoomTemplate:
-                game.ApplyRoomPlaceTemplate(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::HomeBuildSelectCategory:
-                game.SelectHomeBuildCategory(static_cast<HomeBuildCategory>(hitIter->payloadValue));
-                return;
-            case UiHitTargetKind::HomeBuildSelectTool:
-                game.SelectHomeBuildTool(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::HomeBuildApplyAt: {
-                constexpr int roomShiftX = 88;
-                const PointInt roomPoint = CanvasToHomeRoomOffset(
-                    clickPos.posX, clickPos.posY, game.GetHomeZoomLevel(), roomShiftX);
-                game.BeginPaintStroke();
-                game.ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
-                return;
-            }
-            case UiHitTargetKind::HomeBuildFillAll:
-                game.ApplyHomeBuildFillAll();
-                return;
-            case UiHitTargetKind::ImportCustomSpriteFile:
-                (void)game.ImportCustomSpriteWithDialog();
-                return;
-            case UiHitTargetKind::RefreshCustomSprites:
-                game.RefreshCustomSprites();
-                return;
-            case UiHitTargetKind::SelectCustomSpriteSlot:
-                game.SelectCustomSpriteSlot(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::SelectCustomSpriteTarget:
-                game.SelectCustomSpriteTarget(static_cast<CustomSpriteApplyTarget>(hitIter->payloadValue));
-                return;
-            case UiHitTargetKind::SelectPlacedCustomSpriteObject:
-                game.SelectPlacedCustomSpriteObject(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::DeleteCustomSpriteObject:
-                game.DeleteSelectedCustomSpriteObject();
-                return;
-            case UiHitTargetKind::BuilderUndo:
-                (void)game.UndoRoomCommand();
-                return;
-            case UiHitTargetKind::BuilderRedo:
-                (void)game.RedoRoomCommand();
-                return;
-            case UiHitTargetKind::BuilderSelectEditTool:
-                game.SelectBuilderEditTool(static_cast<BuilderEditTool>(hitIter->payloadValue));
-                return;
-            case UiHitTargetKind::BuilderSelectColorSwap:
-                game.SelectBuilderColorSwatch(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::BuilderCopyObject:
-                (void)game.CopySelectedObject();
-                return;
-            case UiHitTargetKind::BuilderPasteObject:
-                (void)game.PasteCopiedObject();
-                return;
-            case UiHitTargetKind::BuilderDuplicateObject:
-                (void)game.DuplicateSelectedObject();
-                return;
-            case UiHitTargetKind::ResetHomeLayoutBtn:
-                game.ResetHomePlacements();
-                return;
-            case UiHitTargetKind::BuilderSelectCatalogObject:
-            case UiHitTargetKind::HomeInteractObject:
-                game.InteractWithHomeObject(hitIter->payloadValue);
-                return;
-            case UiHitTargetKind::HomeEditPlaceAt: {
-                constexpr int roomShiftX = 88;
-                const PointInt roomPoint = CanvasToHomeRoomOffset(
-                    clickPos.posX, clickPos.posY, game.GetHomeZoomLevel(), roomShiftX);
-                game.PlaceHeldHomeObject(roomPoint.posX, roomPoint.posY);
-                return;
-            }
-            case UiHitTargetKind::RotateHeldHomeObject:
-                game.RotateHeldHomeObject();
-                return;
-            case UiHitTargetKind::BringHomeObjectForward:
-                game.AdjustHeldHomeObjectLayer(1);
-                return;
-            case UiHitTargetKind::SendHomeObjectBackward:
-                game.AdjustHeldHomeObjectLayer(-1);
-                return;
-            case UiHitTargetKind::BackFromHome:
-            case UiHitTargetKind::QuitGameBtn:
-                game.RequestQuit();
-                return;
-            default:
-                return;
+        if (game.DispatchBuilderUiHitTarget(*hitIter, clickPos)) {
+            return;
         }
+        if (hitIter->targetKind == UiHitTargetKind::BackFromHome ||
+            hitIter->targetKind == UiHitTargetKind::QuitGameBtn) {
+            game.RequestQuit();
+        }
+        return;
     }
 }
 
@@ -335,7 +187,7 @@ int main(int argc, char* argv[]) {
                         dispatch.phase = EventPropagationPhase::Target;
                         const RectInt homeRoomPanel{0, 0, kCanvasWidth, kCanvasHeight};
                         if (homeRoomPanel.Contains(event.canvasPos.posX, event.canvasPos.posY)) {
-                            constexpr int roomShiftX = 88;
+                            const int roomShiftX = game.GetHomeRoomStageShiftX();
                             const PointInt roomPoint = CanvasToHomeRoomOffset(
                                 event.canvasPos.posX, event.canvasPos.posY, game.GetHomeZoomLevel(), roomShiftX);
                             if (game.IsHomeBuildMode()) {
@@ -379,7 +231,7 @@ int main(int argc, char* argv[]) {
                             }
                         }
                         if (!overFloatingUi) {
-                            constexpr int roomShiftX = 88;
+                            const int roomShiftX = game.GetHomeRoomStageShiftX();
                             const PointInt roomPoint = CanvasToHomeRoomOffset(
                                 event.canvasPos.posX, event.canvasPos.posY, game.GetHomeZoomLevel(), roomShiftX);
                             game.ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
@@ -409,7 +261,7 @@ int main(int argc, char* argv[]) {
             }
 
             game.Update(std::min(deltaSeconds, 0.1F));
-            constexpr int roomShiftX = 88;
+            const int roomShiftX = game.GetHomeRoomStageShiftX();
             const PointInt currentMousePos = window.GetMouseCanvasPos();
             if (game.IsHomeBuildMode()) {
                 const PointInt roomPoint = CanvasToHomeRoomOffset(

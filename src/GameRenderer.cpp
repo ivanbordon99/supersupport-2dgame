@@ -983,9 +983,9 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
 
     auto drawWallWithCustomSprites = [&](PixelCanvas& targetCanvas, const int originX, const int originY,
                                          const bool isVerticalV, const int edgeIdx, const int spanIdx,
-                                         const HomeWallSegment& wallSeg, const bool isHovered) {
+                                         const HomeWallSegment& wallSeg, const bool isHovered) -> bool {
         if (wallSeg.kind == WallSegmentKind::None) {
-            return;
+            return false;
         }
         const double startU = isVerticalV ? static_cast<double>(edgeIdx) : static_cast<double>(spanIdx);
         const double startV = isVerticalV ? static_cast<double>(spanIdx) : static_cast<double>(edgeIdx);
@@ -1132,7 +1132,7 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
                         ndcZB - 0.0002F
                     });
                 }
-                return;
+                return false;
             }
         }
 
@@ -1159,7 +1159,7 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         if (spriteId > 0) {
             if (const PixelImage* wallImg = game.GetCustomSpriteImage(spriteId)) {
                 targetCanvas.BlitTexturedQuad(topLeft, topRight, botRight, botLeft, *wallImg, wallTint);
-                return;
+                return true;
             }
         }
         // EN: Apply Color Swap tint to procedural wall segment bounding box
@@ -1172,29 +1172,48 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             targetCanvas.ApplyColorTintToRect(
                 RectInt{minX, minY, maxX - minX + 1, maxY - minY + 1}, activeTint);
         }
+        return true;
     };
 
     // EN: Draw back perimeter walls (v=0 and u=0) behind rugs, windows, and all furniture
     // ES: Dibuja las paredes traseras (v=0 y u=0) detrás de alfombras, ventanas y muebles
-    if (isHiRes) {
-        scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    }
-    PixelCanvas& backWallTarget = isHiRes ? scratchOutlineCanvas_ : canvas;
+    bool drewBackWallSoftware = false;
+    auto prepareBackWallTarget = [&](const HomeWallSegment& wallSeg) -> PixelCanvas& {
+        if (!isHiRes) {
+            return canvas;
+        }
+        const bool isGpuPanel = gpuHomeComposite_ &&
+                                (wallSeg.kind == WallSegmentKind::SolidWall ||
+                                 wallSeg.kind == WallSegmentKind::HalfWall ||
+                                 wallSeg.kind == WallSegmentKind::WindowWall ||
+                                 wallSeg.kind == WallSegmentKind::DoorWall ||
+                                 wallSeg.kind == WallSegmentKind::ArchWall) &&
+                                wallSeg.customWallSpriteId == 0 &&
+                                wallSeg.customWallpaperSpriteId == 0;
+        if (!isGpuPanel && !drewBackWallSoftware) {
+            scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
+        }
+        return scratchOutlineCanvas_;
+    };
     const int backWallOriginX = roomOriginX;
     const int backWallOriginY = roomOriginY;
     for (int spanIdx = 0; spanIdx < gridW; ++spanIdx) {
+        const HomeWallSegment wallSeg = game.GetHomeWallU(0, spanIdx);
         const bool hoverBackU = hoveredEdge.isValid && !hoveredEdge.isVerticalV &&
                                 hoveredEdge.edgeIndex == 0 && hoveredEdge.spanIndex == spanIdx;
-        drawWallWithCustomSprites(backWallTarget, backWallOriginX, backWallOriginY,
-                                  false, 0, spanIdx, game.GetHomeWallU(0, spanIdx), hoverBackU);
+        drewBackWallSoftware |= drawWallWithCustomSprites(
+            prepareBackWallTarget(wallSeg), backWallOriginX, backWallOriginY,
+            false, 0, spanIdx, wallSeg, hoverBackU);
     }
     for (int spanIdx = 0; spanIdx < gridD; ++spanIdx) {
+        const HomeWallSegment wallSeg = game.GetHomeWallV(0, spanIdx);
         const bool hoverBackV = hoveredEdge.isValid && hoveredEdge.isVerticalV &&
                                 hoveredEdge.edgeIndex == 0 && hoveredEdge.spanIndex == spanIdx;
-        drawWallWithCustomSprites(backWallTarget, backWallOriginX, backWallOriginY,
-                                  true, 0, spanIdx, game.GetHomeWallV(0, spanIdx), hoverBackV);
+        drewBackWallSoftware |= drawWallWithCustomSprites(
+            prepareBackWallTarget(wallSeg), backWallOriginX, backWallOriginY,
+            true, 0, spanIdx, wallSeg, hoverBackV);
     }
-    if (isHiRes) {
+    if (isHiRes && drewBackWallSoftware) {
         blitScratch2x();
     }
 
@@ -1307,24 +1326,25 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             return false;
         };
 
-        std::vector<int> inDegree(entryCount, 0);
-        std::vector<std::vector<std::size_t>> adjList(entryCount);
+        topoInDegreeScratch_.assign(entryCount, 0);
+        topoEmittedScratch_.assign(entryCount, 0U);
+        topoBehindMatrixScratch_.assign(entryCount * entryCount, 0U);
         for (std::size_t i = 0U; i < entryCount; ++i) {
+            const std::size_t rowOffset = i * entryCount;
             for (std::size_t j = 0U; j < entryCount; ++j) {
                 if (i != j && isStrictlyBehind(drawQueue[i], drawQueue[j])) {
-                    adjList[i].push_back(j);
-                    ++inDegree[j];
+                    topoBehindMatrixScratch_[rowOffset + j] = 1U;
+                    ++topoInDegreeScratch_[j];
                 }
             }
         }
 
         std::vector<RenderDrawEntry> topoSorted;
         topoSorted.reserve(entryCount);
-        std::vector<bool> emitted(entryCount, false);
         for (std::size_t step = 0U; step < entryCount; ++step) {
             std::size_t pickIdx = entryCount;
             for (std::size_t candidate = 0U; candidate < entryCount; ++candidate) {
-                if (!emitted[candidate] && inDegree[candidate] == 0) {
+                if (topoEmittedScratch_[candidate] == 0U && topoInDegreeScratch_[candidate] == 0) {
                     pickIdx = candidate;
                     break;
                 }
@@ -1332,16 +1352,19 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             if (pickIdx == entryCount) {
                 // Break any cycle deterministically by remaining Painter's depth order
                 for (std::size_t candidate = 0U; candidate < entryCount; ++candidate) {
-                    if (!emitted[candidate]) {
+                    if (topoEmittedScratch_[candidate] == 0U) {
                         pickIdx = candidate;
                         break;
                     }
                 }
             }
-            emitted[pickIdx] = true;
+            topoEmittedScratch_[pickIdx] = 1U;
             topoSorted.push_back(drawQueue[pickIdx]);
-            for (const std::size_t nextIdx : adjList[pickIdx]) {
-                --inDegree[nextIdx];
+            const std::size_t rowOffset = pickIdx * entryCount;
+            for (std::size_t nextIdx = 0U; nextIdx < entryCount; ++nextIdx) {
+                if (topoBehindMatrixScratch_[rowOffset + nextIdx] != 0U) {
+                    --topoInDegreeScratch_[nextIdx];
+                }
             }
         }
         drawQueue.swap(topoSorted);
@@ -1356,16 +1379,29 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
                                    hoveredEdge.isVerticalV == entry.isVerticalV &&
                                    hoveredEdge.edgeIndex == entry.edgeIndex &&
                                    hoveredEdge.spanIndex == entry.spanIndex;
-            if (isHiRes) {
+            const bool isGpuPanel = isHiRes && gpuHomeComposite_ &&
+                                    (wallSeg.kind == WallSegmentKind::SolidWall ||
+                                     wallSeg.kind == WallSegmentKind::HalfWall ||
+                                     wallSeg.kind == WallSegmentKind::WindowWall ||
+                                     wallSeg.kind == WallSegmentKind::DoorWall ||
+                                     wallSeg.kind == WallSegmentKind::ArchWall) &&
+                                    wallSeg.customWallSpriteId == 0 &&
+                                    wallSeg.customWallpaperSpriteId == 0;
+            if (isGpuPanel) {
+                (void)drawWallWithCustomSprites(scratchOutlineCanvas_, roomOriginX, roomOriginY,
+                                                entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
+                                                wallSeg, isHovered);
+            } else if (isHiRes) {
                 scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-                drawWallWithCustomSprites(scratchOutlineCanvas_, roomOriginX, roomOriginY,
-                                          entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
-                                          wallSeg, isHovered);
-                blitScratch2x();
+                if (drawWallWithCustomSprites(scratchOutlineCanvas_, roomOriginX, roomOriginY,
+                                              entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
+                                              wallSeg, isHovered)) {
+                    blitScratch2x();
+                }
             } else {
-                drawWallWithCustomSprites(canvas, roomOriginX, roomOriginY,
-                                          entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
-                                          wallSeg, isHovered);
+                (void)drawWallWithCustomSprites(canvas, roomOriginX, roomOriginY,
+                                                entry.isVerticalV, entry.edgeIndex, entry.spanIndex,
+                                                wallSeg, isHovered);
             }
         } else if (entry.customSpriteObjectIndex >= 0) {
             const CustomSpriteObjectPlacement& customObj =
@@ -2230,19 +2266,27 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         }
     }
     gpuAtlasQuads_.clear();
-    // EN: Render the room & floor into 420x420 scratch, upscale 2x into 840x840 homeRoomCanvas_
-    // ES: Renderiza la habitación base en 420x420, la escala 2x a homeRoomCanvas_ 840x840
+    // EN: Render the room floor & grid directly at 2x Hi-Res into homeRoomCanvas_ for crisp 1px lines
+    // ES: Renderiza el suelo y la grilla directo a 2x Hi-Res en homeRoomCanvas_ para líneas nítidas de 1px
     const float homeZoom = game.GetHomeZoomLevel();
     const int gridW = game.GetHomeGridWidth();
     const int gridD = game.GetHomeGridDepth();
     const int roomOriginX = kHomeStageMarginPx;
     const int roomOriginY = kHomeStageMarginPx;
-    scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    // EN: Always render the procedural isometric floor and use only the new GPU wall panels
-    // ES: Renderiza siempre el suelo isométrico procedural y usa únicamente los nuevos paneles de pared GPU
-    PixelSprites::DrawCustomTileFloorGrid(scratchOutlineCanvas_, roomOriginX, roomOriginY,
+    const int hiRoomOriginX = roomOriginX * 2;
+    const int hiRoomOriginY = roomOriginY * 2;
+    homeRoomCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
+    // EN: Always render the procedural isometric floor at 2x resolution and use GPU wall panels
+    // ES: Renderiza siempre el suelo isométrico procedural a 2x de resolución y usa paneles de pared GPU
+    PixelSprites::DrawCustomTileFloorGrid(homeRoomCanvas_, hiRoomOriginX, hiRoomOriginY,
                                           game.GetEquippedFloor(), game.GetHomeTileFloorGrid(),
-                                          gridW, gridD, true);
+                                          gridW, gridD, true, 2);
+
+    auto isoVertexHiRes = [&](const int edgeU, const int edgeV) -> PointInt {
+        const PointInt offset = IsoGridEdgeToRoomOffset(
+            static_cast<double>(edgeU), static_cast<double>(edgeV), gridW, gridD);
+        return PointInt{hiRoomOriginX + offset.posX * 2, hiRoomOriginY + offset.posY * 2};
+    };
 
     // EN: Overlay any per-tile custom image sprites & Color Swap tints mapped onto the isometric floor diamonds
     // ES: Superpone sprites personalizados y tintes de Color Swap sobre los rombos isométricos del suelo
@@ -2254,25 +2298,21 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             if (tileSpriteId <= 0 && !hasTint) {
                 continue;
             }
-            const PointInt offTop = IsoGridEdgeToRoomOffset(static_cast<double>(tileU), static_cast<double>(tileV), gridW, gridD);
-            const PointInt offRight = IsoGridEdgeToRoomOffset(static_cast<double>(tileU + 1), static_cast<double>(tileV), gridW, gridD);
-            const PointInt offBot = IsoGridEdgeToRoomOffset(static_cast<double>(tileU + 1), static_cast<double>(tileV + 1), gridW, gridD);
-            const PointInt offLeft = IsoGridEdgeToRoomOffset(static_cast<double>(tileU), static_cast<double>(tileV + 1), gridW, gridD);
-            const PointInt pTop{roomOriginX + offTop.posX, roomOriginY + offTop.posY};
-            const PointInt pRight{roomOriginX + offRight.posX, roomOriginY + offRight.posY};
-            const PointInt pBot{roomOriginX + offBot.posX, roomOriginY + offBot.posY};
-            const PointInt pLeft{roomOriginX + offLeft.posX, roomOriginY + offLeft.posY};
+            const PointInt pTop = isoVertexHiRes(tileU, tileV);
+            const PointInt pRight = isoVertexHiRes(tileU + 1, tileV);
+            const PointInt pBot = isoVertexHiRes(tileU + 1, tileV + 1);
+            const PointInt pLeft = isoVertexHiRes(tileU, tileV + 1);
             if (tileSpriteId > 0) {
                 if (const PixelImage* tileImg = game.GetCustomSpriteImage(tileSpriteId)) {
-                    scratchOutlineCanvas_.BlitTexturedQuad(pTop, pRight, pBot, pLeft, *tileImg, tileTint);
+                    homeRoomCanvas_.BlitTexturedQuad(pTop, pRight, pBot, pLeft, *tileImg, tileTint);
                     continue;
                 }
             }
             if (hasTint) {
                 const int minX = std::max(0, pLeft.posX);
-                const int maxX = std::min(scratchOutlineCanvas_.GetWidth() - 1, pRight.posX);
+                const int maxX = std::min(homeRoomCanvas_.GetWidth() - 1, pRight.posX);
                 const int minY = std::max(0, pTop.posY);
-                const int maxY = std::min(scratchOutlineCanvas_.GetHeight() - 1, pBot.posY);
+                const int maxY = std::min(homeRoomCanvas_.GetHeight() - 1, pBot.posY);
                 const float halfW = std::max(1.0F, static_cast<float>(pRight.posX - pLeft.posX) * 0.5F);
                 const float halfH = std::max(1.0F, static_cast<float>(pBot.posY - pTop.posY) * 0.5F);
                 const float centerX = static_cast<float>(pTop.posX);
@@ -2282,7 +2322,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                         const float normDist = std::abs(static_cast<float>(px) - centerX) / halfW +
                                                std::abs(static_cast<float>(py) - centerY) / halfH;
                         if (normDist <= 1.02F) {
-                            scratchOutlineCanvas_.ApplyColorTintToRect(RectInt{px, py, 1, 1}, tileTint);
+                            homeRoomCanvas_.ApplyColorTintToRect(RectInt{px, py, 1, 1}, tileTint);
                         }
                     }
                 }
@@ -2294,23 +2334,18 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     const bool buildMode = game.IsHomeBuildMode();
     const int heldObject = game.GetSelectedEditObject();
     if (editMode || buildMode) {
-        // EN: Render isometric tile grid on the floor beneath objects and highlight active tile/edge
-        // ES: Renderiza la cuadrícula isométrica sobre el suelo y resalta la celda o borde activo
-        auto isoVertex = [&](const int edgeU, const int edgeV) -> PointInt {
-            const PointInt offset = IsoGridEdgeToRoomOffset(
-                static_cast<double>(edgeU), static_cast<double>(edgeV), gridW, gridD);
-            return PointInt{roomOriginX + offset.posX, roomOriginY + offset.posY};
-        };
+        // EN: Render crisp 2x isometric tile grid on the floor beneath objects and highlight active tile/edge
+        // ES: Renderiza la cuadrícula isométrica nítida a 2x sobre el suelo y resalta la celda o borde activo
         if (game.GetScreenState() != GameScreenState::RoomBuilder || game.IsBuilderGridVisible()) {
             for (int lineIdx = 0; lineIdx <= gridW; ++lineIdx) {
-                const PointInt uStart = isoVertex(lineIdx, 0);
-                const PointInt uEnd = isoVertex(lineIdx, gridD);
-                scratchOutlineCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{96, 192, 234, 110});
+                const PointInt uStart = isoVertexHiRes(lineIdx, 0);
+                const PointInt uEnd = isoVertexHiRes(lineIdx, gridD);
+                homeRoomCanvas_.DrawLine(uStart.posX, uStart.posY, uEnd.posX, uEnd.posY, ColorRGBA{96, 192, 234, 130});
             }
             for (int lineIdx = 0; lineIdx <= gridD; ++lineIdx) {
-                const PointInt vStart = isoVertex(0, lineIdx);
-                const PointInt vEnd = isoVertex(gridW, lineIdx);
-                scratchOutlineCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{96, 192, 234, 110});
+                const PointInt vStart = isoVertexHiRes(0, lineIdx);
+                const PointInt vEnd = isoVertexHiRes(gridW, lineIdx);
+                homeRoomCanvas_.DrawLine(vStart.posX, vStart.posY, vEnd.posX, vEnd.posY, ColorRGBA{96, 192, 234, 130});
             }
         }
         if (editMode && heldObject >= 0) {
@@ -2318,14 +2353,14 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             // ES: Resalta toda la huella de baldosas que ocupa el objeto seleccionado
             const HomeObjectPlacement heldPos = game.GetHomePlacementByIndex(heldObject);
             const HomeFootprint heldFoot = GetHomeObjectFootprint(heldObject, heldPos.rotationStep);
-            const PointInt pTop = isoVertex(heldPos.tileU, heldPos.tileV);
-            const PointInt pRight = isoVertex(heldPos.tileU + heldFoot.spanU, heldPos.tileV);
-            const PointInt pBot = isoVertex(heldPos.tileU + heldFoot.spanU, heldPos.tileV + heldFoot.spanV);
-            const PointInt pLeft = isoVertex(heldPos.tileU, heldPos.tileV + heldFoot.spanV);
-            scratchOutlineCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kSnesGlobeSpecular);
-            scratchOutlineCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
-            scratchOutlineCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
-            scratchOutlineCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
+            const PointInt pTop = isoVertexHiRes(heldPos.tileU, heldPos.tileV);
+            const PointInt pRight = isoVertexHiRes(heldPos.tileU + heldFoot.spanU, heldPos.tileV);
+            const PointInt pBot = isoVertexHiRes(heldPos.tileU + heldFoot.spanU, heldPos.tileV + heldFoot.spanV);
+            const PointInt pLeft = isoVertexHiRes(heldPos.tileU, heldPos.tileV + heldFoot.spanV);
+            homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kSnesGlobeSpecular);
+            homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
+            homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
+            homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
         } else if (buildMode && roomPanel.Contains(mousePos.posX, mousePos.posY)) {
             const bool isTileTargeted =
                 (game.GetHomeBuildCategory() == HomeBuildCategory::FloorTiles) ||
@@ -2334,83 +2369,77 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                   game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::FloorTile));
             if (isTileTargeted) {
                 const PointInt hoveredTile = game.GetHoveredBuildTile();
-                const PointInt pTop = isoVertex(hoveredTile.posX, hoveredTile.posY);
-                const PointInt pRight = isoVertex(hoveredTile.posX + 1, hoveredTile.posY);
-                const PointInt pBot = isoVertex(hoveredTile.posX + 1, hoveredTile.posY + 1);
-                const PointInt pLeft = isoVertex(hoveredTile.posX, hoveredTile.posY + 1);
-                scratchOutlineCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kSnesGlobeSpecular);
-                scratchOutlineCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
-                scratchOutlineCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
-                scratchOutlineCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
+                const PointInt pTop = isoVertexHiRes(hoveredTile.posX, hoveredTile.posY);
+                const PointInt pRight = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY);
+                const PointInt pBot = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY + 1);
+                const PointInt pLeft = isoVertexHiRes(hoveredTile.posX, hoveredTile.posY + 1);
+                homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, kSnesGlobeSpecular);
+                homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, kSnesGlobeSpecular);
+                homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, kSnesGlobeSpecular);
+                homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, kSnesGlobeSpecular);
             } else if (game.HasWallDragLine()) {
-                // EN: Render live orthogonal wall preview from point A to point B
-                // ES: Renderiza la vista previa ortogonal en vivo desde el punto A al punto B
+                // EN: Render live orthogonal wall preview from point A to point B at 2x resolution
+                // ES: Renderiza la vista previa ortogonal en vivo desde el punto A al punto B a 2x
                 const std::vector<HomeWallEdgeTarget> previewEdges = game.GetWallDragPreviewEdges();
-                const int previewWallHeight = (game.GetSelectedWallTool() == WallSegmentKind::HalfWall)
+                const int previewWallHeight = ((game.GetSelectedWallTool() == WallSegmentKind::HalfWall)
                     ? kHomeHalfWallHeightPx
-                    : kHomeWallHeightPx;
+                    : kHomeWallHeightPx) * 2;
                 const ColorRGBA previewGhostColor = (game.GetSelectedWallTool() == WallSegmentKind::None)
                     ? ColorRGBA{248, 113, 113, 255}
                     : ColorRGBA{56, 189, 248, 255};
                 for (const HomeWallEdgeTarget& edge : previewEdges) {
                     const PointInt pStart = edge.isVerticalV
-                        ? isoVertex(edge.edgeIndex, edge.spanIndex)
-                        : isoVertex(edge.spanIndex, edge.edgeIndex);
+                        ? isoVertexHiRes(edge.edgeIndex, edge.spanIndex)
+                        : isoVertexHiRes(edge.spanIndex, edge.edgeIndex);
                     const PointInt pEnd = edge.isVerticalV
-                        ? isoVertex(edge.edgeIndex, edge.spanIndex + 1)
-                        : isoVertex(edge.spanIndex + 1, edge.edgeIndex);
-                    scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY, pEnd.posX, pEnd.posY, kYellowWidget);
-                    scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY - 1, pEnd.posX, pEnd.posY - 1, kYellowWidget);
-                    scratchOutlineCanvas_.DrawLine(
+                        ? isoVertexHiRes(edge.edgeIndex, edge.spanIndex + 1)
+                        : isoVertexHiRes(edge.spanIndex + 1, edge.edgeIndex);
+                    homeRoomCanvas_.DrawLine(pStart.posX, pStart.posY, pEnd.posX, pEnd.posY, kYellowWidget);
+                    homeRoomCanvas_.DrawLine(pStart.posX, pStart.posY - 1, pEnd.posX, pEnd.posY - 1, kYellowWidget);
+                    homeRoomCanvas_.DrawLine(
                         pStart.posX, pStart.posY - previewWallHeight,
                         pEnd.posX, pEnd.posY - previewWallHeight, previewGhostColor);
-                    scratchOutlineCanvas_.DrawLine(
+                    homeRoomCanvas_.DrawLine(
                         pStart.posX, pStart.posY, pStart.posX, pStart.posY - previewWallHeight, previewGhostColor);
-                    scratchOutlineCanvas_.DrawLine(
+                    homeRoomCanvas_.DrawLine(
                         pEnd.posX, pEnd.posY, pEnd.posX, pEnd.posY - previewWallHeight, previewGhostColor);
-                    scratchOutlineCanvas_.FillCircle(pStart.posX, pStart.posY, 2, kYellowWidget);
-                    scratchOutlineCanvas_.FillCircle(pEnd.posX, pEnd.posY, 2, kYellowWidget);
+                    homeRoomCanvas_.FillCircle(pStart.posX, pStart.posY, 3, kYellowWidget);
+                    homeRoomCanvas_.FillCircle(pEnd.posX, pEnd.posY, 3, kYellowWidget);
                 }
                 const PointInt startVertex = game.GetWallDragStartVertex();
                 const PointInt endVertex = game.GetWallDragSnappedEndVertex();
-                const PointInt startPt = isoVertex(startVertex.posX, startVertex.posY);
-                const PointInt endPt = isoVertex(endVertex.posX, endVertex.posY);
-                scratchOutlineCanvas_.FillCircle(startPt.posX, startPt.posY, 3, previewGhostColor);
-                scratchOutlineCanvas_.FillCircle(endPt.posX, endPt.posY, 3, kYellowWidget);
+                const PointInt startPt = isoVertexHiRes(startVertex.posX, startVertex.posY);
+                const PointInt endPt = isoVertexHiRes(endVertex.posX, endVertex.posY);
+                homeRoomCanvas_.FillCircle(startPt.posX, startPt.posY, 5, previewGhostColor);
+                homeRoomCanvas_.FillCircle(endPt.posX, endPt.posY, 5, kYellowWidget);
             } else if (game.GetHoveredBuildEdge().isValid) {
                 const HomeWallEdgeTarget edge = game.GetHoveredBuildEdge();
                 const PointInt pStart = edge.isVerticalV
-                    ? isoVertex(edge.edgeIndex, edge.spanIndex)
-                    : isoVertex(edge.spanIndex, edge.edgeIndex);
+                    ? isoVertexHiRes(edge.edgeIndex, edge.spanIndex)
+                    : isoVertexHiRes(edge.spanIndex, edge.edgeIndex);
                 const PointInt pEnd = edge.isVerticalV
-                    ? isoVertex(edge.edgeIndex, edge.spanIndex + 1)
-                    : isoVertex(edge.spanIndex + 1, edge.edgeIndex);
-                scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY, pEnd.posX, pEnd.posY, kYellowWidget);
-                scratchOutlineCanvas_.DrawLine(pStart.posX, pStart.posY - 1, pEnd.posX, pEnd.posY - 1, kYellowWidget);
-                scratchOutlineCanvas_.FillCircle(pStart.posX, pStart.posY, 2, kYellowWidget);
-                scratchOutlineCanvas_.FillCircle(pEnd.posX, pEnd.posY, 2, kYellowWidget);
+                    ? isoVertexHiRes(edge.edgeIndex, edge.spanIndex + 1)
+                    : isoVertexHiRes(edge.spanIndex + 1, edge.edgeIndex);
+                homeRoomCanvas_.DrawLine(pStart.posX, pStart.posY, pEnd.posX, pEnd.posY, kYellowWidget);
+                homeRoomCanvas_.DrawLine(pStart.posX, pStart.posY - 1, pEnd.posX, pEnd.posY - 1, kYellowWidget);
+                homeRoomCanvas_.FillCircle(pStart.posX, pStart.posY, 3, kYellowWidget);
+                homeRoomCanvas_.FillCircle(pEnd.posX, pEnd.posY, 3, kYellowWidget);
             }
         } else if (roomPanel.Contains(mousePos.posX, mousePos.posY)) {
-            const bool isRoomBuilderStage = (game.GetScreenState() == GameScreenState::RoomBuilder);
-            const int roomShiftX = isRoomBuilderStage
-                ? 88
-                : ((game.IsHomeObjectsDrawerOpen() || editMode || buildMode) ? -90 : 0);
+            const int roomShiftX = game.GetHomeRoomStageShiftX();
             const PointInt roomLocalMouse = CanvasToHomeRoomOffset(mousePos.posX, mousePos.posY, homeZoom, roomShiftX);
             const PointInt hoveredTile = RoomOffsetToIsoTile(roomLocalMouse.posX, roomLocalMouse.posY, gridW, gridD);
-            const PointInt pTop = isoVertex(hoveredTile.posX, hoveredTile.posY);
-            const PointInt pRight = isoVertex(hoveredTile.posX + 1, hoveredTile.posY);
-            const PointInt pBot = isoVertex(hoveredTile.posX + 1, hoveredTile.posY + 1);
-            const PointInt pLeft = isoVertex(hoveredTile.posX, hoveredTile.posY + 1);
+            const PointInt pTop = isoVertexHiRes(hoveredTile.posX, hoveredTile.posY);
+            const PointInt pRight = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY);
+            const PointInt pBot = isoVertexHiRes(hoveredTile.posX + 1, hoveredTile.posY + 1);
+            const PointInt pLeft = isoVertexHiRes(hoveredTile.posX, hoveredTile.posY + 1);
             const ColorRGBA tileHighlight{125, 211, 252, 220};
-            scratchOutlineCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, tileHighlight);
-            scratchOutlineCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, tileHighlight);
-            scratchOutlineCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, tileHighlight);
-            scratchOutlineCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, tileHighlight);
+            homeRoomCanvas_.DrawLine(pTop.posX, pTop.posY, pRight.posX, pRight.posY, tileHighlight);
+            homeRoomCanvas_.DrawLine(pRight.posX, pRight.posY, pBot.posX, pBot.posY, tileHighlight);
+            homeRoomCanvas_.DrawLine(pBot.posX, pBot.posY, pLeft.posX, pLeft.posY, tileHighlight);
+            homeRoomCanvas_.DrawLine(pLeft.posX, pLeft.posY, pTop.posX, pTop.posY, tileHighlight);
         }
     }
-
-    homeRoomCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    BlitCanvasScale2x(homeRoomCanvas_, 0, 0, scratchOutlineCanvas_);
 
     // EN: Draw all room objects sorted back-to-front by layer and isometric depth for proper occlusion
     // ES: Dibuja todos los objetos ordenados por capa y profundidad isométrica para ocultación correcta
@@ -3474,12 +3503,12 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
         {BuilderEditTool::Move,       PixelSprites::BuilderToolbarIconKind::MoveArrows,   "Mover objeto",              "Move object"},
         {BuilderEditTool::Eyedropper, PixelSprites::BuilderToolbarIconKind::Eyedropper,   "Gotero (copiar estilo)",    "Eyedropper (pick style)"},
         {BuilderEditTool::Rotate,     PixelSprites::BuilderToolbarIconKind::RotateArrow,  "Rotar objeto [R]",          "Rotate object [R]"},
-        {BuilderEditTool::Delete,     PixelSprites::BuilderToolbarIconKind::HammerDelete, "Eliminar elemento",         "Delete element"},
+        {BuilderEditTool::Delete,     PixelSprites::BuilderToolbarIconKind::HammerDelete, "Demoler / Eliminar elemento", "Demolish / Delete element"},
         {BuilderEditTool::ColorTint,  PixelSprites::BuilderToolbarIconKind::ColorPalette, "Pintar color (Color Swap)", "Apply color (Color Swap)"}
     }};
     for (int toolIdx = 0; toolIdx < 5; ++toolIdx) {
         const auto& entry = kTopTools[static_cast<std::size_t>(toolIdx)];
-        const bool isSel = (activeTool == entry.tool);
+        const bool isSel = (game.IsHomeEditMode() && activeTool == entry.tool);
         drawSimsIconBtn(RectInt{barX, barBtnY, 19, 16},
                         entry.icon,
                         UiHitTargetKind::BuilderSelectEditTool, toolIdx, isSel, true, false,
@@ -3747,23 +3776,21 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
 
             if (activeCat == HomeBuildCategory::Structure) {
                 const auto catalog = GetWallBuildCatalog();
+                int cardSlotIdx = 0;
                 for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
-                    const int colIdx = static_cast<int>(idx % 4U);
-                    const int rowIdx = static_cast<int>(idx / 4U);
+                    const WallSegmentKind wKind = catalog[idx].wallKind;
+                    if (wKind == WallSegmentKind::None) {
+                        continue;
+                    }
+                    const int colIdx = cardSlotIdx % 4;
+                    const int rowIdx = cardSlotIdx / 4;
+                    ++cardSlotIdx;
                     const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
                     const std::string_view title = PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn);
-                    const WallSegmentKind wKind = catalog[idx].wallKind;
                     drawThumbCard(cardRect, title,
                                   game.GetSelectedWallTool() == wKind,
                                   UiHitTargetKind::HomeBuildSelectTool, static_cast<int>(idx),
                                   [&](const int tx, const int ty) {
-                        if (wKind == WallSegmentKind::None) {
-                            PixelSprites::DrawBuilderIcon12(
-                                canvas, tx + 4, ty + 4,
-                                PixelSprites::BuilderToolbarIconKind::HammerDelete,
-                                ColorRGBA{220, 38, 38, 255});
-                            return;
-                        }
                         constexpr ColorRGBA kWallFace{224, 214, 194, 255};
                         constexpr ColorRGBA kWallShade{178, 166, 148, 255};
                         constexpr ColorRGBA kWoodCol{148, 92, 52, 255};

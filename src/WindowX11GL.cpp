@@ -134,6 +134,7 @@ struct WindowX11GL::NativeState {
     Atom wmDeleteAtom{0};
 #endif
     GLuint textureId{0};
+    GLuint checkerboardTextureId_{0};
     PaletteShader paletteShader;
     IsoSpriteBatchGl isoSpriteBatch;
 };
@@ -372,6 +373,21 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kCanvasWidth, kCanvasHeight, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+    // EN: Pre-build a 2x2 repeating texture for the void checkerboard background (1 quad instead of ~5000)
+    // ES: Preconstruye textura repetible 2x2 para el fondo ajedrezado (1 quad en lugar de ~5000)
+    constexpr std::uint8_t kCheckerRgba[16] = {
+        18, 28, 54, 255,   24, 36, 68, 255,
+        24, 36, 68, 255,   18, 28, 54, 255
+    };
+    glGenTextures(1, &native_->checkerboardTextureId_);
+    glBindTexture(GL_TEXTURE_2D, native_->checkerboardTextureId_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, kCheckerRgba);
+
     (void)native_->paletteShader.InitializeGl();
     (void)native_->isoSpriteBatch.InitializeGl();
 }
@@ -381,6 +397,9 @@ WindowX11GL::~WindowX11GL() {
     if (native_ && native_->windowHandle != nullptr) {
         native_->isoSpriteBatch.ShutdownGl();
         native_->paletteShader.ShutdownGl();
+        if (native_->checkerboardTextureId_ != 0) {
+            glDeleteTextures(1, &native_->checkerboardTextureId_);
+        }
         if (native_->textureId != 0) {
             glDeleteTextures(1, &native_->textureId);
         }
@@ -397,6 +416,9 @@ WindowX11GL::~WindowX11GL() {
     if (native_ && native_->display != nullptr) {
         native_->isoSpriteBatch.ShutdownGl();
         native_->paletteShader.ShutdownGl();
+        if (native_->checkerboardTextureId_ != 0) {
+            glDeleteTextures(1, &native_->checkerboardTextureId_);
+        }
         if (native_->textureId != 0) {
             glDeleteTextures(1, &native_->textureId);
         }
@@ -596,33 +618,20 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
 
     const bool useGpuHome = (homeRoomHiRes != nullptr && native_->isoSpriteBatch.IsGlReady());
     if (useGpuHome) {
-        // EN: Render void checkerboard background, then 560x560 Hi-Bit room via analytical AA shader
-        // ES: Renderiza el fondo ajedrezado y luego la casa 560x560 con shader analítico AA
-        glDisable(GL_TEXTURE_2D);
-        glBegin(GL_QUADS);
-        constexpr int kCellPx = 8;
-        for (int cellY = 0; cellY < kCanvasHeight; cellY += kCellPx) {
-            const int rowParity = (cellY / kCellPx) & 1;
-            const float ndcTop = 1.0F - (static_cast<float>(cellY) / static_cast<float>(kCanvasHeight)) * 2.0F;
-            const float ndcBot = 1.0F - (static_cast<float>(cellY + kCellPx) / static_cast<float>(kCanvasHeight)) * 2.0F;
-            for (int cellX = 0; cellX < kCanvasWidth; cellX += kCellPx) {
-                const int colParity = (cellX / kCellPx) & 1;
-                if ((rowParity ^ colParity) == 0) {
-                    glColor3f(0.0706F, 0.1098F, 0.2118F);
-                } else {
-                    glColor3f(0.0941F, 0.1412F, 0.2667F);
-                }
-                const float ndcL = (static_cast<float>(cellX) / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
-                const float ndcR = (static_cast<float>(cellX + kCellPx) / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
-                glVertex2f(ndcL, ndcBot);
-                glVertex2f(ndcR, ndcBot);
-                glVertex2f(ndcR, ndcTop);
-                glVertex2f(ndcL, ndcTop);
-            }
-        }
-        glEnd();
-        glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        // EN: Render void checkerboard background with 1 tiled quad, then Hi-Res room via AA shader
+        // ES: Renderiza el fondo ajedrezado con 1 quad repetido y luego la habitación Hi-Res con shader AA
+        constexpr float kCheckerTileSizePx = 16.0F;
+        const float tileRepeatU = static_cast<float>(kCanvasWidth) / kCheckerTileSizePx;
+        const float tileRepeatV = static_cast<float>(kCanvasHeight) / kCheckerTileSizePx;
         glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, native_->checkerboardTextureId_);
+        glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        glBegin(GL_QUADS);
+        glTexCoord2f(0.0F, tileRepeatV);        glVertex2f(-1.0F, -1.0F);
+        glTexCoord2f(tileRepeatU, tileRepeatV); glVertex2f(1.0F, -1.0F);
+        glTexCoord2f(tileRepeatU, 0.0F);        glVertex2f(1.0F, 1.0F);
+        glTexCoord2f(0.0F, 0.0F);               glVertex2f(-1.0F, 1.0F);
+        glEnd();
 
         native_->isoSpriteBatch.RenderCanvasHiRes(
             *homeRoomHiRes, responsiveViewport, homeZoomLevel,

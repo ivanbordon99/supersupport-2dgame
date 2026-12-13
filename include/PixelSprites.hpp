@@ -59,7 +59,8 @@ void DrawRoomFloorOverlay(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
 void DrawCustomTileFloorGrid(
     PixelCanvas& canvas, int roomOriginX, int roomOriginY, FloorStyleKind globalFloor,
     const std::array<std::array<TileFloorKind, kMaxHomeGridTiles>, kMaxHomeGridTiles>& tileFloors,
-    int gridTilesU = kHomeGridTiles, int gridTilesV = kHomeGridTiles, bool drawBaseSlab = false);
+    int gridTilesU = kHomeGridTiles, int gridTilesV = kHomeGridTiles, bool drawBaseSlab = false,
+    int resolutionScale = 1);
 
 // EN: Draw a single isometric wall, window, door, archway, column, or half-wall with wallpaper
 // ES: Dibuja un segmento isométrico de pared, ventana, puerta, arco, columna o media pared con papel tapiz

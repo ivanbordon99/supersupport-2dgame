@@ -163,6 +163,10 @@ private:
     int atlasHeight_{0};
     int uniformAtlasSizeLoc_{-1};
     int uniformTexelBoundsLoc_{-1};
+    int roomUniformTexLoc_{-1};
+    int atlasUniformTexLoc_{-1};
+    int atlasUniformSizeLoc_{-1};
+    std::uint64_t lastRoomCanvasHash_{0ULL};
     std::vector<AtlasSpriteRegion> atlasRegions_;
     std::vector<std::uint8_t> premulScratchBytes_;
 };

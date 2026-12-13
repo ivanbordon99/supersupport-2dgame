@@ -2135,37 +2135,55 @@ void SupportGame::SelectHomeBuildTool(const int toolIndex) {
     }
 }
 
-void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOffsetY) {
-    if (!isHomeBuildMode_) {
-        return;
-    }
-    hoveredBuildTile_ = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
-
-    // EN: Find the nearest isometric wall edge; target wall mid-height only when editing existing walls
-    // ES: Busca el borde más cercano; apunta a media altura solo al editar paredes existentes
-    const bool requireExistingWall =
-        (homeBuildCategory_ == HomeBuildCategory::Wallpaper) ||
-        (homeBuildCategory_ == HomeBuildCategory::CustomSprites &&
-         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace) ||
-        (homeBuildCategory_ == HomeBuildCategory::Structure &&
-         (selectedWallTool_ == WallSegmentKind::WindowWall ||
-          selectedWallTool_ == WallSegmentKind::DoorWall ||
-          selectedWallTool_ == WallSegmentKind::ArchWall));
-    const bool targetFloorPlaneOnly =
-        (homeBuildCategory_ == HomeBuildCategory::Structure &&
-         (selectedWallTool_ == WallSegmentKind::SolidWall ||
-          selectedWallTool_ == WallSegmentKind::HalfWall ||
-          selectedWallTool_ == WallSegmentKind::ColumnWall));
+HomeWallEdgeTarget SupportGame::FindBestWallEdgeAt(const int roomOffsetX,
+                                                   const int roomOffsetY,
+                                                   const bool requireExistingWall,
+                                                   const bool targetFloorPlaneOnly) const {
     int bestDistSq = 32 * 32;
     HomeWallEdgeTarget bestEdge{};
+    double bestFaceDepth = -1.0;
+    HomeWallEdgeTarget bestFaceEdge{};
 
     auto evaluateEdge = [&](const bool isVerticalV, const int edgeIdx, const int spanIdx,
                             const HomeWallSegment& seg) {
         if (requireExistingWall && seg.kind == WallSegmentKind::None) {
             return;
         }
-        const double midU = isVerticalV ? static_cast<double>(edgeIdx) : (static_cast<double>(spanIdx) + 0.5);
-        const double midV = isVerticalV ? (static_cast<double>(spanIdx) + 0.5) : static_cast<double>(edgeIdx);
+        const double startU = isVerticalV ? static_cast<double>(edgeIdx) : static_cast<double>(spanIdx);
+        const double startV = isVerticalV ? static_cast<double>(spanIdx) : static_cast<double>(edgeIdx);
+        const double endU = isVerticalV ? static_cast<double>(edgeIdx) : static_cast<double>(spanIdx + 1);
+        const double endV = isVerticalV ? static_cast<double>(spanIdx + 1) : static_cast<double>(edgeIdx);
+        const double midU = 0.5 * (startU + endU);
+        const double midV = 0.5 * (startV + endV);
+
+        // EN: Hit-test the actual rendered wall parallelogram and prioritize front-most depth
+        // ES: Evalúa el paralelogramo real renderizado de la pared y prioriza la de mayor profundidad frontal
+        if (!targetFloorPlaneOnly && seg.kind != WallSegmentKind::None) {
+            const PointInt ptA = IsoGridEdgeToRoomOffset(startU, startV, homeGridWidth_, homeGridDepth_);
+            const PointInt ptB = IsoGridEdgeToRoomOffset(endU, endV, homeGridWidth_, homeGridDepth_);
+            const PointInt leftPt = (ptA.posX <= ptB.posX) ? ptA : ptB;
+            const PointInt rightPt = (ptA.posX <= ptB.posX) ? ptB : ptA;
+            if (roomOffsetX >= leftPt.posX && roomOffsetX <= rightPt.posX) {
+                const int spanX = rightPt.posX - leftPt.posX;
+                const double interpT = (spanX > 0)
+                    ? static_cast<double>(roomOffsetX - leftPt.posX) / static_cast<double>(spanX)
+                    : 0.0;
+                const double baseY = static_cast<double>(leftPt.posY) +
+                                     interpT * static_cast<double>(rightPt.posY - leftPt.posY);
+                const int wallHeight = (seg.kind == WallSegmentKind::HalfWall)
+                    ? kHomeHalfWallHeightPx
+                    : kHomeWallHeightPx;
+                if (static_cast<double>(roomOffsetY) >= (baseY - static_cast<double>(wallHeight)) &&
+                    static_cast<double>(roomOffsetY) <= baseY) {
+                    const double faceDepth = midU + midV;
+                    if (faceDepth > bestFaceDepth) {
+                        bestFaceDepth = faceDepth;
+                        bestFaceEdge = HomeWallEdgeTarget{isVerticalV, edgeIdx, spanIdx, true};
+                    }
+                }
+            }
+        }
+
         const PointInt basePt = IsoGridEdgeToRoomOffset(midU, midV, homeGridWidth_, homeGridDepth_);
         const int targetHeight = (targetFloorPlaneOnly || seg.kind == WallSegmentKind::None)
             ? 0
@@ -2191,7 +2209,31 @@ void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOff
                          homeWallsV_[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)]);
         }
     }
-    hoveredBuildEdge_ = bestEdge;
+    return bestFaceEdge.isValid ? bestFaceEdge : bestEdge;
+}
+
+void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOffsetY) {
+    if (!isHomeBuildMode_) {
+        return;
+    }
+    hoveredBuildTile_ = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
+
+    // EN: Find the nearest isometric wall edge; target wall mid-height only when editing existing walls
+    // ES: Busca el borde más cercano; apunta a media altura solo al editar paredes existentes
+    const bool requireExistingWall =
+        (homeBuildCategory_ == HomeBuildCategory::Wallpaper) ||
+        (homeBuildCategory_ == HomeBuildCategory::CustomSprites &&
+         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace) ||
+        (homeBuildCategory_ == HomeBuildCategory::Structure &&
+         (selectedWallTool_ == WallSegmentKind::WindowWall ||
+          selectedWallTool_ == WallSegmentKind::DoorWall ||
+          selectedWallTool_ == WallSegmentKind::ArchWall));
+    const bool targetFloorPlaneOnly =
+        (homeBuildCategory_ == HomeBuildCategory::Structure &&
+         (selectedWallTool_ == WallSegmentKind::SolidWall ||
+          selectedWallTool_ == WallSegmentKind::HalfWall ||
+          selectedWallTool_ == WallSegmentKind::ColumnWall));
+    hoveredBuildEdge_ = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, requireExistingWall, targetFloorPlaneOnly);
 }
 
 void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY) {
@@ -2996,6 +3038,13 @@ bool SupportGame::RedoRoomCommand() {
 
 void SupportGame::SelectBuilderEditTool(const BuilderEditTool editTool) noexcept {
     activeEditTool_ = editTool;
+    if (screenState_ == GameScreenState::RoomBuilder) {
+        isHomeEditMode_ = true;
+        isHomeBuildMode_ = false;
+        selectedEditObject_ = -1;
+        hasWallDragLine_ = false;
+        hasActivePaintStroke_ = false;
+    }
 }
 
 void SupportGame::SelectBuilderColorSwatch(const int swatchIndex) noexcept {
@@ -3113,6 +3162,161 @@ void SupportGame::ApplyColorToBuilderElementAt(const int roomOffsetX, const int 
     SetFeedback(std::string(PickLangText(language_, "Color aplicado al suelo!", "Color applied to floor!")), true);
 }
 
+bool SupportGame::DispatchBuilderUiHitTarget(const UiHitBox& hitBox, const PointInt canvasPos) {
+    // EN: Centralize all room/place builder hit-target actions to eliminate duplication between entrypoints
+    // ES: Centraliza las acciones de hit-target del constructor para evitar duplicación entre ejecutables
+    switch (hitBox.targetKind) {
+        case UiHitTargetKind::FocusBuilderGridWidthX:
+            FocusBuilderGridInput(BuilderGridInputField::WidthX);
+            return true;
+        case UiHitTargetKind::FocusBuilderGridDepthY:
+            FocusBuilderGridInput(BuilderGridInputField::DepthY);
+            return true;
+        case UiHitTargetKind::SelectBuilderObjectCategory:
+            SelectBuilderObjectCategory(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::ToggleBuilderGridVisible:
+            ToggleBuilderGridVisible();
+            return true;
+        case UiHitTargetKind::ToggleBuilderFileMenu:
+            ToggleBuilderFileMenu();
+            return true;
+        case UiHitTargetKind::NewBuilderFile:
+            CloseBuilderFileMenu();
+            NewStandaloneBuilderFile();
+            return true;
+        case UiHitTargetKind::SaveExternalRoomFile:
+            CloseBuilderFileMenu();
+            (void)SaveActiveRoomToExternalFile();
+            return true;
+        case UiHitTargetKind::ReloadExternalRoomFile:
+            CloseBuilderFileMenu();
+            (void)ReloadActiveRoomFromExternalFile();
+            return true;
+        case UiHitTargetKind::CycleExternalRoomPlace:
+            CycleActiveRoomLocation();
+            return true;
+        case UiHitTargetKind::ToggleHomeEditBtn:
+            ToggleHomeEditMode();
+            return true;
+        case UiHitTargetKind::ToggleHomeObjectsDrawer:
+            ToggleHomeObjectsDrawer();
+            return true;
+        case UiHitTargetKind::ToggleHomeBuildBtn:
+            ToggleHomeBuildMode();
+            return true;
+        case UiHitTargetKind::ToggleCreativeBuildFree:
+            ToggleCreativeBuildFree();
+            return true;
+        case UiHitTargetKind::HomeZoomInBtn:
+            AdjustHomeZoom(0.25F);
+            return true;
+        case UiHitTargetKind::HomeZoomOutBtn:
+            AdjustHomeZoom(-0.25F);
+            return true;
+        case UiHitTargetKind::RoomSizeDecWidth:
+            SetRoomGridSize(homeGridWidth_ - 1, homeGridDepth_);
+            return true;
+        case UiHitTargetKind::RoomSizeIncWidth:
+            SetRoomGridSize(homeGridWidth_ + 1, homeGridDepth_);
+            return true;
+        case UiHitTargetKind::RoomSizeDecDepth:
+            SetRoomGridSize(homeGridWidth_, homeGridDepth_ - 1);
+            return true;
+        case UiHitTargetKind::RoomSizeIncDepth:
+            SetRoomGridSize(homeGridWidth_, homeGridDepth_ + 1);
+            return true;
+        case UiHitTargetKind::RoomSizeSetPreset:
+            SetRoomGridSize(hitBox.payloadValue, hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::ToggleRoomOpenArea:
+            ToggleRoomOpenArea();
+            return true;
+        case UiHitTargetKind::ApplyRoomTemplate:
+            ApplyRoomPlaceTemplate(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::HomeBuildSelectCategory:
+            SelectHomeBuildCategory(static_cast<HomeBuildCategory>(hitBox.payloadValue));
+            return true;
+        case UiHitTargetKind::HomeBuildSelectTool:
+            SelectHomeBuildTool(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::HomeBuildApplyAt: {
+            const PointInt roomPoint = CanvasToHomeRoomOffset(
+                canvasPos.posX, canvasPos.posY, homeZoomLevel_, GetHomeRoomStageShiftX());
+            BeginPaintStroke();
+            ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
+            return true;
+        }
+        case UiHitTargetKind::HomeBuildFillAll:
+            ApplyHomeBuildFillAll();
+            return true;
+        case UiHitTargetKind::ImportCustomSpriteFile:
+            (void)ImportCustomSpriteWithDialog();
+            return true;
+        case UiHitTargetKind::RefreshCustomSprites:
+            RefreshCustomSprites();
+            return true;
+        case UiHitTargetKind::SelectCustomSpriteSlot:
+            SelectCustomSpriteSlot(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::SelectCustomSpriteTarget:
+            SelectCustomSpriteTarget(static_cast<CustomSpriteApplyTarget>(hitBox.payloadValue));
+            return true;
+        case UiHitTargetKind::SelectPlacedCustomSpriteObject:
+            SelectPlacedCustomSpriteObject(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::DeleteCustomSpriteObject:
+            DeleteSelectedCustomSpriteObject();
+            return true;
+        case UiHitTargetKind::BuilderUndo:
+            (void)UndoRoomCommand();
+            return true;
+        case UiHitTargetKind::BuilderRedo:
+            (void)RedoRoomCommand();
+            return true;
+        case UiHitTargetKind::BuilderSelectEditTool:
+            SelectBuilderEditTool(static_cast<BuilderEditTool>(hitBox.payloadValue));
+            return true;
+        case UiHitTargetKind::BuilderSelectColorSwap:
+            SelectBuilderColorSwatch(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::BuilderCopyObject:
+            (void)CopySelectedObject();
+            return true;
+        case UiHitTargetKind::BuilderPasteObject:
+            (void)PasteCopiedObject();
+            return true;
+        case UiHitTargetKind::BuilderDuplicateObject:
+            (void)DuplicateSelectedObject();
+            return true;
+        case UiHitTargetKind::ResetHomeLayoutBtn:
+            ResetHomePlacements();
+            return true;
+        case UiHitTargetKind::BuilderSelectCatalogObject:
+        case UiHitTargetKind::HomeInteractObject:
+            InteractWithHomeObject(hitBox.payloadValue);
+            return true;
+        case UiHitTargetKind::HomeEditPlaceAt: {
+            const PointInt roomPoint = CanvasToHomeRoomOffset(
+                canvasPos.posX, canvasPos.posY, homeZoomLevel_, GetHomeRoomStageShiftX());
+            PlaceHeldHomeObject(roomPoint.posX, roomPoint.posY);
+            return true;
+        }
+        case UiHitTargetKind::RotateHeldHomeObject:
+            RotateHeldHomeObject();
+            return true;
+        case UiHitTargetKind::BringHomeObjectForward:
+            AdjustHeldHomeObjectLayer(1);
+            return true;
+        case UiHitTargetKind::SendHomeObjectBackward:
+            AdjustHeldHomeObjectLayer(-1);
+            return true;
+        default:
+            return false;
+    }
+}
+
 void SupportGame::ApplyBuilderEditToolAt(const int roomOffsetX, const int roomOffsetY,
                                          const int pickedBuiltInObjectKind) {
     const PointInt tile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
@@ -3137,25 +3341,43 @@ void SupportGame::ApplyBuilderEditToolAt(const int roomOffsetX, const int roomOf
                 selectedEditObject_ = -1;
             }
             return;
-        case BuilderEditTool::Delete:
+        case BuilderEditTool::Delete: {
             if (customIdx >= 0) {
                 selectedCustomObjectIndex_ = customIdx;
                 DeleteSelectedCustomSpriteObject();
-            } else {
-                UpdateHomeBuildCursor(roomOffsetX, roomOffsetY);
-                if (hoveredBuildEdge_.isValid) {
-                    auto& wallGrid = hoveredBuildEdge_.isVerticalV ? homeWallsV_ : homeWallsU_;
-                    HomeWallSegment& segRef = wallGrid[static_cast<std::size_t>(hoveredBuildEdge_.edgeIndex)]
-                                                      [static_cast<std::size_t>(hoveredBuildEdge_.spanIndex)];
+                return;
+            }
+            const HomeWallEdgeTarget targetWall = FindBestWallEdgeAt(roomOffsetX, roomOffsetY, true, false);
+            if (targetWall.isValid && targetWall.edgeIndex >= 0 && targetWall.spanIndex >= 0) {
+                auto& wallGrid = targetWall.isVerticalV ? homeWallsV_ : homeWallsU_;
+                const auto edgeIdx = static_cast<std::size_t>(targetWall.edgeIndex);
+                const auto spanIdx = static_cast<std::size_t>(targetWall.spanIndex);
+                if (edgeIdx < wallGrid.size() && spanIdx < wallGrid[edgeIdx].size()) {
+                    HomeWallSegment& segRef = wallGrid[edgeIdx][spanIdx];
                     if (segRef.kind != WallSegmentKind::None) {
                         const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
                         segRef = HomeWallSegment{};
                         CommitImmediateRoomCommand(beforeState, "Delete Wall");
-                        SetFeedback(std::string(PickLangText(language_, "Pared eliminada.", "Wall deleted.")), true);
+                        SetFeedback(std::string(PickLangText(language_, "Pared demolida.", "Wall demolished.")), true);
+                        return;
                     }
                 }
             }
+            if (tile.posX >= 0 && tile.posX < homeGridWidth_ &&
+                tile.posY >= 0 && tile.posY < homeGridDepth_) {
+                const auto tileU = static_cast<std::size_t>(tile.posX);
+                const auto tileV = static_cast<std::size_t>(tile.posY);
+                if (homeTileFloors_[tileU][tileV] != TileFloorKind::InheritGlobal ||
+                    homeCustomTileSprites_[tileU][tileV] != 0) {
+                    const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
+                    homeTileFloors_[tileU][tileV] = TileFloorKind::InheritGlobal;
+                    homeCustomTileSprites_[tileU][tileV] = 0;
+                    CommitImmediateRoomCommand(beforeState, "Clear Floor Tile");
+                    SetFeedback(std::string(PickLangText(language_, "Baldosa eliminada.", "Floor tile cleared.")), true);
+                }
+            }
             return;
+        }
         case BuilderEditTool::Move:
             if (selectedEditObject_ >= 0 || selectedCustomObjectIndex_ >= 0) {
                 PlaceHeldHomeObject(roomOffsetX, roomOffsetY);

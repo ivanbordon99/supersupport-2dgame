@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 namespace PixelDesk {
 
@@ -262,6 +263,7 @@ bool IsoSpriteBatchGl::InitializeGl() {
 
     uniformAtlasSizeLoc_ = glGetUniformLocation(shaderProgram_, "uniformAtlasSize");
     uniformTexelBoundsLoc_ = glGetUniformLocation(shaderProgram_, "uniformTexelClamp");
+    roomUniformTexLoc_ = glGetUniformLocation(shaderProgram_, "uniformAtlasTex");
 
     atlasVertexShader_ = CompileGlShader(GL_VERTEX_SHADER, kAtlasSpriteVertexShader);
     atlasFragmentShader_ = CompileGlShader(GL_FRAGMENT_SHADER, kAtlasSpriteFragmentShader);
@@ -275,6 +277,9 @@ bool IsoSpriteBatchGl::InitializeGl() {
         if (atlasLinkStatus != GL_TRUE) {
             glDeleteProgram(atlasShaderProgram_);
             atlasShaderProgram_ = 0U;
+        } else {
+            atlasUniformTexLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformAtlasTex");
+            atlasUniformSizeLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformAtlasSize");
         }
     }
 
@@ -325,6 +330,10 @@ void IsoSpriteBatchGl::ShutdownGl() {
     }
     roomTexWidth_ = 0;
     roomTexHeight_ = 0;
+    lastRoomCanvasHash_ = 0ULL;
+    roomUniformTexLoc_ = -1;
+    atlasUniformTexLoc_ = -1;
+    atlasUniformSizeLoc_ = -1;
     atlasWidth_ = 0;
     atlasHeight_ = 0;
     atlasReady_ = false;
@@ -441,8 +450,8 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
     glBindTexture(GL_TEXTURE_2D, atlasTextureId_);
     if (atlasShaderProgram_ != 0U) {
         glUseProgram(atlasShaderProgram_);
-        glUniform1i(glGetUniformLocation(atlasShaderProgram_, "uniformAtlasTex"), 0);
-        glUniform2f(glGetUniformLocation(atlasShaderProgram_, "uniformAtlasSize"),
+        glUniform1i(atlasUniformTexLoc_, 0);
+        glUniform2f(atlasUniformSizeLoc_,
                     static_cast<float>(atlasWidth_), static_cast<float>(atlasHeight_));
     }
 
@@ -519,41 +528,52 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
         return;
     }
 
-    // EN: Convert RGBA buffer to Premultiplied Alpha to eliminate dark edge halos under GL_LINEAR
-    // ES: Convierte el buffer RGBA a alfa premultiplicado para evitar halos oscuros con GL_LINEAR
+    // EN: Hash source RGBA buffer to skip CPU premultiplication & GPU upload when room canvas is unchanged
+    // ES: Hashea el buffer RGBA origen para omitir premultiplicación CPU y subida GPU si el lienzo no cambió
     const std::size_t totalBytes = static_cast<std::size_t>(texW) * static_cast<std::size_t>(texH) * 4U;
-    premulScratchBytes_.resize(totalBytes);
     const std::uint8_t* srcBytes = sourceCanvas.GetRawRgbaData();
-    for (std::size_t byteIdx = 0U; byteIdx < totalBytes; byteIdx += 4U) {
-        const std::uint32_t alphaVal = srcBytes[byteIdx + 3U];
-        if (alphaVal == 255U) {
-            premulScratchBytes_[byteIdx + 0U] = srcBytes[byteIdx + 0U];
-            premulScratchBytes_[byteIdx + 1U] = srcBytes[byteIdx + 1U];
-            premulScratchBytes_[byteIdx + 2U] = srcBytes[byteIdx + 2U];
-            premulScratchBytes_[byteIdx + 3U] = 255U;
-        } else if (alphaVal == 0U) {
-            premulScratchBytes_[byteIdx + 0U] = 0U;
-            premulScratchBytes_[byteIdx + 1U] = 0U;
-            premulScratchBytes_[byteIdx + 2U] = 0U;
-            premulScratchBytes_[byteIdx + 3U] = 0U;
-        } else {
-            premulScratchBytes_[byteIdx + 0U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 0U] * alphaVal) / 255U);
-            premulScratchBytes_[byteIdx + 1U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 1U] * alphaVal) / 255U);
-            premulScratchBytes_[byteIdx + 2U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 2U] * alphaVal) / 255U);
-            premulScratchBytes_[byteIdx + 3U] = static_cast<std::uint8_t>(alphaVal);
-        }
+    std::uint64_t canvasHash = 14695981039346656037ULL;
+    const std::size_t wordCount = totalBytes / sizeof(std::uint64_t);
+    for (std::size_t wordIdx = 0U; wordIdx < wordCount; ++wordIdx) {
+        std::uint64_t wordVal = 0ULL;
+        std::memcpy(&wordVal, srcBytes + wordIdx * sizeof(std::uint64_t), sizeof(std::uint64_t));
+        canvasHash ^= wordVal;
+        canvasHash *= 1099511628211ULL;
     }
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, roomTextureId_);
-    if (texW != roomTexWidth_ || texH != roomTexHeight_) {
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texW, texH, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, premulScratchBytes_.data());
-        roomTexWidth_ = texW;
-        roomTexHeight_ = texH;
-    } else {
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, texW, texH,
-                        GL_RGBA, GL_UNSIGNED_BYTE, premulScratchBytes_.data());
+    if (texW != roomTexWidth_ || texH != roomTexHeight_ || canvasHash != lastRoomCanvasHash_) {
+        premulScratchBytes_.resize(totalBytes);
+        for (std::size_t byteIdx = 0U; byteIdx < totalBytes; byteIdx += 4U) {
+            const std::uint32_t alphaVal = srcBytes[byteIdx + 3U];
+            if (alphaVal == 255U) {
+                premulScratchBytes_[byteIdx + 0U] = srcBytes[byteIdx + 0U];
+                premulScratchBytes_[byteIdx + 1U] = srcBytes[byteIdx + 1U];
+                premulScratchBytes_[byteIdx + 2U] = srcBytes[byteIdx + 2U];
+                premulScratchBytes_[byteIdx + 3U] = 255U;
+            } else if (alphaVal == 0U) {
+                premulScratchBytes_[byteIdx + 0U] = 0U;
+                premulScratchBytes_[byteIdx + 1U] = 0U;
+                premulScratchBytes_[byteIdx + 2U] = 0U;
+                premulScratchBytes_[byteIdx + 3U] = 0U;
+            } else {
+                premulScratchBytes_[byteIdx + 0U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 0U] * alphaVal) / 255U);
+                premulScratchBytes_[byteIdx + 1U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 1U] * alphaVal) / 255U);
+                premulScratchBytes_[byteIdx + 2U] = static_cast<std::uint8_t>((srcBytes[byteIdx + 2U] * alphaVal) / 255U);
+                premulScratchBytes_[byteIdx + 3U] = static_cast<std::uint8_t>(alphaVal);
+            }
+        }
+        if (texW != roomTexWidth_ || texH != roomTexHeight_) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texW, texH, 0,
+                         GL_RGBA, GL_UNSIGNED_BYTE, premulScratchBytes_.data());
+            roomTexWidth_ = texW;
+            roomTexHeight_ = texH;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, texW, texH,
+                            GL_RGBA, GL_UNSIGNED_BYTE, premulScratchBytes_.data());
+        }
+        lastRoomCanvasHash_ = canvasHash;
     }
 
     // EN: Project room quad in normalized canvas space directly to full GPU viewport
@@ -573,7 +593,7 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
                targetViewportRect.width, targetViewportRect.height);
 
     glUseProgram(shaderProgram_);
-    glUniform1i(glGetUniformLocation(shaderProgram_, "uniformAtlasTex"), 0);
+    glUniform1i(roomUniformTexLoc_, 0);
     glUniform2f(uniformAtlasSizeLoc_, static_cast<float>(texW), static_cast<float>(texH));
     glUniform4f(uniformTexelBoundsLoc_, 0.5F, 0.5F,
                 static_cast<float>(texW) - 0.5F, static_cast<float>(texH) - 0.5F);
@@ -584,11 +604,13 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
 
+    // EN: Place the hi-res floor canvas behind GPU atlas walls/objects (ndcZ in [-0.90, 0.85])
+    // ES: Ubica el lienzo hi-res del piso detrás de paredes y objetos GPU (ndcZ en [-0.90, 0.85])
     glBegin(GL_QUADS);
-    glTexCoord2f(0.0F, 1.0F); glVertex2f(ndcLeft, ndcBottom);
-    glTexCoord2f(1.0F, 1.0F); glVertex2f(ndcRight, ndcBottom);
-    glTexCoord2f(1.0F, 0.0F); glVertex2f(ndcRight, ndcTop);
-    glTexCoord2f(0.0F, 0.0F); glVertex2f(ndcLeft, ndcTop);
+    glTexCoord2f(0.0F, 1.0F); glVertex3f(ndcLeft, ndcBottom, 0.95F);
+    glTexCoord2f(1.0F, 1.0F); glVertex3f(ndcRight, ndcBottom, 0.95F);
+    glTexCoord2f(1.0F, 0.0F); glVertex3f(ndcRight, ndcTop, 0.95F);
+    glTexCoord2f(0.0F, 0.0F); glVertex3f(ndcLeft, ndcTop, 0.95F);
     glEnd();
 
     glDisable(GL_BLEND);
