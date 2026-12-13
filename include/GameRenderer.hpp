@@ -77,6 +77,11 @@ private:
     std::array<PixelImage, 4> homePlantFrames_;
     PixelImage homeWallPanelU_;
     PixelImage homeWallPanelV_;
+    std::array<PixelImage, 5> homeWallpaperPanels_;
+    PixelImage homeWallWindowOverlay_;
+    PixelImage homeWallDoorOverlay_;
+    std::array<PixelImage, kWallpaperStyleCount> homeWallArchInterior_;
+    std::array<PixelImage, kWallpaperStyleCount> homeWallArchExterior_;
     std::array<PixelImage, 6> homeObjectThumbs_;
     std::array<PixelImage, 6> cityCarSprites_;
     std::array<PixelImage, 3> flagEnFrames_;

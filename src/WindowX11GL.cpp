@@ -588,7 +588,7 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
     // EN: Clear full window including letterbox margins, then blit native buffer responsively
     // ES: Limpia toda la ventana y proyecta el lienzo nativo de forma responsiva con GL_NEAREST
     glViewport(0, 0, std::max(1, currentWidth_), std::max(1, currentHeight_));
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     const RectInt responsiveViewport = ComputeResponsiveViewport(currentWidth_, currentHeight_, aspectMode_);
     glViewport(responsiveViewport.posX, responsiveViewport.posY,

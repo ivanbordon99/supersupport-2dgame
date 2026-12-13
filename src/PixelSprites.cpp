@@ -1576,13 +1576,9 @@ void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int ro
         const PointInt basePt = IsoGridEdgeToRoomOffset(gridU, gridV, gridTilesU, gridTilesV);
         const int pxX = roomOriginX + basePt.posX;
 
-        // EN: Match room_empty.ppm back-wall top slope (97px at center corner -> 104.5px at outer corners)
-        // ES: Iguala el ángulo superior de room_empty.ppm (97px en el centro -> 104.5px en extremos)
-        const int activeSpanTiles = isVerticalV ? gridTilesV : gridTilesU;
-        const int localWallHeight = (edgeIndex == 0 && segment.kind != WallSegmentKind::HalfWall)
-            ? static_cast<int>(97.0 + (7.5 * (static_cast<double>(spanIndex) + frac)) /
-                                          static_cast<double>(std::max(1, activeSpanTiles)) + 0.5)
-            : wallHeight;
+        // EN: Match unified kHomeWallHeightPx across all perimeter and interior walls
+        // ES: Iguala kHomeWallHeightPx en todas las paredes perimetrales e interiores
+        const int localWallHeight = wallHeight;
 
         for (int elevZ = 0; elevZ <= localWallHeight; ++elevZ) {
             const int pxY = roomOriginY + basePt.posY - elevZ;

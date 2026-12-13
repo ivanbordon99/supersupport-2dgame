@@ -2141,12 +2141,21 @@ void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOff
     }
     hoveredBuildTile_ = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
 
-    // EN: Find the nearest isometric wall edge; if painting wallpaper, only target existing walls
-    // ES: Busca el borde de pared isométrico más cercano; si pinta tapiz, solo apunta a paredes existentes
+    // EN: Find the nearest isometric wall edge; target wall mid-height only when editing existing walls
+    // ES: Busca el borde más cercano; apunta a media altura solo al editar paredes existentes
     const bool requireExistingWall =
         (homeBuildCategory_ == HomeBuildCategory::Wallpaper) ||
         (homeBuildCategory_ == HomeBuildCategory::CustomSprites &&
-         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace);
+         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace) ||
+        (homeBuildCategory_ == HomeBuildCategory::Structure &&
+         (selectedWallTool_ == WallSegmentKind::WindowWall ||
+          selectedWallTool_ == WallSegmentKind::DoorWall ||
+          selectedWallTool_ == WallSegmentKind::ArchWall));
+    const bool targetFloorPlaneOnly =
+        (homeBuildCategory_ == HomeBuildCategory::Structure &&
+         (selectedWallTool_ == WallSegmentKind::SolidWall ||
+          selectedWallTool_ == WallSegmentKind::HalfWall ||
+          selectedWallTool_ == WallSegmentKind::ColumnWall));
     int bestDistSq = 32 * 32;
     HomeWallEdgeTarget bestEdge{};
 
@@ -2158,7 +2167,7 @@ void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOff
         const double midU = isVerticalV ? static_cast<double>(edgeIdx) : (static_cast<double>(spanIdx) + 0.5);
         const double midV = isVerticalV ? (static_cast<double>(spanIdx) + 0.5) : static_cast<double>(edgeIdx);
         const PointInt basePt = IsoGridEdgeToRoomOffset(midU, midV, homeGridWidth_, homeGridDepth_);
-        const int targetHeight = (seg.kind == WallSegmentKind::None)
+        const int targetHeight = (targetFloorPlaneOnly || seg.kind == WallSegmentKind::None)
             ? 0
             : (seg.kind == WallSegmentKind::HalfWall ? kHomeHalfWallHeightPx / 2 : kHomeWallHeightPx / 2);
         const int deltaX = roomOffsetX - basePt.posX;
@@ -2861,8 +2870,12 @@ bool SupportGame::ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget,
     segRef.customWallSpriteId = 0;
     segRef.wallTint = GetSelectedBuilderColor();
     if (segRef.kind != WallSegmentKind::None) {
-        segRef.wallpaper = selectedWallpaper_;
-        segRef.wallpaperTint = GetSelectedBuilderColor();
+        // EN: Preserve existing wallpaper when inserting a window, door, or arch into an existing wall
+        // ES: Conserva el papel tapiz existente al insertar ventana, puerta o arco en una pared ya construida
+        if (!requiresExistingWall) {
+            segRef.wallpaper = selectedWallpaper_;
+            segRef.wallpaperTint = GetSelectedBuilderColor();
+        }
     } else {
         segRef.customWallpaperSpriteId = 0;
         segRef.wallpaperTint = ColorRGBA{255, 255, 255, 255};

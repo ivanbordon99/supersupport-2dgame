@@ -31,6 +31,11 @@ struct GpuAtlasQuadCmd {
     float widthLogical{0.0F};
     float heightLogical{0.0F};
     ColorRGBA tint{255, 255, 255, 255};
+    bool clampHorizontalUv{false};
+    float rightEdgeDeltaY{0.0F};
+    float rightHeightLogical{0.0F};
+    float leftNdcZ{0.5F};
+    float rightNdcZ{0.5F};
 };
 
 // EN: Compact 32-byte GPU instance payload for instanced isometric sprite rendering

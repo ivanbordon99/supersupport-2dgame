@@ -406,16 +406,169 @@ GameRenderer::GameRenderer()
       }},
       scratchOutlineCanvas_(kHomeStageCanvasSize, kHomeStageCanvasSize),
       homeRoomCanvas_(kHomeStageCanvasSize * 2, kHomeStageCanvasSize * 2) {
-    gpuAtlasQuads_.reserve(64);
-    atlasSourceSprites_.reserve(26);
-    for (const PixelImage& frame : homeDeskFrames_)      { atlasSourceSprites_.push_back(&frame); }
-    for (const PixelImage& frame : homeLaptopFrames_)    { atlasSourceSprites_.push_back(&frame); }
-    for (const PixelImage& frame : homeChairFrames_)     { atlasSourceSprites_.push_back(&frame); }
-    for (const PixelImage& frame : homeBedFrames_)       { atlasSourceSprites_.push_back(&frame); }
-    for (const PixelImage& frame : homeBookshelfFrames_) { atlasSourceSprites_.push_back(&frame); }
-    for (const PixelImage& frame : homePlantFrames_)     { atlasSourceSprites_.push_back(&frame); }
+    gpuAtlasQuads_.reserve(128);
+
+    // EN: Build 64x454 seamless wallpaper, window, door, and arch textures for unified GPU wall rendering
+    // ES: Construye texturas 64x454 de tapices, ventana, puerta y arco para renderizado GPU unificado
+    constexpr int kWallTexW = 64;
+    constexpr int kWallTexH = 454;
+    auto makeBlankWallTex = [&]() -> PixelImage {
+        PixelImage img;
+        img.imageWidth = kWallTexW;
+        img.imageHeight = kWallTexH;
+        img.pixelData.assign(static_cast<std::size_t>(kWallTexW * kWallTexH), ColorRGBA{0, 0, 0, 0});
+        return img;
+    };
+    auto copyCrownAndBaseboard = [&](PixelImage& dst) {
+        if (!homeWallPanelU_.IsValid() ||
+            homeWallPanelU_.imageWidth < kWallTexW || homeWallPanelU_.imageHeight < kWallTexH) {
+            return;
+        }
+        for (int row = 0; row < 10; ++row) {
+            for (int col = 0; col < kWallTexW; ++col) {
+                dst.pixelData[static_cast<std::size_t>(row * kWallTexW + col)] =
+                    homeWallPanelU_.pixelData[static_cast<std::size_t>(row * homeWallPanelU_.imageWidth + col)];
+            }
+        }
+        for (int row = kWallTexH - 10; row < kWallTexH; ++row) {
+            for (int col = 0; col < kWallTexW; ++col) {
+                dst.pixelData[static_cast<std::size_t>(row * kWallTexW + col)] =
+                    homeWallPanelU_.pixelData[static_cast<std::size_t>(row * homeWallPanelU_.imageWidth + col)];
+            }
+        }
+    };
+
+    for (int wpIdx = 0; wpIdx < 5; ++wpIdx) {
+        PixelImage wpImg = makeBlankWallTex();
+        const WallpaperStyleKind wpKind = static_cast<WallpaperStyleKind>(wpIdx + 1);
+        for (int row = 0; row < kWallTexH; ++row) {
+            const int elevZ = ((kWallTexH - 1 - row) * kHomeWallHeightPx) / kWallTexH;
+            for (int col = 0; col < kWallTexW; ++col) {
+                const int stepIdx = (col * 16) / kWallTexW;
+                ColorRGBA texel{230, 222, 206, 255};
+                if (wpKind == WallpaperStyleKind::SkyStripes) {
+                    const bool isStripe = ((col / 6) & 1) == 0;
+                    texel = isStripe ? ColorRGBA{176, 208, 232, 255} : ColorRGBA{222, 234, 244, 255};
+                } else if (wpKind == WallpaperStyleKind::SageBotanical) {
+                    const bool isLeaf = ((col / 8 + row / 24) % 3 == 0) && ((col % 8) >= 2 && (col % 8) <= 5);
+                    texel = isLeaf ? ColorRGBA{148, 178, 146, 255} : ColorRGBA{196, 214, 192, 255};
+                } else if (wpKind == WallpaperStyleKind::WarmBrick) {
+                    const int brickRow = elevZ / 6;
+                    const int brickCol = (stepIdx + ((brickRow & 1) ? 2 : 0)) / 4;
+                    const bool isMortar = (elevZ % 6 == 0) || ((stepIdx + ((brickRow & 1) ? 2 : 0)) % 4 == 0);
+                    if (isMortar) {
+                        texel = ColorRGBA{204, 196, 184, 255};
+                    } else {
+                        texel = ((brickRow + brickCol) & 1) ? ColorRGBA{176, 86, 66, 255} : ColorRGBA{156, 72, 54, 255};
+                    }
+                } else if (wpKind == WallpaperStyleKind::WoodPanel) {
+                    const bool isGroove = (col % 8 == 0);
+                    texel = isGroove ? ColorRGBA{112, 72, 42, 255} : ColorRGBA{156, 104, 62, 255};
+                } else if (wpKind == WallpaperStyleKind::NightFloral) {
+                    const bool isBlossom = ((col / 12 + row / 30) % 2 == 0) && ((col % 12) == 6) && ((row % 30) == 15);
+                    texel = isBlossom ? ColorRGBA{218, 168, 224, 255} : ColorRGBA{46, 56, 98, 255};
+                }
+                wpImg.pixelData[static_cast<std::size_t>(row * kWallTexW + col)] = texel;
+            }
+        }
+        copyCrownAndBaseboard(wpImg);
+        homeWallpaperPanels_[static_cast<std::size_t>(wpIdx)] = std::move(wpImg);
+    }
+
+    // Window overlay (elevZ 24..50, x 8..56)
+    homeWallWindowOverlay_ = makeBlankWallTex();
+    for (int row = 0; row < kWallTexH; ++row) {
+        const int elevZ = ((kWallTexH - 1 - row) * kHomeWallHeightPx) / kWallTexH;
+        if (elevZ < 24 || elevZ > 54) {
+            continue;
+        }
+        for (int col = 8; col <= 55; ++col) {
+            const bool isOuterFrame = (col < 12 || col > 51 || elevZ <= 26 || elevZ >= 52);
+            const bool isMullion = (std::abs(col - 32) <= 1 || elevZ == 39);
+            ColorRGBA px{92, 168, 224, 255};
+            if (isOuterFrame || isMullion) {
+                px = (elevZ <= 26) ? ColorRGBA{148, 100, 62, 255} : ColorRGBA{96, 60, 36, 255};
+            } else if (((col - 12) + (row / 4)) % 14 < 2) {
+                px = ColorRGBA{186, 232, 252, 255};
+            }
+            homeWallWindowOverlay_.pixelData[static_cast<std::size_t>(row * kWallTexW + col)] = px;
+        }
+    }
+
+    // Door overlay (elevZ 0..54, x 6..58)
+    homeWallDoorOverlay_ = makeBlankWallTex();
+    for (int row = 0; row < kWallTexH; ++row) {
+        const int elevZ = ((kWallTexH - 1 - row) * kHomeWallHeightPx) / kWallTexH;
+        if (elevZ > 54) {
+            continue;
+        }
+        for (int col = 6; col <= 57; ++col) {
+            const bool isOutline = (col == 6 || col == 57 || elevZ >= 53);
+            const bool isFrame = (col <= 10 || col >= 53 || elevZ >= 50);
+            const bool isWindow = (col >= 16 && col <= 47 && elevZ >= 34 && elevZ <= 45);
+            const bool isKnob = (col >= 44 && col <= 47 && elevZ >= 22 && elevZ <= 25);
+            ColorRGBA px{146, 92, 52, 255};
+            if (isOutline) {
+                px = ColorRGBA{44, 24, 14, 255};
+            } else if (isFrame) {
+                px = ColorRGBA{116, 70, 38, 255};
+            } else if (isWindow) {
+                const bool isWinRim = (col == 16 || col == 47 || elevZ == 34 || elevZ == 45);
+                px = isWinRim ? ColorRGBA{72, 42, 24, 255} : ColorRGBA{148, 224, 182, 255};
+            } else if (isKnob) {
+                px = ColorRGBA{232, 176, 56, 255};
+            } else if (col >= 16 && col <= 47 && elevZ >= 6 && elevZ <= 28) {
+                const bool isBevel = (col == 16 || col == 47 || elevZ == 6 || elevZ == 28);
+                px = isBevel ? ColorRGBA{118, 70, 38, 255} : ColorRGBA{164, 106, 62, 255};
+            }
+            homeWallDoorOverlay_.pixelData[static_cast<std::size_t>(row * kWallTexW + col)] = px;
+        }
+    }
+
+    // Archway variants for every wallpaper style (interior transparent opening vs exterior black opening)
+    // ES: Variantes de arco para cada estilo de tapiz (interior transparente vs exterior negro)
+    auto buildArchWall = [&](const PixelImage& baseWallTex, const bool isExterior) -> PixelImage {
+        PixelImage arch = baseWallTex.IsValid() ? baseWallTex : makeBlankWallTex();
+        for (int row = 0; row < std::min(arch.imageHeight, kWallTexH); ++row) {
+            const int elevZ = ((kWallTexH - 1 - row) * kHomeWallHeightPx) / kWallTexH;
+            for (int col = 10; col <= 53; ++col) {
+                const int dxStep = std::abs(col - 32) / 4;
+                const int archTopZ = 68 - (dxStep * dxStep) / 2;
+                if (elevZ < archTopZ) {
+                    const bool isTrim = (elevZ >= archTopZ - 3 || col <= 12 || col >= 51);
+                    if (isTrim) {
+                        arch.pixelData[static_cast<std::size_t>(row * arch.imageWidth + col)] =
+                            ColorRGBA{176, 160, 138, 255};
+                    } else {
+                        arch.pixelData[static_cast<std::size_t>(row * arch.imageWidth + col)] =
+                            isExterior ? ColorRGBA{0, 0, 0, 255} : ColorRGBA{0, 0, 0, 0};
+                    }
+                }
+            }
+        }
+        return arch;
+    };
+    homeWallArchInterior_[0] = buildArchWall(homeWallPanelU_, false);
+    homeWallArchExterior_[0] = buildArchWall(homeWallPanelU_, true);
+    for (std::size_t wpIdx = 0; wpIdx < 5; ++wpIdx) {
+        homeWallArchInterior_[wpIdx + 1U] = buildArchWall(homeWallpaperPanels_[wpIdx], false);
+        homeWallArchExterior_[wpIdx + 1U] = buildArchWall(homeWallpaperPanels_[wpIdx], true);
+    }
+
+    atlasSourceSprites_.reserve(45);
+    for (const PixelImage& frame : homeDeskFrames_)       { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeLaptopFrames_)     { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeChairFrames_)      { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeBedFrames_)        { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homeBookshelfFrames_)  { atlasSourceSprites_.push_back(&frame); }
+    for (const PixelImage& frame : homePlantFrames_)      { atlasSourceSprites_.push_back(&frame); }
     atlasSourceSprites_.push_back(&homeWallPanelU_);
     atlasSourceSprites_.push_back(&homeWallPanelV_);
+    for (const PixelImage& wp : homeWallpaperPanels_)     { atlasSourceSprites_.push_back(&wp); }
+    atlasSourceSprites_.push_back(&homeWallWindowOverlay_);
+    atlasSourceSprites_.push_back(&homeWallDoorOverlay_);
+    for (const PixelImage& arch : homeWallArchInterior_)  { atlasSourceSprites_.push_back(&arch); }
+    for (const PixelImage& arch : homeWallArchExterior_)  { atlasSourceSprites_.push_back(&arch); }
 
     // EN: Precompute crisp aspect-preserving 24x24 area-averaged thumbnails once at startup
     // ES: Precalcula miniaturas nítidas 24x24 con promedio de área y proporción al iniciar
@@ -663,17 +816,31 @@ void GameRenderer::DrawSingleHomeObject(PixelCanvas& canvas,
 
     // EN: Emit a full-resolution GPU atlas quad when GPU composite is active, or software-blit fallback
     // ES: Emite un quad del atlas GPU en resolución completa si está activo, o blit por software de respaldo
+    auto computeIsoNdcZ = [](const float isoSum) noexcept -> float {
+        const float rawZ = 0.85F - (isoSum / 64.0F);
+        return (rawZ < -0.90F) ? -0.90F : ((rawZ > 0.90F) ? 0.90F : rawZ);
+    };
     auto emitAtlasOrBlit = [&](const int atlasBaseId, const PixelImage& img,
                                const float destWLogical, const float destHLogical,
                                const float anchorYLogical) {
         if (useHiRes && gpuHomeComposite_) {
+            const float laptopBias = (objectKind == kHomePlacementLaptop) ? 0.35F : 0.0F;
+            const float isoSum = static_cast<float>(placement.tileU + placement.tileV) +
+                                 0.5F * static_cast<float>(footprint.spanU + footprint.spanV) +
+                                 0.25F * static_cast<float>(placement.layerOffset) + laptopBias;
+            const float objNdcZ = computeIsoNdcZ(isoSum);
             gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
                 atlasBaseId + static_cast<int>(frameIdx),
                 static_cast<float>(centerPt.posX) - destWLogical * 0.5F,
                 anchorYLogical - destHLogical,
                 destWLogical,
                 destHLogical,
-                objectTint
+                objectTint,
+                false,
+                0.0F,
+                0.0F,
+                objNdcZ,
+                objNdcZ
             });
             return;
         }
@@ -827,25 +994,144 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         const PointInt botLeftOff = IsoGridEdgeToRoomOffset(startU, startV, gridW, gridD);
         const PointInt botRightOff = IsoGridEdgeToRoomOffset(endU, endV, gridW, gridD);
 
-        if (isHiRes && gpuHomeComposite_ && !isHovered &&
-            wallSeg.kind == WallSegmentKind::SolidWall &&
-            wallSeg.wallpaper == WallpaperStyleKind::CreamPlaster &&
+        const bool isAtlasPanelWall = (wallSeg.kind == WallSegmentKind::SolidWall ||
+                                       wallSeg.kind == WallSegmentKind::HalfWall ||
+                                       wallSeg.kind == WallSegmentKind::WindowWall ||
+                                       wallSeg.kind == WallSegmentKind::DoorWall ||
+                                       wallSeg.kind == WallSegmentKind::ArchWall);
+        if (isHiRes && gpuHomeComposite_ && isAtlasPanelWall &&
             wallSeg.customWallSpriteId == 0 && wallSeg.customWallpaperSpriteId == 0) {
             const PixelImage& panelImg = isVerticalV ? homeWallPanelV_ : homeWallPanelU_;
             if (panelImg.IsValid()) {
-                const float midXLogical = 0.5F * static_cast<float>(botLeftOff.posX + botRightOff.posX);
-                const float maxBotYLogical = static_cast<float>(std::max(botLeftOff.posY, botRightOff.posY));
-                constexpr float kPanelWidthLogical = 14.8F;
-                const float panelHeightLogical = (static_cast<float>(panelImg.imageHeight) * kPanelWidthLogical) /
-                                                 static_cast<float>(std::max(1, panelImg.imageWidth));
+                // EN: Render walls, half walls, wallpapers, windows, doors, and arches via sheared GPU quads
+                // ES: Renderiza paredes, medias paredes, tapices, ventanas, puertas y arcos en quads GPU inclinados
+                auto edgePointF = [&](const double uCoord, const double vCoord) -> std::pair<float, float> {
+                    const double centeredU = uCoord - static_cast<double>(gridW) * 0.5;
+                    const double centeredV = vCoord - static_cast<double>(gridD) * 0.5;
+                    const double stepX = kHomeFloorHalfSpanX / static_cast<double>(kHomeGridTiles);
+                    const double stepY = kHomeFloorHalfSpanY / static_cast<double>(kHomeGridTiles);
+                    return {
+                        static_cast<float>(static_cast<double>(kHomeFloorCornerX) + (centeredU - centeredV) * stepX),
+                        static_cast<float>((static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY) +
+                                           (centeredU + centeredV) * stepY)
+                    };
+                };
+                const auto pA = edgePointF(startU, startV);
+                const auto pB = edgePointF(endU, endV);
+                const bool aIsLeft = (pA.first <= pB.first);
+                const auto leftPt = aIsLeft ? pA : pB;
+                const auto rightPt = aIsLeft ? pB : pA;
+                const float kWallH = (wallSeg.kind == WallSegmentKind::HalfWall)
+                    ? static_cast<float>(kHomeHalfWallHeightPx)
+                    : static_cast<float>(kHomeWallHeightPx);
+
+                auto wallNdcZ = [](const double uCoord, const double vCoord) noexcept -> float {
+                    const float rawZ = 0.85F - (static_cast<float>(uCoord + vCoord) / 64.0F);
+                    return (rawZ < -0.90F) ? -0.90F : ((rawZ > 0.90F) ? 0.90F : rawZ);
+                };
+                const float ndcZA = wallNdcZ(startU, startV);
+                const float ndcZB = wallNdcZ(endU, endV);
+                const float leftNdcZ = aIsLeft ? ndcZA : ndcZB;
+                const float rightNdcZ = aIsLeft ? ndcZB : ndcZA;
+
+                ColorRGBA finalTint = wallSeg.wallTint;
+                if (wallSeg.wallpaper != WallpaperStyleKind::CreamPlaster && isVerticalV) {
+                    finalTint.red = static_cast<std::uint8_t>((finalTint.red * 225) / 255);
+                    finalTint.green = static_cast<std::uint8_t>((finalTint.green * 225) / 255);
+                    finalTint.blue = static_cast<std::uint8_t>((finalTint.blue * 232) / 255);
+                }
+                if (isHovered) {
+                    finalTint.red = static_cast<std::uint8_t>(std::min(255, finalTint.red + 40));
+                    finalTint.green = static_cast<std::uint8_t>(std::min(255, finalTint.green + 30));
+                    finalTint.blue = static_cast<std::uint8_t>(std::max(0, static_cast<int>(finalTint.blue) - 35));
+                }
+
+                int baseAtlasId = isVerticalV ? 25 : 24;
+                if (wallSeg.kind == WallSegmentKind::ArchWall) {
+                    const bool isExteriorWall = isVerticalV
+                        ? (edgeIdx == 0 || edgeIdx == gridW)
+                        : (edgeIdx == 0 || edgeIdx == gridD);
+                    const int wpIndex = std::clamp(static_cast<int>(wallSeg.wallpaper),
+                                                   0, static_cast<int>(kWallpaperStyleCount) - 1);
+                    baseAtlasId = (isExteriorWall ? 39 : 33) + wpIndex;
+                } else if (wallSeg.wallpaper != WallpaperStyleKind::CreamPlaster) {
+                    baseAtlasId = 26 + (static_cast<int>(wallSeg.wallpaper) - 1);
+                }
+
                 gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
-                    isVerticalV ? 25 : 24,
-                    midXLogical - kPanelWidthLogical * 0.5F,
-                    maxBotYLogical - panelHeightLogical,
-                    kPanelWidthLogical,
-                    panelHeightLogical,
-                    wallSeg.wallTint
+                    baseAtlasId,
+                    leftPt.first,
+                    leftPt.second - kWallH,
+                    rightPt.first - leftPt.first,
+                    kWallH,
+                    finalTint,
+                    true,
+                    rightPt.second - leftPt.second,
+                    kWallH,
+                    leftNdcZ,
+                    rightNdcZ
                 });
+
+                if (wallSeg.kind == WallSegmentKind::WindowWall || wallSeg.kind == WallSegmentKind::DoorWall) {
+                    const int overlayAtlasId = (wallSeg.kind == WallSegmentKind::WindowWall) ? 31 : 32;
+                    gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
+                        overlayAtlasId,
+                        leftPt.first,
+                        leftPt.second - kWallH,
+                        rightPt.first - leftPt.first,
+                        kWallH,
+                        isHovered ? finalTint : ColorRGBA{255, 255, 255, 255},
+                        true,
+                        rightPt.second - leftPt.second,
+                        kWallH,
+                        leftNdcZ - 0.0005F,
+                        rightNdcZ - 0.0005F
+                    });
+                }
+
+                // EN: Draw crisp vertical corner/end-cap edge only on exposed ends (not between colinear panels)
+                // ES: Dibuja borde vertical nítido solo en extremos o esquinas expuestas (no entre paneles colineales)
+                const int maxSpan = isVerticalV ? gridD : gridW;
+                const auto neighborAt = [&](const int checkSpan) -> WallSegmentKind {
+                    if (checkSpan < 0 || checkSpan >= maxSpan) {
+                        return WallSegmentKind::None;
+                    }
+                    return isVerticalV ? game.GetHomeWallV(edgeIdx, checkSpan).kind
+                                       : game.GetHomeWallU(edgeIdx, checkSpan).kind;
+                };
+                const bool hasPrevColinear = (neighborAt(spanIdx - 1) != WallSegmentKind::None);
+                const bool hasNextColinear = (neighborAt(spanIdx + 1) != WallSegmentKind::None);
+                constexpr ColorRGBA kExposedEdgeTint{138, 122, 102, 255};
+                if (!hasPrevColinear) {
+                    gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
+                        isVerticalV ? 25 : 24,
+                        pA.first - 0.45F,
+                        pA.second - kWallH,
+                        0.9F,
+                        kWallH,
+                        kExposedEdgeTint,
+                        true,
+                        0.0F,
+                        kWallH,
+                        ndcZA - 0.0002F,
+                        ndcZA - 0.0002F
+                    });
+                }
+                if (!hasNextColinear) {
+                    gpuAtlasQuads_.push_back(GpuAtlasQuadCmd{
+                        isVerticalV ? 25 : 24,
+                        pB.first - 0.45F,
+                        pB.second - kWallH,
+                        0.9F,
+                        kWallH,
+                        kExposedEdgeTint,
+                        true,
+                        0.0F,
+                        kWallH,
+                        ndcZB - 0.0002F,
+                        ndcZB - 0.0002F
+                    });
+                }
                 return;
             }
         }
@@ -912,8 +1198,8 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         blitScratch2x();
     }
 
-    // EN: Build unified Painter's Algorithm list mixing furniture objects, custom sprite objects, and interior walls
-    // ES: Construye lista unificada del algoritmo del pintor mezclando muebles, sprites y paredes interiores
+    // EN: Build unified topological Painter's Algorithm list mixing furniture, custom sprites, and interior walls
+    // ES: Construye lista topológica del algoritmo del pintor mezclando muebles, sprites y paredes interiores
     struct RenderDrawEntry {
         bool isWall{false};
         bool isVerticalV{false};
@@ -923,6 +1209,10 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         int customSpriteObjectIndex{-1};
         int layerGroup{0};
         int isoDepth{0};
+        int uMin{0};
+        int uMax{0};
+        int vMin{0};
+        int vMax{0};
     };
 
     std::vector<RenderDrawEntry> drawQueue;
@@ -938,13 +1228,18 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         const int layerGroup = (objectKind == static_cast<int>(HomeItemKind::WovenRug))
             ? 0
             : (objectKind == static_cast<int>(HomeItemKind::NightWindow) ? 1 : 2);
-        drawQueue.push_back(RenderDrawEntry{false, false, 0, 0, objectKind, -1, layerGroup, depth});
+        drawQueue.push_back(RenderDrawEntry{
+            false, false, 0, 0, objectKind, -1, layerGroup, depth,
+            placement.tileU, placement.tileU + footprint.spanU,
+            placement.tileV, placement.tileV + footprint.spanV});
     }
     for (std::size_t customIdx = 0; customIdx < customObjects.size(); ++customIdx) {
         const CustomSpriteObjectPlacement& customObj = customObjects[customIdx];
         const int depth = 2 * customObj.tileU + 2 * customObj.tileV + 2 + 4 * customObj.layerOffset;
         drawQueue.push_back(RenderDrawEntry{
-            false, false, 0, 0, -1, static_cast<int>(customIdx), 2, depth});
+            false, false, 0, 0, -1, static_cast<int>(customIdx), 2, depth,
+            customObj.tileU, customObj.tileU + 1,
+            customObj.tileV, customObj.tileV + 1});
     }
 
     for (int edgeIdx = 1; edgeIdx <= gridD; ++edgeIdx) {
@@ -952,7 +1247,9 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             const HomeWallSegment wallU = game.GetHomeWallU(edgeIdx, spanIdx);
             if (wallU.kind != WallSegmentKind::None) {
                 const int depth = 2 * spanIdx + 2 * edgeIdx + 1;
-                drawQueue.push_back(RenderDrawEntry{true, false, edgeIdx, spanIdx, -1, -1, 2, depth});
+                drawQueue.push_back(RenderDrawEntry{
+                    true, false, edgeIdx, spanIdx, -1, -1, 2, depth,
+                    spanIdx, spanIdx + 1, edgeIdx, edgeIdx});
             }
         }
     }
@@ -961,7 +1258,9 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
             const HomeWallSegment wallV = game.GetHomeWallV(edgeIdx, spanIdx);
             if (wallV.kind != WallSegmentKind::None) {
                 const int depth = 2 * edgeIdx + 2 * spanIdx + 1;
-                drawQueue.push_back(RenderDrawEntry{true, true, edgeIdx, spanIdx, -1, -1, 2, depth});
+                drawQueue.push_back(RenderDrawEntry{
+                    true, true, edgeIdx, spanIdx, -1, -1, 2, depth,
+                    edgeIdx, edgeIdx, spanIdx, spanIdx + 1});
             }
         }
     }
@@ -976,6 +1275,77 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
                          }
                          return lhs.isWall && !rhs.isWall;
                      });
+
+    // EN: Topological occlusion pass (Kahn's algorithm) resolving 2D isometric separating axes
+    // ES: Pasada topológica de oclusión (algoritmo de Kahn) resolviendo ejes separadores isométricos 2D
+    const std::size_t entryCount = drawQueue.size();
+    if (entryCount > 1U) {
+        auto isStrictlyBehind = [](const RenderDrawEntry& behind, const RenderDrawEntry& front) noexcept -> bool {
+            if (behind.layerGroup != front.layerGroup) {
+                return behind.layerGroup < front.layerGroup;
+            }
+            const bool overlapU = (behind.uMin < front.uMax) && (front.uMin < behind.uMax);
+            const bool overlapV = (behind.vMin < front.vMax) && (front.vMin < behind.vMax);
+            // EN: Resolve 2D separating axes, including zero-thickness U/V walls meeting at corners
+            // ES: Resuelve ejes separadores 2D, incluyendo paredes U/V de grosor cero en esquinas
+            if (behind.uMax <= front.uMin && (overlapV || behind.vMax <= front.vMin)) {
+                if (!(behind.uMax == front.uMin && behind.uMin == front.uMax && front.uMin == front.uMax)) {
+                    return true;
+                }
+            }
+            if (behind.vMax <= front.vMin && (overlapU || behind.uMax <= front.uMin)) {
+                if (!(behind.vMax == front.vMin && behind.vMin == front.vMax && front.vMin == front.vMax)) {
+                    return true;
+                }
+            }
+            if (behind.isWall && front.isWall && behind.isVerticalV != front.isVerticalV) {
+                const bool touchesCorner = (behind.uMax <= front.uMin && behind.vMax <= front.vMin);
+                if (touchesCorner) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        std::vector<int> inDegree(entryCount, 0);
+        std::vector<std::vector<std::size_t>> adjList(entryCount);
+        for (std::size_t i = 0U; i < entryCount; ++i) {
+            for (std::size_t j = 0U; j < entryCount; ++j) {
+                if (i != j && isStrictlyBehind(drawQueue[i], drawQueue[j])) {
+                    adjList[i].push_back(j);
+                    ++inDegree[j];
+                }
+            }
+        }
+
+        std::vector<RenderDrawEntry> topoSorted;
+        topoSorted.reserve(entryCount);
+        std::vector<bool> emitted(entryCount, false);
+        for (std::size_t step = 0U; step < entryCount; ++step) {
+            std::size_t pickIdx = entryCount;
+            for (std::size_t candidate = 0U; candidate < entryCount; ++candidate) {
+                if (!emitted[candidate] && inDegree[candidate] == 0) {
+                    pickIdx = candidate;
+                    break;
+                }
+            }
+            if (pickIdx == entryCount) {
+                // Break any cycle deterministically by remaining Painter's depth order
+                for (std::size_t candidate = 0U; candidate < entryCount; ++candidate) {
+                    if (!emitted[candidate]) {
+                        pickIdx = candidate;
+                        break;
+                    }
+                }
+            }
+            emitted[pickIdx] = true;
+            topoSorted.push_back(drawQueue[pickIdx]);
+            for (const std::size_t nextIdx : adjList[pickIdx]) {
+                --inDegree[nextIdx];
+            }
+        }
+        drawQueue.swap(topoSorted);
+    }
 
     for (const RenderDrawEntry& entry : drawQueue) {
         if (entry.isWall) {
@@ -1865,16 +2235,14 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
     const float homeZoom = game.GetHomeZoomLevel();
     const int gridW = game.GetHomeGridWidth();
     const int gridD = game.GetHomeGridDepth();
-    const bool useClosedBaseImage = (!game.IsRoomOpenArea() && gridW == kHomeGridTiles && gridD == kHomeGridTiles);
     const int roomOriginX = kHomeStageMarginPx;
     const int roomOriginY = kHomeStageMarginPx;
     scratchOutlineCanvas_.Clear(ColorRGBA{0, 0, 0, 0});
-    if (useClosedBaseImage && roomEmptyImage_.IsValid()) {
-        scratchOutlineCanvas_.BlitImage(roomOriginX, roomOriginY, roomEmptyImage_);
-    }
+    // EN: Always render the procedural isometric floor and use only the new GPU wall panels
+    // ES: Renderiza siempre el suelo isométrico procedural y usa únicamente los nuevos paneles de pared GPU
     PixelSprites::DrawCustomTileFloorGrid(scratchOutlineCanvas_, roomOriginX, roomOriginY,
                                           game.GetEquippedFloor(), game.GetHomeTileFloorGrid(),
-                                          gridW, gridD, !useClosedBaseImage);
+                                          gridW, gridD, true);
 
     // EN: Overlay any per-tile custom image sprites & Color Swap tints mapped onto the isometric floor diamonds
     // ES: Superpone sprites personalizados y tintes de Color Swap sobre los rombos isométricos del suelo

@@ -448,6 +448,9 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
 
     glBegin(GL_QUADS);
     for (const GpuAtlasQuadCmd& cmd : quads) {
@@ -459,20 +462,26 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
             continue;
         }
 
+        const float rightH = (cmd.rightHeightLogical > 0.0F) ? cmd.rightHeightLogical : cmd.heightLogical;
         const float leftCanvas = static_cast<float>(roomAnchorCanvasX) +
                                  (cmd.roomOriginRelX - 140.0F) * roomZoomLevel;
-        const float topCanvas = static_cast<float>(roomAnchorCanvasY) +
-                                (cmd.roomOriginRelY - 140.0F) * roomZoomLevel;
         const float rightCanvas = leftCanvas + cmd.widthLogical * roomZoomLevel;
-        const float bottomCanvas = topCanvas + cmd.heightLogical * roomZoomLevel;
+        const float topLeftCanvas = static_cast<float>(roomAnchorCanvasY) +
+                                    (cmd.roomOriginRelY - 140.0F) * roomZoomLevel;
+        const float bottomLeftCanvas = topLeftCanvas + cmd.heightLogical * roomZoomLevel;
+        const float topRightCanvas = topLeftCanvas + cmd.rightEdgeDeltaY * roomZoomLevel;
+        const float bottomRightCanvas = topRightCanvas + rightH * roomZoomLevel;
 
         const float ndcLeft = (leftCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
         const float ndcRight = (rightCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
-        const float ndcTop = 1.0F - (topCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
-        const float ndcBottom = 1.0F - (bottomCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+        const float ndcTopLeft = 1.0F - (topLeftCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+        const float ndcBottomLeft = 1.0F - (bottomLeftCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+        const float ndcTopRight = 1.0F - (topRightCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
+        const float ndcBottomRight = 1.0F - (bottomRightCanvas / static_cast<float>(kCanvasHeight)) * 2.0F;
 
-        const float uvLeft = static_cast<float>(region.texelX) * invAtlasW;
-        const float uvRight = static_cast<float>(region.texelX + region.width) * invAtlasW;
+        const float insetX = cmd.clampHorizontalUv ? 0.5F : 0.0F;
+        const float uvLeft = (static_cast<float>(region.texelX) + insetX) * invAtlasW;
+        const float uvRight = (static_cast<float>(region.texelX + region.width) - insetX) * invAtlasW;
         const float uvTop = static_cast<float>(region.texelY) * invAtlasH;
         const float uvBottom = static_cast<float>(region.texelY + region.height) * invAtlasH;
 
@@ -480,14 +489,15 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
                   static_cast<float>(cmd.tint.green) / 255.0F,
                   static_cast<float>(cmd.tint.blue) / 255.0F,
                   static_cast<float>(cmd.tint.alpha) / 255.0F);
-        glTexCoord2f(uvLeft, uvBottom);  glVertex2f(ndcLeft, ndcBottom);
-        glTexCoord2f(uvRight, uvBottom); glVertex2f(ndcRight, ndcBottom);
-        glTexCoord2f(uvRight, uvTop);    glVertex2f(ndcRight, ndcTop);
-        glTexCoord2f(uvLeft, uvTop);     glVertex2f(ndcLeft, ndcTop);
+        glTexCoord2f(uvLeft, uvBottom);  glVertex3f(ndcLeft, ndcBottomLeft, cmd.leftNdcZ);
+        glTexCoord2f(uvRight, uvBottom); glVertex3f(ndcRight, ndcBottomRight, cmd.rightNdcZ);
+        glTexCoord2f(uvRight, uvTop);    glVertex3f(ndcRight, ndcTopRight, cmd.rightNdcZ);
+        glTexCoord2f(uvLeft, uvTop);     glVertex3f(ndcLeft, ndcTopLeft, cmd.leftNdcZ);
     }
     glEnd();
 
     glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+    glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     if (atlasShaderProgram_ != 0U) {
         glUseProgram(0U);
@@ -570,6 +580,9 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
 
     glBegin(GL_QUADS);
     glTexCoord2f(0.0F, 1.0F); glVertex2f(ndcLeft, ndcBottom);
