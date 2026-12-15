@@ -98,7 +98,8 @@ public:
         int slotIndex, const GameSnapshot& snapshot, std::string_view saveDirectory = "saves");
 
     [[nodiscard]] static bool ReadSnapshotFromSlot(
-        int slotIndex, GameSnapshot& outSnapshot, std::string_view saveDirectory = "saves");
+        int slotIndex, GameSnapshot& outSnapshot,
+        std::string_view saveDirectory = "saves", bool summaryOnly = false);
 
     [[nodiscard]] static bool DeleteSlotFile(
         int slotIndex, std::string_view saveDirectory = "saves");
@@ -111,7 +112,7 @@ public:
     [[nodiscard]] static std::string SerializeSnapshot(const GameSnapshot& snapshot);
 
     [[nodiscard]] static bool DeserializeSnapshot(
-        std::string_view serializedData, GameSnapshot& outSnapshot);
+        std::string_view serializedData, GameSnapshot& outSnapshot, bool summaryOnly = false);
 };
 
 } // namespace PixelDesk

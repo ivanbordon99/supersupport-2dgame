@@ -22,6 +22,7 @@
 #endif
 #elif defined(__unix__)
 #include <csignal>
+#include <fcntl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -137,6 +138,23 @@ PhoneAudio::~PhoneAudio() {
     queueCondition_.notify_all();
     if (workerThread_.joinable()) {
         workerThread_.join();
+    }
+    // EN: Clean up temporary generated WAV assets from temp directory on shutdown
+    // ES: Limpia los archivos WAV temporales generados en el directorio temporal al cerrar
+    std::error_code fsError;
+    const std::array<std::string, 7> tempWavPaths = {
+        ringToneWavPath_,
+        hangupToneWavPath_,
+        bubbleToneWavPath_,
+        trashToneWavPath_,
+        micCaptureWavPath_,
+        BuildTempWavPath("supersupport_voice_raw.wav"),
+        BuildTempWavPath("supersupport_voice.wav")
+    };
+    for (const std::string& wavPath : tempWavPaths) {
+        if (!wavPath.empty()) {
+            std::filesystem::remove(std::filesystem::path(wavPath), fsError);
+        }
     }
 }
 
@@ -356,8 +374,17 @@ MicCaptureResult PhoneAudio::StopMicRecording() {
 
 void PhoneAudio::RunChildProcessAndWait(const char* binaryName, char* const argvList[]) {
 #if defined(__unix__)
+    if (!audioEnabled_.load()) {
+        return;
+    }
     const pid_t childPid = ::fork();
     if (childPid == 0) {
+        const int nullFd = ::open("/dev/null", O_WRONLY);
+        if (nullFd >= 0) {
+            ::dup2(nullFd, STDOUT_FILENO);
+            ::dup2(nullFd, STDERR_FILENO);
+            ::close(nullFd);
+        }
         ::execvp(binaryName, argvList);
         ::_exit(127);
     }

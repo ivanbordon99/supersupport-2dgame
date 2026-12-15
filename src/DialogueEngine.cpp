@@ -130,7 +130,13 @@ std::string DialogueEngine::GetRevealedText(const GameLanguage activeLanguage) c
         return {};
     }
     const std::string& fullText = PickNodeText(*node, activeLanguage);
-    const std::size_t count = std::min(revealedCharacters_, fullText.size());
+    std::size_t count = std::min(revealedCharacters_, fullText.size());
+    // EN: Advance to the end of any partial UTF-8 sequence so multibyte glyphs are never split
+    // ES: Avanza al final de cualquier secuencia UTF-8 parcial para no cortar glifos multibyte
+    while (count < fullText.size() &&
+           (static_cast<unsigned char>(fullText[count]) & 0xC0U) == 0x80U) {
+        ++count;
+    }
     return fullText.substr(0, count);
 }
 

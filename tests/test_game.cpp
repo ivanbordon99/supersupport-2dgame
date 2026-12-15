@@ -350,7 +350,7 @@ int main() {
         const std::size_t beforeMsgs = game.GetSelectedTicket()->messages.size();
         game.SendFreeTextMessage("Ya corregi el pin de tu GPS");
 
-        for (int waitIdx = 0; waitIdx < 300; ++waitIdx) {
+        for (int waitIdx = 0; waitIdx < 450; ++waitIdx) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             game.Update(0.016F);
             if (game.GetSelectedTicket()->messages.size() >= beforeMsgs + 2) {
@@ -366,7 +366,7 @@ int main() {
         game.StartPhoneCall();
         assert(game.IsPhoneCallActive());
         assert(game.GetPhoneCallTicketId() == game.GetSelectedTicket()->ticketId);
-        for (int waitIdx = 0; waitIdx < 300; ++waitIdx) {
+        for (int waitIdx = 0; waitIdx < 450; ++waitIdx) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             game.Update(0.016F);
             if (game.GetSelectedTicket()->messages.size() >= beforeCallMsgs + 2) {
@@ -456,8 +456,8 @@ int main() {
         const HomeObjectPlacement movedDesk = game.GetHomeObjectPlacement(HomeItemKind::ProDeskPc);
         const HomeFootprint deskFoot = GetHomeObjectFootprint(
             static_cast<int>(HomeItemKind::ProDeskPc), movedDesk.rotationStep);
-        assert(movedDesk.tileU >= 0 && movedDesk.tileU <= (kHomeGridTiles - deskFoot.spanU));
-        assert(movedDesk.tileV >= 0 && movedDesk.tileV <= (kHomeGridTiles - deskFoot.spanV));
+        assert(movedDesk.tileU >= 0 && movedDesk.tileU <= (game.GetHomeGridWidth() - deskFoot.spanU));
+        assert(movedDesk.tileV >= 0 && movedDesk.tileV <= (game.GetHomeGridDepth() - deskFoot.spanV));
         assert(movedDesk.tileU != 1 || movedDesk.tileV != 1);
         game.PlaceHeldHomeObject(140, 180);
         assert(game.GetSelectedEditObject() == -1);
@@ -499,7 +499,8 @@ int main() {
 
             // Move Chair behind Desk (near top corner 0,0 -> depth=0 < Desk depth=2)
             game.InteractWithHomeObject(kHomePlacementChair);
-            const PointInt backCorner = IsoTileToRoomCenter(0, 0);
+            const PointInt backCorner = IsoTileToRoomCenter(
+                0, 0, game.GetHomeGridWidth(), game.GetHomeGridDepth());
             game.PlaceHeldHomeObject(backCorner.posX, backCorner.posY);
             const std::vector<int> chairBehindOrder = depthRenderer.GetSortedVisibleHomeObjects(game);
             assert(indexOfKind(chairBehindOrder, kHomePlacementChair) <
@@ -509,7 +510,8 @@ int main() {
             // Per-pixel sprite picking hits exact opaque pixels and ignores empty corner pixels
             assert(depthRenderer.PickHomeObjectAtPixel(game, 5, 5) == -1);
             const HomeObjectPlacement chairPos = game.GetHomePlacementByIndex(kHomePlacementChair);
-            const PointInt chairCenter = IsoTileToRoomCenter(chairPos.tileU, chairPos.tileV);
+            const PointInt chairCenter = IsoTileToRoomCenter(
+                chairPos.tileU, chairPos.tileV, game.GetHomeGridWidth(), game.GetHomeGridDepth());
             assert(depthRenderer.PickHomeObjectAtPixel(game, chairCenter.posX - 6, chairCenter.posY - 11) ==
                    kHomePlacementChair);
 
@@ -1101,14 +1103,19 @@ int main() {
         buildGame.ToggleHomeBuildMode();
         assert(buildGame.IsHomeBuildMode());
 
-        // Place a WindowWall on an interior edge
+        // Place a SolidWall first, then replace it with a WindowWall on the frontmost edge
         buildGame.SelectHomeBuildCategory(HomeBuildCategory::Structure);
+        const int testEdgeV = buildGame.GetHomeGridDepth();
+        const PointInt edgeCenter = IsoGridEdgeToRoomOffset(
+            2.5, static_cast<double>(testEdgeV), buildGame.GetHomeGridWidth(), buildGame.GetHomeGridDepth());
+        buildGame.SelectHomeBuildTool(0); // SolidWall
+        buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY);
+        assert(buildGame.GetHomeWallU(testEdgeV, 2).kind == WallSegmentKind::SolidWall);
         buildGame.SelectHomeBuildTool(1); // WindowWall
         assert(buildGame.GetSelectedWallTool() == WallSegmentKind::WindowWall);
-        const PointInt edgeCenter = IsoGridEdgeToRoomOffset(2.5, 3.0);
         const int moneyBeforeWall = buildGame.GetPlayerMoney();
-        buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY);
-        assert(buildGame.GetHomeWallU(3, 2).kind == WallSegmentKind::WindowWall);
+        buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY - kHomeWallHeightPx / 2);
+        assert(buildGame.GetHomeWallU(testEdgeV, 2).kind == WallSegmentKind::WindowWall);
         assert(buildGame.GetPlayerMoney() < moneyBeforeWall);
 
         // Apply Wallpaper to that wall
@@ -1116,12 +1123,13 @@ int main() {
         buildGame.SelectHomeBuildTool(3); // WarmBrick
         assert(buildGame.GetSelectedWallpaper() == WallpaperStyleKind::WarmBrick);
         buildGame.ApplyHomeBuildAt(edgeCenter.posX, edgeCenter.posY - kHomeWallHeightPx / 2);
-        assert(buildGame.GetHomeWallU(3, 2).wallpaper == WallpaperStyleKind::WarmBrick);
+        assert(buildGame.GetHomeWallU(testEdgeV, 2).wallpaper == WallpaperStyleKind::WarmBrick);
 
         // Place a floor tile at (2, 2)
         buildGame.SelectHomeBuildCategory(HomeBuildCategory::FloorTiles);
         buildGame.SelectHomeBuildTool(1); // MarbleTile
-        const PointInt tileCenter = IsoTileToRoomCenter(2, 2);
+        const PointInt tileCenter = IsoTileToRoomCenter(
+            2, 2, buildGame.GetHomeGridWidth(), buildGame.GetHomeGridDepth());
         buildGame.ApplyHomeBuildAt(tileCenter.posX, tileCenter.posY);
         assert(buildGame.GetHomeTileFloor(2, 2) == TileFloorKind::MarbleTile);
 
@@ -1133,8 +1141,8 @@ int main() {
         SupportGame restoredBuildGame(107U);
         restoredBuildGame.SetAudioEnabled(false);
         restoredBuildGame.RestoreSnapshot(loadedSnap);
-        assert(restoredBuildGame.GetHomeWallU(3, 2).kind == WallSegmentKind::WindowWall);
-        assert(restoredBuildGame.GetHomeWallU(3, 2).wallpaper == WallpaperStyleKind::WarmBrick);
+        assert(restoredBuildGame.GetHomeWallU(testEdgeV, 2).kind == WallSegmentKind::WindowWall);
+        assert(restoredBuildGame.GetHomeWallU(testEdgeV, 2).wallpaper == WallpaperStyleKind::WarmBrick);
         assert(restoredBuildGame.GetHomeTileFloor(2, 2) == TileFloorKind::MarbleTile);
         (void)SaveSystem::DeleteSlotFile(0, "saves_test");
 

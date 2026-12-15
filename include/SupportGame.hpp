@@ -115,6 +115,11 @@ public:
     void PushWindow(GameScreenState targetScreen);
     void PopWindow();
     void ReplaceBaseWindow(GameScreenState targetScreen);
+    [[nodiscard]] bool IsTopWindowModal() const noexcept {
+        return !windowStack_.empty() &&
+               windowStack_.back().layerKind == WindowLayerKind::ModalOverlay &&
+               windowStack_.back().blocksInputBelow;
+    }
     [[nodiscard]] bool IsStandaloneBuilder() const noexcept {
         return gameMode_ == GameMode::Building && screenState_ == GameScreenState::RoomBuilder;
     }
@@ -122,6 +127,8 @@ public:
     [[nodiscard]] bool IsBuilderFileMenuOpen() const noexcept { return builderFileMenuOpen_; }
     void ToggleBuilderFileMenu() noexcept { builderFileMenuOpen_ = !builderFileMenuOpen_; }
     void CloseBuilderFileMenu() noexcept { builderFileMenuOpen_ = false; }
+    [[nodiscard]] bool IsBuilderRoomSetupOpen() const noexcept { return builderRoomSetupOpen_; }
+    void ConfirmBuilderRoomSetup() noexcept { builderRoomSetupOpen_ = false; }
 
     enum class BuilderGridInputField : std::uint8_t { None = 0, WidthX = 1, DepthY = 2 };
     void FocusBuilderGridInput(BuilderGridInputField field);
@@ -234,6 +241,7 @@ public:
     void SelectCustomSpriteTarget(CustomSpriteApplyTarget targetKind) noexcept;
     void SelectPlacedCustomSpriteObject(int objectIndex) noexcept;
     void DeleteSelectedCustomSpriteObject();
+    bool DeleteBuiltInHomeObject(int objectKind);
     [[nodiscard]] int GetCustomSpriteCount() const noexcept {
         return static_cast<int>(customSpriteNames_.size());
     }
@@ -615,6 +623,7 @@ private:
     // EN: Centralized state-machine transition updating screenState_, gameMode_, and room scene storage
     // ES: Transición centralizada de máquina de estados que actualiza screenState_, gameMode_ y los datos de vista
     void TransitionToScreen(GameScreenState targetScreen);
+    void ActivateScreenScene(GameScreenState targetScreen);
     [[nodiscard]] IsoRoomSceneData CaptureActiveRoomSceneData() const;
     void ApplyRoomSceneData(const IsoRoomSceneData& sceneData);
     void SyncActiveRoomToStorage();
@@ -690,6 +699,7 @@ private:
     bool isHomeBuildMode_{false};
     bool builderShowLaptopChair_{false};
     bool builderFileMenuOpen_{false};
+    bool builderRoomSetupOpen_{false};
     BuilderGridInputField builderGridFocusedField_{BuilderGridInputField::None};
     std::string builderGridInputText_;
     BuilderObjectCategory builderObjectCategory_{BuilderObjectCategory::All};

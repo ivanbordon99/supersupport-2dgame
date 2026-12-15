@@ -19,6 +19,7 @@
 #endif
 #else
 #include <GL/glx.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -100,6 +101,7 @@ namespace {
         case XK_KP_Enter: return KeyCode::Enter;
         case XK_BackSpace: return KeyCode::Backspace;
         case XK_Tab:    return KeyCode::Tab;
+        case XK_space:  return KeyCode::Space;
         case XK_Up:     return KeyCode::Up;
         case XK_Down:   return KeyCode::Down;
         case XK_1:      return KeyCode::Digit1;
@@ -132,6 +134,16 @@ struct WindowX11GL::NativeState {
     Window window{0};
     GLXContext glContext{nullptr};
     Atom wmDeleteAtom{0};
+    Atom xdndAwareAtom{0};
+    Atom xdndEnterAtom{0};
+    Atom xdndPositionAtom{0};
+    Atom xdndStatusAtom{0};
+    Atom xdndDropAtom{0};
+    Atom xdndSelectionAtom{0};
+    Atom xdndFinishedAtom{0};
+    Atom xdndTypeUriListAtom{0};
+    Atom xdndTargetPropAtom{0};
+    Window xdndSourceWindow{0};
 #endif
     GLuint textureId{0};
     GLuint checkerboardTextureId_{0};
@@ -364,6 +376,19 @@ WindowX11GL::WindowX11GL(const char* windowTitle, const int windowWidth, const i
     XSetWMNormalHints(native_->display, native_->window, &sizeHints);
     native_->wmDeleteAtom = XInternAtom(native_->display, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(native_->display, native_->window, &native_->wmDeleteAtom, 1);
+    native_->xdndAwareAtom = XInternAtom(native_->display, "XdndAware", False);
+    native_->xdndEnterAtom = XInternAtom(native_->display, "XdndEnter", False);
+    native_->xdndPositionAtom = XInternAtom(native_->display, "XdndPosition", False);
+    native_->xdndStatusAtom = XInternAtom(native_->display, "XdndStatus", False);
+    native_->xdndDropAtom = XInternAtom(native_->display, "XdndDrop", False);
+    native_->xdndSelectionAtom = XInternAtom(native_->display, "XdndSelection", False);
+    native_->xdndFinishedAtom = XInternAtom(native_->display, "XdndFinished", False);
+    native_->xdndTypeUriListAtom = XInternAtom(native_->display, "text/uri-list", False);
+    native_->xdndTargetPropAtom = XInternAtom(native_->display, "PIXELDESK_XDND_DATA", False);
+    const Atom xdndVersion = 5;
+    XChangeProperty(native_->display, native_->window, native_->xdndAwareAtom,
+                    XA_ATOM, 32, PropModeReplace,
+                    reinterpret_cast<const unsigned char*>(&xdndVersion), 1);
     XMapWindow(native_->display, native_->window);
 
     native_->glContext = glXCreateContext(native_->display, visualInfo, nullptr, GL_TRUE);
@@ -555,6 +580,97 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
             case ClientMessage:
                 if (static_cast<Atom>(xEvent.xclient.data.l[0]) == native_->wmDeleteAtom) {
                     shouldClose_ = true;
+                } else if (xEvent.xclient.message_type == native_->xdndEnterAtom) {
+                    native_->xdndSourceWindow = static_cast<Window>(xEvent.xclient.data.l[0]);
+                } else if (xEvent.xclient.message_type == native_->xdndPositionAtom) {
+                    const Window sourceWin = static_cast<Window>(xEvent.xclient.data.l[0]);
+                    native_->xdndSourceWindow = sourceWin;
+                    XEvent reply{};
+                    reply.xclient.type = ClientMessage;
+                    reply.xclient.display = native_->display;
+                    reply.xclient.window = sourceWin;
+                    reply.xclient.message_type = native_->xdndStatusAtom;
+                    reply.xclient.format = 32;
+                    reply.xclient.data.l[0] = static_cast<long>(native_->window);
+                    reply.xclient.data.l[1] = 1;
+                    reply.xclient.data.l[4] = static_cast<long>(XInternAtom(native_->display, "XdndActionCopy", False));
+                    XSendEvent(native_->display, sourceWin, False, NoEventMask, &reply);
+                    XFlush(native_->display);
+                } else if (xEvent.xclient.message_type == native_->xdndDropAtom) {
+                    const Window sourceWin = static_cast<Window>(xEvent.xclient.data.l[0]);
+                    native_->xdndSourceWindow = sourceWin;
+                    const Time dropTime = static_cast<Time>(xEvent.xclient.data.l[2]);
+                    XConvertSelection(native_->display, native_->xdndSelectionAtom,
+                                      native_->xdndTypeUriListAtom, native_->xdndTargetPropAtom,
+                                      native_->window, dropTime);
+                }
+                break;
+
+            case SelectionNotify:
+                if (xEvent.xselection.selection == native_->xdndSelectionAtom &&
+                    xEvent.xselection.property != None) {
+                    Atom actualType = None;
+                    int actualFormat = 0;
+                    unsigned long itemCount = 0;
+                    unsigned long bytesAfter = 0;
+                    unsigned char* propData = nullptr;
+                    if (XGetWindowProperty(native_->display, native_->window,
+                                           native_->xdndTargetPropAtom, 0, 4096, True,
+                                           AnyPropertyType, &actualType, &actualFormat,
+                                           &itemCount, &bytesAfter, &propData) == Success &&
+                        propData != nullptr) {
+                        std::string uriText(reinterpret_cast<const char*>(propData), itemCount);
+                        XFree(propData);
+                        const std::size_t lineEnd = uriText.find_first_of("\r\n");
+                        if (lineEnd != std::string::npos) {
+                            uriText.resize(lineEnd);
+                        }
+                        if (uriText.starts_with("file://")) {
+                            uriText = uriText.substr(7);
+                        }
+                        // EN: Decode percent-encoded bytes (e.g. %20) from file:// URI
+                        // ES: Decodifica bytes codificados con % (ej. %20) de la URI file://
+                        std::string decodedPath;
+                        decodedPath.reserve(uriText.size());
+                        for (std::size_t idx = 0; idx < uriText.size(); ++idx) {
+                            if (uriText[idx] == '%' && idx + 2 < uriText.size()) {
+                                auto hexVal = [](const char ch) noexcept -> int {
+                                    if (ch >= '0' && ch <= '9') return ch - '0';
+                                    if (ch >= 'a' && ch <= 'f') return 10 + (ch - 'a');
+                                    if (ch >= 'A' && ch <= 'F') return 10 + (ch - 'A');
+                                    return -1;
+                                };
+                                const int hi = hexVal(uriText[idx + 1]);
+                                const int lo = hexVal(uriText[idx + 2]);
+                                if (hi >= 0 && lo >= 0) {
+                                    decodedPath.push_back(static_cast<char>((hi << 4) | lo));
+                                    idx += 2;
+                                    continue;
+                                }
+                            }
+                            decodedPath.push_back(uriText[idx]);
+                        }
+                        if (!decodedPath.empty()) {
+                            InputEvent dropEvt{};
+                            dropEvt.kind = InputEvent::Kind::FileDrop;
+                            dropEvt.canvasPos = mouseCanvasPos_;
+                            dropEvt.droppedFilePath = std::move(decodedPath);
+                            events.push_back(std::move(dropEvt));
+                        }
+                    }
+                    if (native_->xdndSourceWindow != 0) {
+                        XEvent finished{};
+                        finished.xclient.type = ClientMessage;
+                        finished.xclient.display = native_->display;
+                        finished.xclient.window = native_->xdndSourceWindow;
+                        finished.xclient.message_type = native_->xdndFinishedAtom;
+                        finished.xclient.format = 32;
+                        finished.xclient.data.l[0] = static_cast<long>(native_->window);
+                        finished.xclient.data.l[1] = 1;
+                        finished.xclient.data.l[2] = static_cast<long>(XInternAtom(native_->display, "XdndActionCopy", False));
+                        XSendEvent(native_->display, native_->xdndSourceWindow, False, NoEventMask, &finished);
+                        XFlush(native_->display);
+                    }
                 }
                 break;
 
@@ -618,6 +734,16 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                     translatedCode = KeyCode::Duplicate;
                 } else if (keySym == XK_Delete) {
                     translatedCode = KeyCode::Delete;
+                } else if (!isControlHeld && (keySym == XK_r || keySym == XK_R)) {
+                    translatedCode = KeyCode::RotateObject;
+                } else if (!isControlHeld && (keySym == XK_q || keySym == XK_Q)) {
+                    translatedCode = KeyCode::LayerDown;
+                } else if (!isControlHeld && (keySym == XK_e || keySym == XK_E)) {
+                    translatedCode = KeyCode::LayerUp;
+                } else if (!isControlHeld && (keySym == XK_plus || keySym == XK_equal || keySym == XK_KP_Add)) {
+                    translatedCode = KeyCode::ZoomIn;
+                } else if (!isControlHeld && (keySym == XK_minus || keySym == XK_KP_Subtract)) {
+                    translatedCode = KeyCode::ZoomOut;
                 }
                 events.push_back(InputEvent{
                     InputEvent::Kind::KeyPressed, mouseCanvasPos_, 0,
@@ -667,6 +793,7 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
         constexpr float kCheckerTileSizePx = 16.0F;
         const float tileRepeatU = static_cast<float>(kCanvasWidth) / kCheckerTileSizePx;
         const float tileRepeatV = static_cast<float>(kCanvasHeight) / kCheckerTileSizePx;
+        glDisable(GL_DEPTH_TEST);
         glEnable(GL_TEXTURE_2D);
         glBindTexture(GL_TEXTURE_2D, native_->checkerboardTextureId_);
         glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -713,6 +840,9 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
     glEnd();
     if (useGpuHome) {
         glDisable(GL_BLEND);
+        if (!gpuAtlasQuads.empty() && native_->isoSpriteBatch.IsAtlasReady()) {
+            native_->isoSpriteBatch.RenderAtlasBatch(gpuAtlasQuads, homeZoomLevel, 0, 0, true);
+        }
     }
 
     // EN: Render GPU palette-swapped urban map over the inspector map viewport when visible

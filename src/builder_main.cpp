@@ -6,6 +6,7 @@
 #include "WindowX11GL.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -97,6 +98,7 @@ void HandleBuilderKeyPress(SupportGame& game, const KeyCode keyCode) {
             game.CancelBuilderGridInput();
             return;
         }
+        return;
     }
     if (keyCode == KeyCode::Undo) {
         (void)game.UndoRoomCommand();
@@ -119,7 +121,31 @@ void HandleBuilderKeyPress(SupportGame& game, const KeyCode keyCode) {
         return;
     }
     if (keyCode == KeyCode::Delete) {
-        game.DeleteSelectedCustomSpriteObject();
+        if (game.GetSelectedCustomObjectIndex() >= 0) {
+            game.DeleteSelectedCustomSpriteObject();
+        } else if (game.GetSelectedEditObject() >= 0) {
+            (void)game.DeleteBuiltInHomeObject(game.GetSelectedEditObject());
+        }
+        return;
+    }
+    if (keyCode == KeyCode::ZoomIn) {
+        game.AdjustHomeZoom(0.25F);
+        return;
+    }
+    if (keyCode == KeyCode::ZoomOut) {
+        game.AdjustHomeZoom(-0.25F);
+        return;
+    }
+    if (game.IsHomeEditMode() && keyCode == KeyCode::RotateObject) {
+        game.RotateHeldHomeObject();
+        return;
+    }
+    if (game.IsHomeEditMode() && keyCode == KeyCode::LayerDown) {
+        game.AdjustHeldHomeObjectLayer(-1);
+        return;
+    }
+    if (game.IsHomeEditMode() && keyCode == KeyCode::LayerUp) {
+        game.AdjustHeldHomeObjectLayer(1);
         return;
     }
     if (keyCode == KeyCode::Escape) {
@@ -156,6 +182,8 @@ int main(int argc, char* argv[]) {
         auto previousTime = std::chrono::steady_clock::now();
         bool appliedFullscreen = game.IsFullscreenEnabled();
         int appliedScale = game.GetWindowScaleMultiplier();
+        std::array<float, 120> frameWorkSamplesMs{};
+        std::size_t frameSampleCount = 0U;
 
         while (!window.ShouldClose() && !game.IsQuitRequested()) {
             const auto frameStart = std::chrono::steady_clock::now();
@@ -254,22 +282,31 @@ int main(int argc, char* argv[]) {
                     game.EndPaintStroke();
                     game.EndEditToolStroke();
                 } else if (event.kind == InputEvent::Kind::MouseWheel) {
-                    game.AdjustHomeZoom(event.wheelDelta > 0 ? -0.25F : 0.25F);
+                    bool overFloatingUi = game.IsTopWindowModal();
+                    if (!overFloatingUi) {
+                        for (auto hitIter = activeHitBoxes.rbegin(); hitIter != activeHitBoxes.rend(); ++hitIter) {
+                            if (hitIter->targetKind == UiHitTargetKind::None ||
+                                hitIter->targetKind == UiHitTargetKind::HomeInteractObject ||
+                                hitIter->targetKind == UiHitTargetKind::HomeBuildApplyAt ||
+                                hitIter->targetKind == UiHitTargetKind::HomeEditPlaceAt) {
+                                continue;
+                            }
+                            if (hitIter->bounds.Contains(event.canvasPos.posX, event.canvasPos.posY)) {
+                                overFloatingUi = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!overFloatingUi) {
+                        game.AdjustHomeZoom(event.wheelDelta > 0 ? -0.25F : 0.25F);
+                    }
                 } else if (event.kind == InputEvent::Kind::KeyPressed) {
                     HandleBuilderKeyPress(game, event.keyCode);
+                } else if (event.kind == InputEvent::Kind::FileDrop) {
+                    (void)game.RegisterCustomSpriteFromPath(event.droppedFilePath);
                 } else if (event.kind == InputEvent::Kind::TextInput) {
                     if (game.GetBuilderGridFocusedField() != SupportGame::BuilderGridInputField::None) {
                         game.AppendBuilderGridInputChar(event.typedChar);
-                    } else if (event.typedChar == '+' || event.typedChar == '=') {
-                        game.AdjustHomeZoom(0.25F);
-                    } else if (event.typedChar == '-') {
-                        game.AdjustHomeZoom(-0.25F);
-                    } else if (game.IsHomeEditMode() && (event.typedChar == 'r' || event.typedChar == 'R')) {
-                        game.RotateHeldHomeObject();
-                    } else if (game.IsHomeEditMode() && (event.typedChar == 'q' || event.typedChar == 'Q')) {
-                        game.AdjustHeldHomeObjectLayer(-1);
-                    } else if (game.IsHomeEditMode() && (event.typedChar == 'e' || event.typedChar == 'E')) {
-                        game.AdjustHeldHomeObjectLayer(1);
                     }
                 }
             }
@@ -308,6 +345,20 @@ int main(int argc, char* argv[]) {
 
             const auto targetDuration = std::chrono::microseconds(1000000 / std::max(30, game.GetTargetFps()));
             const auto frameElapsed = std::chrono::steady_clock::now() - frameStart;
+            const float frameWorkMs = std::chrono::duration<float, std::milli>(frameElapsed).count();
+            frameWorkSamplesMs[frameSampleCount % frameWorkSamplesMs.size()] = frameWorkMs;
+            ++frameSampleCount;
+            if (frameSampleCount % frameWorkSamplesMs.size() == 0U) {
+                std::array<float, 120> sortedSamples = frameWorkSamplesMs;
+                std::sort(sortedSamples.begin(), sortedSamples.end());
+                const float p95FrameMs = sortedSamples[113U];
+                if (p95FrameMs > 16.67F) {
+                    RuntimeLogger::WriteLine(
+                        LogSeverity::Warning,
+                        "PlaceBuilderPerf",
+                        "Frame p95=" + std::to_string(p95FrameMs) + "ms");
+                }
+            }
             if (frameElapsed < targetDuration) {
                 std::this_thread::sleep_for(targetDuration - frameElapsed);
             }

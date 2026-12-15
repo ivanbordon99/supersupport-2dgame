@@ -214,6 +214,21 @@ void ParseTicketField(const std::string_view keyName,
     }
 }
 
+[[nodiscard]] char EncodeBase36Digit(const int rawValue) noexcept {
+    const int clamped = std::clamp(rawValue, 0, 35);
+    return static_cast<char>(clamped < 10 ? ('0' + clamped) : ('A' + (clamped - 10)));
+}
+
+[[nodiscard]] int DecodeBase36Digit(const char rawCh) noexcept {
+    if (rawCh >= '0' && rawCh <= '9') {
+        return rawCh - '0';
+    }
+    if (rawCh >= 'A' && rawCh <= 'Z') {
+        return 10 + (rawCh - 'A');
+    }
+    return 0;
+}
+
 } // namespace
 
 std::string SaveSystem::BuildSlotFilePath(const int slotIndex, const std::string_view saveDirectory) {
@@ -293,24 +308,34 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
         for (int tileU = 0; tileU < kMaxHomeGridTiles; ++tileU) {
             const int floorVal = static_cast<int>(
                 snapshot.homeTileFloors[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)]);
-            outStream << static_cast<char>(floorVal < 10 ? ('0' + floorVal) : ('A' + (floorVal - 10)));
+            outStream << EncodeBase36Digit(floorVal);
         }
     }
     outStream << "\n";
-    auto writeWallRow = [&](const char* fieldKey,
+    auto writeWallRow = [&](const char* fieldKey, const char* colKey,
                             const std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines>& wallGrid) {
         outStream << fieldKey << "=";
         for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
             for (int spanIdx = 0; spanIdx < kMaxHomeGridTiles; ++spanIdx) {
                 const HomeWallSegment& seg =
                     wallGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)];
-                outStream << static_cast<int>(seg.kind) << static_cast<int>(seg.wallpaper);
+                outStream << EncodeBase36Digit(static_cast<int>(seg.kind))
+                          << EncodeBase36Digit(static_cast<int>(seg.wallpaper));
+            }
+        }
+        outStream << "\n";
+        outStream << colKey << "=";
+        for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
+            for (int spanIdx = 0; spanIdx < kMaxHomeGridTiles; ++spanIdx) {
+                const HomeWallSegment& seg =
+                    wallGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)];
+                outStream << (seg.hasColumn ? '1' : '0');
             }
         }
         outStream << "\n";
     };
-    writeWallRow("HOME_WALLS_U", snapshot.homeWallsU);
-    writeWallRow("HOME_WALLS_V", snapshot.homeWallsV);
+    writeWallRow("HOME_WALLS_U", "HOME_WALL_COLS_U", snapshot.homeWallsU);
+    writeWallRow("HOME_WALLS_V", "HOME_WALL_COLS_V", snapshot.homeWallsV);
 
     outStream << "DEMAND=" << static_cast<int>(snapshot.currentDemandLevel) << "\n";
     outStream << "DKPI_RES=" << snapshot.dailyKpi.resolvedCount << "\n";
@@ -349,7 +374,8 @@ std::string SaveSystem::SerializeSnapshot(const GameSnapshot& snapshot) {
 }
 
 bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
-                                     GameSnapshot& outSnapshot) {
+                                     GameSnapshot& outSnapshot,
+                                     const bool summaryOnly) {
     if (serializedData.empty()) {
         return false;
     }
@@ -378,7 +404,11 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
         const std::string_view rawValue = lineView.substr(eqPos + 1);
 
         if (keyName == "VERSION") {
-            parsedSnapshot.snapshotVersion = ParseIntSafe(rawValue, kSnapshotFormatVersion);
+            parsedSnapshot.snapshotVersion = ParseIntSafe(rawValue, 0);
+            if (parsedSnapshot.snapshotVersion <= 0 ||
+                parsedSnapshot.snapshotVersion > kSnapshotFormatVersion) {
+                return false;
+            }
             foundVersion = true;
         } else if (keyName == "SAVE_NAME") parsedSnapshot.saveName = UnescapeFieldText(rawValue);
         else if (keyName == "TIMESTAMP") parsedSnapshot.savedTimestamp = UnescapeFieldText(rawValue);
@@ -457,15 +487,15 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
         } else if (keyName == "HOME_OPEN_AREA") {
             parsedSnapshot.homeIsOpenArea = (ParseIntSafe(rawValue, 0) != 0);
         } else if (keyName == "HOME_TILE_FLOORS") {
+            if (summaryOnly) {
+                continue;
+            }
             const int savedGridSpan = (rawValue.size() == 81U) ? 9 : kMaxHomeGridTiles;
             int charCursor = 0;
             for (int tileV = 0; tileV < savedGridSpan; ++tileV) {
                 for (int tileU = 0; tileU < savedGridSpan; ++tileU) {
                     if (charCursor < static_cast<int>(rawValue.size())) {
-                        const char rawCh = rawValue[static_cast<std::size_t>(charCursor)];
-                        const int decodedVal = (rawCh >= 'A' && rawCh <= 'Z')
-                            ? (10 + (rawCh - 'A'))
-                            : (rawCh - '0');
+                        const int decodedVal = DecodeBase36Digit(rawValue[static_cast<std::size_t>(charCursor)]);
                         const int floorDigit = std::clamp(decodedVal, 0, static_cast<int>(kTileFloorKindCount) - 1);
                         parsedSnapshot.homeTileFloors[static_cast<std::size_t>(tileU)]
                                                      [static_cast<std::size_t>(tileV)] =
@@ -475,6 +505,9 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
                 }
             }
         } else if (keyName == "HOME_WALLS_U" || keyName == "HOME_WALLS_V") {
+            if (summaryOnly) {
+                continue;
+            }
             auto& targetGrid = (keyName == "HOME_WALLS_U") ? parsedSnapshot.homeWallsU : parsedSnapshot.homeWallsV;
             const int savedEdges = (rawValue.size() == 180U) ? 10 : kHomeWallEdgeLines;
             const int savedSpans = (rawValue.size() == 180U) ? 9 : kMaxHomeGridTiles;
@@ -482,15 +515,33 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
             for (int edgeIdx = 0; edgeIdx < savedEdges; ++edgeIdx) {
                 for (int spanIdx = 0; spanIdx < savedSpans; ++spanIdx) {
                     if (charCursor + 1 < static_cast<int>(rawValue.size())) {
-                        const int kindDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor)] - '0',
-                                                         0, static_cast<int>(kWallSegmentKindCount) - 1);
-                        const int paperDigit = std::clamp(rawValue[static_cast<std::size_t>(charCursor + 1)] - '0',
-                                                          0, static_cast<int>(kWallpaperStyleCount) - 1);
-                        targetGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)] =
-                            HomeWallSegment{static_cast<WallSegmentKind>(kindDigit),
-                                            static_cast<WallpaperStyleKind>(paperDigit)};
+                        const int kindDigit = std::clamp(
+                            DecodeBase36Digit(rawValue[static_cast<std::size_t>(charCursor)]),
+                            0, static_cast<int>(kWallSegmentKindCount) - 1);
+                        const int paperDigit = std::clamp(
+                            DecodeBase36Digit(rawValue[static_cast<std::size_t>(charCursor + 1)]),
+                            0, static_cast<int>(kWallpaperStyleCount) - 1);
+                        HomeWallSegment& seg =
+                            targetGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)];
+                        seg.kind = static_cast<WallSegmentKind>(kindDigit);
+                        seg.wallpaper = static_cast<WallpaperStyleKind>(paperDigit);
                     }
                     charCursor += 2;
+                }
+            }
+        } else if (keyName == "HOME_WALL_COLS_U" || keyName == "HOME_WALL_COLS_V") {
+            if (summaryOnly) {
+                continue;
+            }
+            auto& targetGrid = (keyName == "HOME_WALL_COLS_U") ? parsedSnapshot.homeWallsU : parsedSnapshot.homeWallsV;
+            int charCursor = 0;
+            for (int edgeIdx = 0; edgeIdx < kHomeWallEdgeLines; ++edgeIdx) {
+                for (int spanIdx = 0; spanIdx < kMaxHomeGridTiles; ++spanIdx) {
+                    if (charCursor < static_cast<int>(rawValue.size())) {
+                        targetGrid[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)].hasColumn =
+                            (rawValue[static_cast<std::size_t>(charCursor)] == '1');
+                    }
+                    ++charCursor;
                 }
             }
         } else if (keyName == "DEMAND") parsedSnapshot.currentDemandLevel = static_cast<DemandLevel>(ParseIntSafe(rawValue, 0));
@@ -520,8 +571,11 @@ bool SaveSystem::DeserializeSnapshot(const std::string_view serializedData,
         else if (keyName == "RESOLVED") parsedSnapshot.resolvedCount = ParseIntSafe(rawValue, 0);
         else if (keyName == "FAILED") parsedSnapshot.failedCount = ParseIntSafe(rawValue, 0);
         else if (keyName == "CSAT") parsedSnapshot.csatPercent = std::clamp(ParseIntSafe(rawValue, 100), 0, 100);
-        else if (keyName.starts_with("ATKT_")) ParseTicketField(keyName, rawValue, "ATKT", parsedSnapshot.activeTickets);
-        else if (keyName.starts_with("ARCH_")) ParseTicketField(keyName, rawValue, "ARCH", parsedSnapshot.archivedTickets);
+        else if (keyName.starts_with("ATKT_")) {
+            if (!summaryOnly) ParseTicketField(keyName, rawValue, "ATKT", parsedSnapshot.activeTickets);
+        } else if (keyName.starts_with("ARCH_")) {
+            if (!summaryOnly) ParseTicketField(keyName, rawValue, "ARCH", parsedSnapshot.archivedTickets);
+        }
     }
 
     if (!foundVersion || !foundAgentName) {
@@ -545,29 +599,52 @@ bool SaveSystem::WriteSnapshotToSlot(const int slotIndex,
     }
 
     const std::string filePath = BuildSlotFilePath(slotIndex, saveDirectory);
-    std::ofstream outFile(filePath, std::ios::binary | std::ios::trunc);
+    const std::filesystem::path targetPath(filePath);
+    const std::filesystem::path tempPath(filePath + ".tmp");
+    const std::filesystem::path backupPath(filePath + ".bak");
+    std::ofstream outFile(tempPath, std::ios::binary | std::ios::trunc);
     if (!outFile.is_open()) {
         return false;
     }
     const std::string payloadText = SerializeSnapshot(snapshot);
     outFile.write(payloadText.data(), static_cast<std::streamsize>(payloadText.size()));
-    return outFile.good();
+    outFile.flush();
+    const bool writeOk = outFile.good();
+    outFile.close();
+    if (!writeOk) {
+        std::filesystem::remove(tempPath, fsError);
+        return false;
+    }
+    // EN: Atomically rotate previous save slot to .bak before promoting .tmp
+    // ES: Rota atómicamente la partida previa a .bak antes de promover el archivo .tmp
+    if (std::filesystem::exists(targetPath, fsError)) {
+        std::filesystem::rename(targetPath, backupPath, fsError);
+    }
+    std::filesystem::rename(tempPath, targetPath, fsError);
+    return !fsError;
 }
 
 bool SaveSystem::ReadSnapshotFromSlot(const int slotIndex,
                                       GameSnapshot& outSnapshot,
-                                      const std::string_view saveDirectory) {
+                                      const std::string_view saveDirectory,
+                                      const bool summaryOnly) {
     if (slotIndex < 0 || slotIndex >= kMaxSaveSlots) {
         return false;
     }
     const std::string filePath = BuildSlotFilePath(slotIndex, saveDirectory);
-    std::ifstream inFile(filePath, std::ios::binary);
-    if (!inFile.is_open()) {
-        return false;
+    const std::string backupPath = filePath + ".bak";
+    for (const std::string& candidatePath : {filePath, backupPath}) {
+        std::ifstream inFile(candidatePath, std::ios::binary);
+        if (!inFile.is_open()) {
+            continue;
+        }
+        std::ostringstream bufferStream;
+        bufferStream << inFile.rdbuf();
+        if (DeserializeSnapshot(bufferStream.str(), outSnapshot, summaryOnly)) {
+            return true;
+        }
     }
-    std::ostringstream bufferStream;
-    bufferStream << inFile.rdbuf();
-    return DeserializeSnapshot(bufferStream.str(), outSnapshot);
+    return false;
 }
 
 bool SaveSystem::DeleteSlotFile(const int slotIndex, const std::string_view saveDirectory) {
@@ -576,7 +653,9 @@ bool SaveSystem::DeleteSlotFile(const int slotIndex, const std::string_view save
     }
     std::error_code fsError;
     const std::string filePath = BuildSlotFilePath(slotIndex, saveDirectory);
-    return std::filesystem::remove(std::filesystem::path(filePath), fsError);
+    const bool removedMain = std::filesystem::remove(std::filesystem::path(filePath), fsError);
+    const bool removedBak = std::filesystem::remove(std::filesystem::path(filePath + ".bak"), fsError);
+    return removedMain || removedBak;
 }
 
 std::array<SaveSlotSummary, kMaxSaveSlots> SaveSystem::ListAllSlots(
@@ -587,7 +666,7 @@ std::array<SaveSlotSummary, kMaxSaveSlots> SaveSystem::ListAllSlots(
         summary.slotIndex = slotIndex;
 
         GameSnapshot snapshot{};
-        if (ReadSnapshotFromSlot(slotIndex, snapshot, saveDirectory)) {
+        if (ReadSnapshotFromSlot(slotIndex, snapshot, saveDirectory, true)) {
             summary.isOccupied = true;
             summary.saveName = snapshot.saveName;
             summary.savedTimestamp = snapshot.savedTimestamp;

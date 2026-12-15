@@ -32,7 +32,9 @@ CORE_SRCS := \
 	src/PhoneAudio.cpp \
 	src/SaveSystem.cpp \
 	src/SupportGame.cpp \
-	src/GameRenderer.cpp
+	src/SupportGameBuilder.cpp \
+	src/GameRenderer.cpp \
+	src/GameRendererHome.cpp
 
 APP_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/main.cpp
 BUILDER_SRCS := $(CORE_SRCS) src/PaletteShader.cpp src/WindowX11GL.cpp src/builder_main.cpp

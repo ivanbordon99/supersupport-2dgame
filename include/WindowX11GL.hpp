@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace PixelDesk {
@@ -36,7 +37,13 @@ enum class KeyCode : std::uint8_t {
     Redo,
     Copy,
     Paste,
-    Duplicate
+    Duplicate,
+    RotateObject,
+    LayerDown,
+    LayerUp,
+    ZoomIn,
+    ZoomOut,
+    Space
 };
 
 // EN: Input event translated from X11 to canvas coordinates
@@ -49,7 +56,8 @@ struct InputEvent {
         TextInput = 3,
         MouseRightClick = 4,
         MouseMoved = 5,
-        MouseRelease = 6
+        MouseRelease = 6,
+        FileDrop = 7
     };
     Kind kind{Kind::MouseClick};
     PointInt canvasPos{};
@@ -57,6 +65,7 @@ struct InputEvent {
     KeyCode keyCode{KeyCode::Unknown};
     char typedChar{0};
     bool leftButtonDown{false};
+    std::string droppedFilePath{};
 };
 
 // EN: Optional overlay parameters for highlighting clickable buildings on the city map

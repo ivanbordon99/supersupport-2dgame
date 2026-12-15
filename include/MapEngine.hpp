@@ -169,6 +169,9 @@ private:
     MapRouteResult alternateRoute_{};
     bool showRoutes_{true};
     bool compareRoutes_{false};
+    mutable std::vector<int> pathGScore_;
+    mutable std::vector<int> pathParentIdx_;
+    mutable std::vector<std::uint8_t> pathClosedSet_;
 };
 
 } // namespace PixelDesk

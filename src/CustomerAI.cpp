@@ -822,8 +822,18 @@ CustomerAiResponse CustomerAI::ExecuteInference(const PendingInferenceJob& infer
             promptTokens.resize(static_cast<std::size_t>(tokenCount));
             llama_memory_clear(llama_get_memory(llamaContext_), true);
 
-            llama_batch promptBatch = llama_batch_get_one(promptTokens.data(), tokenCount);
-            if (llama_decode(llamaContext_, promptBatch) == 0) {
+            llama_batch_ext* batchExt = llama_batch_ext_init(llamaContext_);
+            if (batchExt != nullptr) {
+                for (int32_t tokIdx = 0; tokIdx < tokenCount; ++tokIdx) {
+                    const int32_t batchIdx = llama_batch_ext_add_token(
+                        batchExt, 0, promptTokens[static_cast<std::size_t>(tokIdx)]);
+                    const llama_pos tokPos = static_cast<llama_pos>(tokIdx);
+                    llama_batch_ext_set_pos(batchExt, batchIdx, &tokPos);
+                    llama_batch_ext_set_output_logits(batchExt, batchIdx, tokIdx == tokenCount - 1);
+                }
+            }
+            if (batchExt != nullptr &&
+                llama_process(llamaContext_, LLAMA_PROCESS_TYPE_DECODE, batchExt) == 0) {
                 llama_sampler_chain_params chainParams = llama_sampler_chain_default_params();
                 llama_sampler* samplerChain = llama_sampler_chain_init(chainParams);
 
@@ -853,14 +863,18 @@ CustomerAiResponse CustomerAI::ExecuteInference(const PendingInferenceJob& infer
                         generatedJson.append(pieceBuffer, static_cast<std::size_t>(pieceBytes));
                     }
 
-                    llama_token singleToken = nextToken;
-                    llama_batch stepBatch = llama_batch_get_one(&singleToken, 1);
-                    if (llama_decode(llamaContext_, stepBatch) != 0) {
+                    llama_batch_ext_clear(batchExt);
+                    const int32_t stepIdx = llama_batch_ext_add_token(batchExt, 0, nextToken);
+                    const llama_pos stepPos = static_cast<llama_pos>(tokenCount + stepIndex);
+                    llama_batch_ext_set_pos(batchExt, stepIdx, &stepPos);
+                    llama_batch_ext_set_output_logits(batchExt, stepIdx, true);
+                    if (llama_process(llamaContext_, LLAMA_PROCESS_TYPE_DECODE, batchExt) != 0) {
                         break;
                     }
                 }
 
                 llama_sampler_free(samplerChain);
+                llama_batch_ext_free(batchExt);
                 CustomerAiResponse parsedResponse = ParseStructuredJson(
                     generatedJson, inferenceJob.profileContext, inferenceJob.playerMessage);
                 if (!inferenceJob.profileContext.realMode &&
@@ -874,6 +888,9 @@ CustomerAiResponse CustomerAI::ExecuteInference(const PendingInferenceJob& infer
                         inferenceJob.circularHistory);
                 }
                 return parsedResponse;
+            }
+            if (batchExt != nullptr) {
+                llama_batch_ext_free(batchExt);
             }
         }
     }

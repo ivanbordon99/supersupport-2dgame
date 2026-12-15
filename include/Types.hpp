@@ -293,12 +293,10 @@ struct HomeFootprint {
             return HomeFootprint{3, 3};
         case 1: // NightWindow
             return rotatedQuarter ? HomeFootprint{2, 1} : HomeFootprint{1, 2};
-        case 2: // Bookshelf (long face along +U at rot 0/2, +V at rot 1/3)
-            return rotatedQuarter ? HomeFootprint{1, 2} : HomeFootprint{2, 1};
-        case 3: // ProDeskPc (1x3 depth-by-width desk)
-            return rotatedQuarter ? HomeFootprint{3, 1} : HomeFootprint{1, 3};
-        case 4: // CozyBed (2x3)
-            return rotatedQuarter ? HomeFootprint{3, 2} : HomeFootprint{2, 3};
+        case 3: // ProDeskPc
+            return rotatedQuarter ? HomeFootprint{1, 3} : HomeFootprint{3, 1};
+        case 4: // CozyBed
+            return rotatedQuarter ? HomeFootprint{2, 3} : HomeFootprint{3, 2};
         default: // PottedPlant, Laptop, OfficeChair
             return HomeFootprint{1, 1};
     }
@@ -473,6 +471,7 @@ struct HomeWallSegment {
     int customWallpaperSpriteId{0};
     ColorRGBA wallTint{255, 255, 255, 255};
     ColorRGBA wallpaperTint{255, 255, 255, 255};
+    bool hasColumn{false};
 };
 
 // EN: Target isometric edge coordinate for building walls, doors, windows, or wallpaper
@@ -757,7 +756,6 @@ struct UiDispatchEvent {
 
     constexpr void Cancel() noexcept {
         cancelled = true;
-        handled = true;
     }
 
     constexpr void StopPropagation() noexcept {
@@ -845,6 +843,21 @@ struct UiDispatchEvent {
         static_cast<double>(clampedU + footprint.spanU),
         static_cast<double>(clampedV + footprint.spanV),
         gridTilesU, gridTilesV);
+}
+
+[[nodiscard]] constexpr bool IsRoomOffsetInsideIsoGrid(
+    const int roomOffsetX, const int roomOffsetY,
+    const int gridTilesU = kHomeGridTiles,
+    const int gridTilesV = kHomeGridTiles) noexcept {
+    const double deltaX = static_cast<double>(roomOffsetX - kHomeFloorCornerX);
+    const double deltaY = static_cast<double>(roomOffsetY) -
+                          (static_cast<double>(kHomeFloorCornerY) + kHomeFloorHalfSpanY);
+    const double normUminusV = (deltaX * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanX;
+    const double normUplusV = (deltaY * static_cast<double>(kHomeGridTiles)) / kHomeFloorHalfSpanY;
+    const double floatU = 0.5 * (normUplusV + normUminusV) + static_cast<double>(gridTilesU) * 0.5;
+    const double floatV = 0.5 * (normUplusV - normUminusV) + static_cast<double>(gridTilesV) * 0.5;
+    return floatU >= 0.0 && floatU < static_cast<double>(gridTilesU) &&
+           floatV >= 0.0 && floatV < static_cast<double>(gridTilesV);
 }
 
 // EN: Convert a room-relative cursor position to the nearest isometric floor tile
@@ -1167,7 +1180,8 @@ enum class UiHitTargetKind : std::uint8_t {
     FocusBuilderGridDepthY = 157,
     SelectBuilderObjectCategory = 158,
     ToggleBuilderGridVisible = 159,
-    BuilderSelectCatalogObject = 160
+    BuilderSelectCatalogObject = 160,
+    ConfirmBuilderRoomSetup = 161
 };
 
 // EN: Categorized system settings adjustable in the Options Menu

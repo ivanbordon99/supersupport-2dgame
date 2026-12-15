@@ -88,6 +88,9 @@ private:
     PixelImage homeWallDoorOverlay_;
     std::array<PixelImage, kWallpaperStyleCount> homeWallArchInterior_;
     std::array<PixelImage, kWallpaperStyleCount> homeWallArchExterior_;
+    PixelImage homeWallColumnImg_;
+    PixelImage homeWallColumnBrickImg_;
+    std::array<PixelImage, kTileFloorKindCount - 1U> homeFloorTileSprites_;
     std::array<PixelImage, 6> homeObjectThumbs_;
     std::array<PixelImage, 6> cityCarSprites_;
     std::array<PixelImage, 3> flagEnFrames_;
@@ -104,7 +107,8 @@ private:
     void DrawSingleHomeObject(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                               const SupportGame& game, int objectKind,
                               bool useHiRes = false,
-                              bool includeShopPreview = false) const;
+                              bool includeShopPreview = false,
+                              float overrideNdcZ = -2.0F) const;
 
     void DrawSortedHomeObjects(PixelCanvas& canvas, int roomOriginX, int roomOriginY,
                                const SupportGame& game, int highlightedObjectKind,

@@ -52,8 +52,8 @@ public:
 
     // EN: Draw a pixel-art rounded rectangle (1px chamfered corners)
     // ES: Dibuja un rectángulo redondeado estilo pixel art (esquinas biseladas 1px)
-    void FillRoundedRect(RectInt rect, ColorRGBA fillColor);
-    void DrawRoundedRect(RectInt rect, ColorRGBA borderColor);
+    void FillRoundedRect(RectInt rect, ColorRGBA fillColor, int cornerRadius = 1);
+    void DrawRoundedRect(RectInt rect, ColorRGBA borderColor, int cornerRadius = 1);
 
     // EN: Draw a filled circle or hollow circular progress ring (for SLA timers)
     // ES: Dibuja un círculo relleno o un anillo circular de progreso (para SLA)

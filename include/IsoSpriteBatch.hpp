@@ -36,6 +36,7 @@ struct GpuAtlasQuadCmd {
     float rightHeightLogical{0.0F};
     float leftNdcZ{0.5F};
     float rightNdcZ{0.5F};
+    bool isCanvasSpace{false};
 };
 
 // EN: Compact 32-byte GPU instance payload for instanced isometric sprite rendering
@@ -136,7 +137,8 @@ public:
     void RenderAtlasBatch(std::span<const GpuAtlasQuadCmd> quads,
                           float roomZoomLevel,
                           int roomAnchorCanvasX,
-                          int roomAnchorCanvasY) const;
+                          int roomAnchorCanvasY,
+                          bool renderCanvasSpaceOnly = false) const;
 
     // EN: Upload a premultiplied-alpha canvas to GPU and render with analytical texel AA
     // ES: Sube un lienzo con alfa premultiplicado a GPU y lo renderiza con AA analítico

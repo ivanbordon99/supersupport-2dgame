@@ -133,16 +133,36 @@ void PixelCanvas::DrawRect(const RectInt rect, const ColorRGBA borderColor) {
     FillRect(RectInt{rect.posX + rect.width - 1, rect.posY, 1, rect.height}, borderColor);
 }
 
-void PixelCanvas::FillRoundedRect(const RectInt rect, const ColorRGBA fillColor) {
-    if (rect.width < 4 || rect.height < 4) {
+void PixelCanvas::FillRoundedRect(const RectInt rect, const ColorRGBA fillColor, const int cornerRadius) {
+    if (rect.width < 4 || rect.height < 4 || cornerRadius <= 0) {
         FillRect(rect, fillColor);
         return;
     }
-    // EN: Top and bottom trimmed rows give crisp 1px pixel-art rounded corners
-    // ES: Las filas superior e inferior recortadas dan esquinas redondeadas pixel art de 1px
-    FillRect(RectInt{rect.posX + 1, rect.posY, rect.width - 2, 1}, fillColor);
-    FillRect(RectInt{rect.posX, rect.posY + 1, rect.width, rect.height - 2}, fillColor);
-    FillRect(RectInt{rect.posX + 1, rect.posY + rect.height - 1, rect.width - 2, 1}, fillColor);
+    if (cornerRadius == 1) {
+        // EN: Top and bottom trimmed rows give crisp 1px pixel-art rounded corners
+        // ES: Las filas superior e inferior recortadas dan esquinas redondeadas pixel art de 1px
+        FillRect(RectInt{rect.posX + 1, rect.posY, rect.width - 2, 1}, fillColor);
+        FillRect(RectInt{rect.posX, rect.posY + 1, rect.width, rect.height - 2}, fillColor);
+        FillRect(RectInt{rect.posX + 1, rect.posY + rect.height - 1, rect.width - 2, 1}, fillColor);
+        return;
+    }
+    const int rad = std::min({cornerRadius, rect.width / 2, rect.height / 2});
+    const int radSq4 = 4 * rad * rad;
+    FillRect(RectInt{rect.posX + rad, rect.posY, rect.width - rad * 2, rect.height}, fillColor);
+    FillRect(RectInt{rect.posX, rect.posY + rad, rad, rect.height - rad * 2}, fillColor);
+    FillRect(RectInt{rect.posX + rect.width - rad, rect.posY + rad, rad, rect.height - rad * 2}, fillColor);
+    for (int offY = 0; offY < rad; ++offY) {
+        const int dy2 = 2 * (rad - 1 - offY) + 1;
+        for (int offX = 0; offX < rad; ++offX) {
+            const int dx2 = 2 * (rad - 1 - offX) + 1;
+            if (dx2 * dx2 + dy2 * dy2 <= radSq4) {
+                PutPixel(rect.posX + offX, rect.posY + offY, fillColor);
+                PutPixel(rect.posX + rect.width - 1 - offX, rect.posY + offY, fillColor);
+                PutPixel(rect.posX + offX, rect.posY + rect.height - 1 - offY, fillColor);
+                PutPixel(rect.posX + rect.width - 1 - offX, rect.posY + rect.height - 1 - offY, fillColor);
+            }
+        }
+    }
 }
 
 void PixelCanvas::DesaturateAndBlurRect(const RectInt rect) {
@@ -194,15 +214,45 @@ void PixelCanvas::DesaturateAndBlurRect(const RectInt rect) {
     }
 }
 
-void PixelCanvas::DrawRoundedRect(const RectInt rect, const ColorRGBA borderColor) {
-    if (rect.width < 4 || rect.height < 4) {
+void PixelCanvas::DrawRoundedRect(const RectInt rect, const ColorRGBA borderColor, const int cornerRadius) {
+    if (rect.width < 4 || rect.height < 4 || cornerRadius <= 0) {
         DrawRect(rect, borderColor);
         return;
     }
-    FillRect(RectInt{rect.posX + 1, rect.posY, rect.width - 2, 1}, borderColor);
-    FillRect(RectInt{rect.posX + 1, rect.posY + rect.height - 1, rect.width - 2, 1}, borderColor);
-    FillRect(RectInt{rect.posX, rect.posY + 1, 1, rect.height - 2}, borderColor);
-    FillRect(RectInt{rect.posX + rect.width - 1, rect.posY + 1, 1, rect.height - 2}, borderColor);
+    if (cornerRadius == 1) {
+        FillRect(RectInt{rect.posX + 1, rect.posY, rect.width - 2, 1}, borderColor);
+        FillRect(RectInt{rect.posX + 1, rect.posY + rect.height - 1, rect.width - 2, 1}, borderColor);
+        FillRect(RectInt{rect.posX, rect.posY + 1, 1, rect.height - 2}, borderColor);
+        FillRect(RectInt{rect.posX + rect.width - 1, rect.posY + 1, 1, rect.height - 2}, borderColor);
+        return;
+    }
+    const int rad = std::min({cornerRadius, rect.width / 2, rect.height / 2});
+    const int radSq4 = 4 * rad * rad;
+    auto isInsideCorner = [&](const int offX, const int offY) noexcept -> bool {
+        if (offX < 0 || offY < 0) {
+            return false;
+        }
+        const int dx2 = 2 * (rad - 1 - offX) + 1;
+        const int dy2 = 2 * (rad - 1 - offY) + 1;
+        return (offX >= rad || offY >= rad || (dx2 * dx2 + dy2 * dy2 <= radSq4));
+    };
+    FillRect(RectInt{rect.posX + rad, rect.posY, rect.width - rad * 2, 1}, borderColor);
+    FillRect(RectInt{rect.posX + rad, rect.posY + rect.height - 1, rect.width - rad * 2, 1}, borderColor);
+    FillRect(RectInt{rect.posX, rect.posY + rad, 1, rect.height - rad * 2}, borderColor);
+    FillRect(RectInt{rect.posX + rect.width - 1, rect.posY + rad, 1, rect.height - rad * 2}, borderColor);
+    for (int offY = 0; offY < rad; ++offY) {
+        for (int offX = 0; offX < rad; ++offX) {
+            if (!isInsideCorner(offX, offY)) {
+                continue;
+            }
+            if (!isInsideCorner(offX - 1, offY) || !isInsideCorner(offX, offY - 1)) {
+                PutPixel(rect.posX + offX, rect.posY + offY, borderColor);
+                PutPixel(rect.posX + rect.width - 1 - offX, rect.posY + offY, borderColor);
+                PutPixel(rect.posX + offX, rect.posY + rect.height - 1 - offY, borderColor);
+                PutPixel(rect.posX + rect.width - 1 - offX, rect.posY + rect.height - 1 - offY, borderColor);
+            }
+        }
+    }
 }
 
 void PixelCanvas::FillCircle(const int centerX, const int centerY,

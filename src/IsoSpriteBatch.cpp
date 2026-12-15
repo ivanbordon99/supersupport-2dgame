@@ -437,7 +437,8 @@ bool IsoSpriteBatchGl::BuildSpriteAtlas(const std::span<const PixelImage* const>
 void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> quads,
                                         const float roomZoomLevel,
                                         const int roomAnchorCanvasX,
-                                        const int roomAnchorCanvasY) const {
+                                        const int roomAnchorCanvasY,
+                                        const bool renderCanvasSpaceOnly) const {
     if (!glReady_ || !atlasReady_ || atlasTextureId_ == 0U || quads.empty() ||
         atlasWidth_ <= 0 || atlasHeight_ <= 0) {
         return;
@@ -457,12 +458,19 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_TRUE);
+    if (renderCanvasSpaceOnly) {
+        glDisable(GL_DEPTH_TEST);
+    } else {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_TRUE);
+    }
 
     glBegin(GL_QUADS);
     for (const GpuAtlasQuadCmd& cmd : quads) {
+        if (cmd.isCanvasSpace != renderCanvasSpaceOnly) {
+            continue;
+        }
         if (cmd.atlasSpriteId < 0 || static_cast<std::size_t>(cmd.atlasSpriteId) >= atlasRegions_.size()) {
             continue;
         }
@@ -472,14 +480,16 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
         }
 
         const float rightH = (cmd.rightHeightLogical > 0.0F) ? cmd.rightHeightLogical : cmd.heightLogical;
-        const float leftCanvas = static_cast<float>(roomAnchorCanvasX) +
-                                 (cmd.roomOriginRelX - 140.0F) * roomZoomLevel;
-        const float rightCanvas = leftCanvas + cmd.widthLogical * roomZoomLevel;
-        const float topLeftCanvas = static_cast<float>(roomAnchorCanvasY) +
-                                    (cmd.roomOriginRelY - 140.0F) * roomZoomLevel;
-        const float bottomLeftCanvas = topLeftCanvas + cmd.heightLogical * roomZoomLevel;
-        const float topRightCanvas = topLeftCanvas + cmd.rightEdgeDeltaY * roomZoomLevel;
-        const float bottomRightCanvas = topRightCanvas + rightH * roomZoomLevel;
+        const float leftCanvas = cmd.isCanvasSpace
+            ? cmd.roomOriginRelX
+            : (static_cast<float>(roomAnchorCanvasX) + (cmd.roomOriginRelX - 140.0F) * roomZoomLevel);
+        const float rightCanvas = leftCanvas + cmd.widthLogical * (cmd.isCanvasSpace ? 1.0F : roomZoomLevel);
+        const float topLeftCanvas = cmd.isCanvasSpace
+            ? cmd.roomOriginRelY
+            : (static_cast<float>(roomAnchorCanvasY) + (cmd.roomOriginRelY - 140.0F) * roomZoomLevel);
+        const float bottomLeftCanvas = topLeftCanvas + cmd.heightLogical * (cmd.isCanvasSpace ? 1.0F : roomZoomLevel);
+        const float topRightCanvas = topLeftCanvas + cmd.rightEdgeDeltaY * (cmd.isCanvasSpace ? 1.0F : roomZoomLevel);
+        const float bottomRightCanvas = topRightCanvas + rightH * (cmd.isCanvasSpace ? 1.0F : roomZoomLevel);
 
         const float ndcLeft = (leftCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
         const float ndcRight = (rightCanvas / static_cast<float>(kCanvasWidth)) * 2.0F - 1.0F;
@@ -613,6 +623,7 @@ void IsoSpriteBatchGl::RenderCanvasHiRes(const PixelCanvas& sourceCanvas,
     glTexCoord2f(0.0F, 0.0F); glVertex3f(ndcLeft, ndcTop, 0.95F);
     glEnd();
 
+    glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glUseProgram(0U);
 }

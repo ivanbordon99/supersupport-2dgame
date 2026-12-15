@@ -791,9 +791,14 @@ MapRouteResult MapEngine::ComputeRoute(const PointInt startTile,
         static_cast<std::size_t>(kMapGridWidth) * kMapGridHeight;
     constexpr int kInfCost = std::numeric_limits<int>::max() / 4;
 
-    std::vector<int> gScore(kTotalCells, kInfCost);
-    std::vector<int> parentIdx(kTotalCells, -1);
-    std::vector<std::uint8_t> closedSet(kTotalCells, 0U);
+    // EN: Reuse scratch buffers across FindPath calls to avoid per-query heap allocations
+    // ES: Reutiliza buffers temporales entre llamadas a FindPath para evitar asignaciones en el heap
+    pathGScore_.assign(kTotalCells, kInfCost);
+    pathParentIdx_.assign(kTotalCells, -1);
+    pathClosedSet_.assign(kTotalCells, 0U);
+    auto& gScore = pathGScore_;
+    auto& parentIdx = pathParentIdx_;
+    auto& closedSet = pathClosedSet_;
 
     auto toIndex = [](const int posX, const int posY) noexcept -> int {
         return posY * kMapGridWidth + posX;

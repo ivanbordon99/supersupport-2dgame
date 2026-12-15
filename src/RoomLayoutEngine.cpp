@@ -193,7 +193,9 @@ bool RoomLayoutEngine::SaveRoomFile(const std::string_view filePath, const RoomP
         std::filesystem::create_directories(targetPath.parent_path(), fsError);
     }
 
-    std::ofstream outStream(targetPath, std::ios::trunc);
+    const std::filesystem::path tempPath(targetPath.string() + ".tmp");
+    const std::filesystem::path backupPath(targetPath.string() + ".bak");
+    std::ofstream outStream(tempPath, std::ios::trunc);
     if (!outStream.is_open()) {
         return false;
     }
@@ -262,16 +264,30 @@ bool RoomLayoutEngine::SaveRoomFile(const std::string_view filePath, const RoomP
     }
 
     outStream.flush();
-    return outStream.good();
+    const bool writeOk = outStream.good();
+    outStream.close();
+    if (!writeOk) {
+        std::filesystem::remove(tempPath, fsError);
+        return false;
+    }
+    // EN: Atomically rotate previous room layout to .bak before promoting .tmp
+    // ES: Rota atómicamente el diseño previo a .bak antes de promover el archivo .tmp
+    if (std::filesystem::exists(targetPath, fsError)) {
+        std::filesystem::rename(targetPath, backupPath, fsError);
+    }
+    std::filesystem::rename(tempPath, targetPath, fsError);
+    return !fsError;
 }
 
-bool RoomLayoutEngine::LoadRoomFile(const std::string_view filePath, RoomPlaceDefinition& outRoom) {
-    std::ifstream inStream{std::filesystem::path(filePath)};
+namespace {
+
+bool LoadRoomFileSingle(const std::filesystem::path& sourcePath, RoomPlaceDefinition& outRoom) {
+    std::ifstream inStream{sourcePath};
     if (!inStream.is_open()) {
         return false;
     }
 
-    RoomPlaceDefinition parsedRoom = CreatePresetRoom(CityLocationKind::PlayerHome);
+    RoomPlaceDefinition parsedRoom = RoomLayoutEngine::CreatePresetRoom(CityLocationKind::PlayerHome);
     std::string rawLine;
     bool parsedAnyField = false;
 
@@ -381,6 +397,19 @@ bool RoomLayoutEngine::LoadRoomFile(const std::string_view filePath, RoomPlaceDe
     }
     outRoom = std::move(parsedRoom);
     return true;
+}
+
+} // namespace
+
+bool RoomLayoutEngine::LoadRoomFile(const std::string_view filePath, RoomPlaceDefinition& outRoom) {
+    // EN: Try primary room file first, then fall back to .bak if missing or corrupted
+    // ES: Intenta cargar el archivo principal primero y recurre a .bak si falta o está corrupto
+    const std::filesystem::path primaryPath(filePath);
+    if (LoadRoomFileSingle(primaryPath, outRoom)) {
+        return true;
+    }
+    const std::filesystem::path backupPath(primaryPath.string() + ".bak");
+    return LoadRoomFileSingle(backupPath, outRoom);
 }
 
 void RoomLayoutEngine::EnsureDefaultRoomFilesExist() {

@@ -452,8 +452,14 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
     }
 
     if (game.GetScreenState() == GameScreenState::VisualDialogue) {
-        if (keyCode == KeyCode::Enter) {
+        if (keyCode == KeyCode::Enter || keyCode == KeyCode::Space) {
             game.AdvanceOrSkipDialogue();
+        } else if (keyCode == KeyCode::Digit1) {
+            game.SelectDialogueChoice(0);
+        } else if (keyCode == KeyCode::Digit2) {
+            game.SelectDialogueChoice(1);
+        } else if (keyCode == KeyCode::Digit3) {
+            game.SelectDialogueChoice(2);
         } else if (keyCode == KeyCode::Escape) {
             game.SkipEntireDialogue();
         }
@@ -567,6 +573,31 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
             case KeyCode::Digit4: game.SendQuickReply(QuickReplyKind::VerifyLocation); return;
             case KeyCode::Digit5: game.SendQuickReply(QuickReplyKind::Empathy); return;
             case KeyCode::Digit6: game.SendQuickReply(QuickReplyKind::Closing); return;
+            default: break;
+        }
+    }
+
+    if (IsIsoRoomScreenState(game.GetScreenState()) &&
+        !(game.GetScreenState() == GameScreenState::RoomBuilder &&
+          game.GetBuilderGridFocusedField() != SupportGame::BuilderGridInputField::None)) {
+        switch (keyCode) {
+            case KeyCode::ZoomIn:  game.AdjustHomeZoom(0.25F); return;
+            case KeyCode::ZoomOut: game.AdjustHomeZoom(-0.25F); return;
+            case KeyCode::RotateObject:
+                if (game.IsHomeEditMode()) {
+                    game.RotateHeldHomeObject();
+                }
+                return;
+            case KeyCode::LayerDown:
+                if (game.IsHomeEditMode()) {
+                    game.AdjustHeldHomeObjectLayer(-1);
+                }
+                return;
+            case KeyCode::LayerUp:
+                if (game.IsHomeEditMode()) {
+                    game.AdjustHeldHomeObjectLayer(1);
+                }
+                return;
             default: break;
         }
     }
@@ -745,13 +776,34 @@ int main(int argc, char* argv[]) {
                     game.EndPaintStroke();
                     game.EndEditToolStroke();
                 } else if (event.kind == InputEvent::Kind::MouseWheel) {
-                    if (IsIsoRoomScreenState(game.GetScreenState())) {
-                        game.AdjustHomeZoom(event.wheelDelta > 0 ? -0.25F : 0.25F);
-                    } else if (!game.HandleMapMouseWheel(event.canvasPos, event.wheelDelta)) {
-                        game.ScrollChat(event.wheelDelta);
+                    bool overFloatingUi = game.IsCheatConsoleOpen() || game.IsTopWindowModal();
+                    if (!overFloatingUi) {
+                        for (auto hitIter = activeHitBoxes.rbegin(); hitIter != activeHitBoxes.rend(); ++hitIter) {
+                            if (hitIter->targetKind == UiHitTargetKind::None ||
+                                hitIter->targetKind == UiHitTargetKind::HomeInteractObject ||
+                                hitIter->targetKind == UiHitTargetKind::HomeBuildApplyAt ||
+                                hitIter->targetKind == UiHitTargetKind::HomeEditPlaceAt) {
+                                continue;
+                            }
+                            if (hitIter->bounds.Contains(event.canvasPos.posX, event.canvasPos.posY)) {
+                                overFloatingUi = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!overFloatingUi) {
+                        if (IsIsoRoomScreenState(game.GetScreenState())) {
+                            game.AdjustHomeZoom(event.wheelDelta > 0 ? -0.25F : 0.25F);
+                        } else if (!game.HandleMapMouseWheel(event.canvasPos, event.wheelDelta)) {
+                            game.ScrollChat(event.wheelDelta);
+                        }
                     }
                 } else if (event.kind == InputEvent::Kind::KeyPressed) {
                     HandleKeyPress(game, event.keyCode);
+                } else if (event.kind == InputEvent::Kind::FileDrop) {
+                    if (IsIsoRoomScreenState(game.GetScreenState())) {
+                        (void)game.RegisterCustomSpriteFromPath(event.droppedFilePath);
+                    }
                 } else if (event.kind == InputEvent::Kind::TextInput) {
                     if (game.IsCheatConsoleOpen()) {
                         game.AppendCheatConsoleChar(event.typedChar);
@@ -760,30 +812,6 @@ int main(int argc, char* argv[]) {
                         game.AppendBuilderGridInputChar(event.typedChar);
                     } else if (game.GetScreenState() == GameScreenState::PressAnyKey) {
                         game.DismissPressAnyKey();
-                    } else if (game.GetScreenState() == GameScreenState::VisualDialogue) {
-                        if (event.typedChar == ' ') {
-                            game.AdvanceOrSkipDialogue();
-                        } else if (event.typedChar >= '1' && event.typedChar <= '3') {
-                            game.SelectDialogueChoice(event.typedChar - '1');
-                        }
-                    } else if (IsIsoRoomScreenState(game.GetScreenState()) &&
-                               (event.typedChar == '+' || event.typedChar == '=')) {
-                        game.AdjustHomeZoom(0.25F);
-                    } else if (IsIsoRoomScreenState(game.GetScreenState()) &&
-                               event.typedChar == '-') {
-                        game.AdjustHomeZoom(-0.25F);
-                    } else if (IsIsoRoomScreenState(game.GetScreenState()) &&
-                        game.IsHomeEditMode() &&
-                        (event.typedChar == 'r' || event.typedChar == 'R')) {
-                        game.RotateHeldHomeObject();
-                    } else if (IsIsoRoomScreenState(game.GetScreenState()) &&
-                               game.IsHomeEditMode() &&
-                               (event.typedChar == 'q' || event.typedChar == 'Q')) {
-                        game.AdjustHeldHomeObjectLayer(-1);
-                    } else if (IsIsoRoomScreenState(game.GetScreenState()) &&
-                               game.IsHomeEditMode() &&
-                               (event.typedChar == 'e' || event.typedChar == 'E')) {
-                        game.AdjustHeldHomeObjectLayer(1);
                     } else if (game.GetScreenState() == GameScreenState::LoGClockIn) {
                         game.AppendLoGCharacter(event.typedChar);
                     } else if (game.GetScreenState() == GameScreenState::PcDesktop) {
