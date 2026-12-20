@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 
 namespace PixelDesk {
@@ -47,15 +48,17 @@ void main() {
 }
 )GLSL";
 
-// EN: Analytical texel-aware AA shader with premultiplied alpha for crisp, non-blurry atlas sprites
-// ES: Shader analítico texel-aware AA con alfa premultiplicado para sprites nítidos sin borrosidad
+// EN: Paper Doll LUT-enabled atlas shader with premultiplied alpha and GL_NEAREST crispness
+// ES: Shader de atlas con LUT Paper Doll, alfa premultiplicado y nitidez GL_NEAREST
 const char* kAtlasSpriteVertexShader = R"GLSL(
 #version 120
 varying vec2 fragTexelCoord;
+varying vec2 fragLocalUv;
 varying vec4 fragTintColor;
 uniform vec2 uniformAtlasSize;
 void main() {
     fragTexelCoord = gl_MultiTexCoord0.xy * uniformAtlasSize;
+    fragLocalUv = gl_MultiTexCoord1.xy;
     fragTintColor = gl_Color;
     gl_Position = gl_Vertex;
 }
@@ -64,25 +67,150 @@ void main() {
 const char* kAtlasSpriteFragmentShader = R"GLSL(
 #version 120
 uniform sampler2D uniformAtlasTex;
+uniform sampler2D uniformPaperDollLutTex;
 uniform vec2 uniformAtlasSize;
+uniform int uniformPaperDollMode;
+uniform float uniformLutRowA;
+uniform float uniformLutRowB;
+uniform float uniformSplitV;
+uniform float uniformShoeSplitV;
 varying vec2 fragTexelCoord;
+varying vec2 fragLocalUv;
 varying vec4 fragTintColor;
+
 void main() {
-    vec2 texelDeriv = max(fwidth(fragTexelCoord), vec2(0.0001));
-    float maxDeriv = max(texelDeriv.x, texelDeriv.y);
-    vec2 sampleTexel = fragTexelCoord;
-    if (maxDeriv < 1.0) {
-        vec2 nearestEdge = floor(fragTexelCoord + 0.5);
-        vec2 distToEdge = fragTexelCoord - nearestEdge;
-        sampleTexel = nearestEdge + clamp(distToEdge / texelDeriv, -0.5, 0.5);
-    }
-    vec4 sampledPremul = texture2D(uniformAtlasTex, sampleTexel / uniformAtlasSize);
+    vec4 sampledPremul = texture2D(uniformAtlasTex, fragTexelCoord / uniformAtlasSize);
     if (sampledPremul.a <= 0.004) {
         discard;
     }
-    gl_FragColor = vec4(sampledPremul.rgb * fragTintColor.rgb, sampledPremul.a) * fragTintColor.a;
+    if (uniformPaperDollMode == 0) {
+        gl_FragColor = vec4(sampledPremul.rgb * fragTintColor.rgb, sampledPremul.a) * fragTintColor.a;
+        return;
+    }
+
+    vec3 rgb = sampledPremul.rgb / sampledPremul.a;
+    float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+    vec3 outRgb = rgb;
+
+    if (uniformPaperDollMode == 1) {
+        // EN: Body layer (mask covered upper sleeves & optional trouser toe-cutoff for suit/blazer)
+        // ES: Capa cuerpo (oculta mangas cubiertas y recorte opcional bajo pantalón en traje/blazer)
+        if (fragLocalUv.y >= uniformSplitV || (uniformSplitV < 0.99 && fragLocalUv.y >= 0.36 && fragLocalUv.y <= 0.50)) {
+            discard;
+        }
+        if (rgb.b > rgb.r + 0.14 && rgb.b > rgb.g + 0.08) {
+            outRgb = texture2D(uniformPaperDollLutTex, vec2(clamp(lum, 0.02, 0.98), uniformLutRowB)).rgb;
+        } else if (rgb.r > 0.94 && rgb.g > 0.94 && rgb.b > 0.94) {
+            outRgb = rgb;
+        } else if (rgb.r > 0.41) {
+            outRgb = texture2D(uniformPaperDollLutTex, vec2(clamp(lum, 0.02, 0.98), uniformLutRowA)).rgb;
+        }
+    } else if (uniformPaperDollMode == 2) {
+        // EN: Outfit layer using exact anatomical alpha-encoded zones (255=Top, 254=Pants, 253=Neutral/Shoes)
+        // ES: Capa ropa usando zonas anatómicas exactas en alfa (255=Prenda, 254=Pantalón, 253=Neutro/Zapatos)
+        float alphaTag = floor(sampledPremul.a * 255.0 + 0.5);
+        if (alphaTag > 254.5) {
+            outRgb = texture2D(uniformPaperDollLutTex, vec2(clamp(lum, 0.02, 0.98), uniformLutRowA)).rgb;
+        } else if (alphaTag > 253.5) {
+            outRgb = texture2D(uniformPaperDollLutTex, vec2(clamp(lum + 0.20, 0.02, 0.98), uniformLutRowB)).rgb;
+        }
+        gl_FragColor = vec4(outRgb * fragTintColor.rgb, 1.0) * fragTintColor.a;
+        return;
+    } else if (uniformPaperDollMode == 3) {
+        // EN: Hair layer (LUT color ramp preserving dark outlines)
+        // ES: Capa pelo (rampa de color LUT preservando contornos oscuros)
+        if (lum >= 0.27) {
+            outRgb = texture2D(uniformPaperDollLutTex, vec2(clamp(lum, 0.02, 0.98), uniformLutRowA)).rgb;
+        }
+    }
+
+    gl_FragColor = vec4(outRgb * sampledPremul.a * fragTintColor.rgb, sampledPremul.a) * fragTintColor.a;
 }
 )GLSL";
+
+// EN: Build 256x32 GL_NEAREST Paper Doll LUT texture (Skin 0..4, Eye 5..9, Hair 10..15, Top 16..21, Pants 22..26)
+// ES: Construye textura LUT 256x32 GL_NEAREST Paper Doll (Piel 0..4, Ojos 5..9, Pelo 10..15, Ropa 16..21, Pantalón 22..26)
+[[nodiscard]] std::vector<std::uint8_t> BuildPaperDollLutBytes() {
+    constexpr int kLutW = 256;
+    constexpr int kLutH = 32;
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(kLutW * kLutH * 4), 255U);
+
+    struct RampStops {
+        ColorRGBA shadow;
+        ColorRGBA mid;
+        ColorRGBA highlight;
+    };
+    static constexpr std::array<RampStops, 27> kRamps = {{
+        // 0..4: Skin tones (warm shadow -> mid -> highlight)
+        {{164, 112, 92, 255}, {252, 214, 186, 255}, {255, 238, 224, 255}},
+        {{148, 92, 72, 255},  {240, 188, 146, 255}, {255, 222, 192, 255}},
+        {{124, 72, 48, 255},  {210, 148, 102, 255}, {238, 184, 140, 255}},
+        {{98, 52, 34, 255},   {172, 110, 68, 255},  {206, 144, 102, 255}},
+        {{64, 34, 22, 255},   {118, 68, 42, 255},   {152, 96, 66, 255}},
+        // 5..9: Eye iris colors
+        {{36, 20, 12, 255},   {72, 44, 28, 255},    {124, 82, 54, 255}},
+        {{20, 68, 142, 255},  {48, 148, 240, 255},  {124, 206, 255, 255}},
+        {{18, 86, 48, 255},   {48, 178, 108, 255},  {118, 230, 162, 255}},
+        {{88, 56, 18, 255},   {176, 124, 46, 255},  {224, 178, 86, 255}},
+        {{62, 74, 88, 255},   {132, 148, 168, 255}, {192, 206, 222, 255}},
+        // 10..15: Hair colors
+        {{18, 20, 26, 255},   {42, 44, 54, 255},    {82, 86, 104, 255}},
+        {{58, 30, 18, 255},   {118, 68, 40, 255},   {168, 108, 68, 255}},
+        {{148, 104, 28, 255}, {234, 186, 76, 255},  {255, 228, 134, 255}},
+        {{114, 34, 22, 255},  {198, 72, 44, 255},   {242, 122, 82, 255}},
+        {{24, 72, 142, 255},  {52, 140, 224, 255},  {118, 198, 255, 255}},
+        {{138, 146, 162, 255},{224, 230, 240, 255}, {252, 254, 255, 255}},
+        // 16..21: Outfit top colors
+        {{24, 68, 138, 255},  {54, 134, 220, 255},  {112, 186, 255, 255}},
+        {{124, 28, 36, 255},  {214, 62, 72, 255},   {250, 124, 132, 255}},
+        {{22, 92, 54, 255},   {52, 174, 106, 255},  {112, 226, 158, 255}},
+        {{76, 40, 136, 255},  {146, 90, 218, 255},  {196, 152, 255, 255}},
+        {{138, 68, 16, 255},  {234, 134, 38, 255},  {255, 186, 96, 255}},
+        {{58, 66, 80, 255},   {116, 130, 150, 255}, {176, 190, 210, 255}},
+        // 22..26: Pants colors
+        {{28, 48, 92, 255},   {58, 96, 162, 255},   {104, 148, 214, 255}},
+        {{20, 22, 30, 255},   {42, 46, 58, 255},    {78, 84, 102, 255}},
+        {{124, 104, 76, 255}, {204, 180, 140, 255}, {238, 218, 180, 255}},
+        {{20, 34, 68, 255},   {42, 68, 118, 255},   {78, 112, 172, 255}},
+        {{58, 64, 76, 255},   {110, 118, 134, 255}, {162, 172, 190, 255}},
+    }};
+
+    auto lerpByte = [](const std::uint8_t a, const std::uint8_t b, const float t) noexcept -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::clamp(static_cast<int>(
+            std::round(static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t)), 0, 255));
+    };
+
+    for (int row = 0; row < static_cast<int>(kRamps.size()); ++row) {
+        const RampStops& ramp = kRamps[static_cast<std::size_t>(row)];
+        for (int col = 0; col < kLutW; ++col) {
+            const float normL = static_cast<float>(col) / 255.0F;
+            ColorRGBA outCol{};
+            if (normL < 0.68F) {
+                const float t = normL / 0.68F;
+                outCol = ColorRGBA{
+                    lerpByte(ramp.shadow.red, ramp.mid.red, t),
+                    lerpByte(ramp.shadow.green, ramp.mid.green, t),
+                    lerpByte(ramp.shadow.blue, ramp.mid.blue, t),
+                    255U
+                };
+            } else {
+                const float t = (normL - 0.68F) / 0.32F;
+                outCol = ColorRGBA{
+                    lerpByte(ramp.mid.red, ramp.highlight.red, t),
+                    lerpByte(ramp.mid.green, ramp.highlight.green, t),
+                    lerpByte(ramp.mid.blue, ramp.highlight.blue, t),
+                    255U
+                };
+            }
+            const std::size_t off = static_cast<std::size_t>((row * kLutW + col) * 4);
+            bytes[off + 0U] = outCol.red;
+            bytes[off + 1U] = outCol.green;
+            bytes[off + 2U] = outCol.blue;
+            bytes[off + 3U] = 255U;
+        }
+    }
+    return bytes;
+}
 
 [[nodiscard]] GLuint CompileGlShader(const GLenum shaderType, const char* sourceCode) {
     const GLuint shaderObj = glCreateShader(shaderType);
@@ -280,13 +408,28 @@ bool IsoSpriteBatchGl::InitializeGl() {
         } else {
             atlasUniformTexLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformAtlasTex");
             atlasUniformSizeLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformAtlasSize");
+            atlasUniformLutTexLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformPaperDollLutTex");
+            atlasUniformDollModeLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformPaperDollMode");
+            atlasUniformLutRowALoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformLutRowA");
+            atlasUniformLutRowBLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformLutRowB");
+            atlasUniformSplitVLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformSplitV");
+            atlasUniformShoeSplitVLoc_ = glGetUniformLocation(atlasShaderProgram_, "uniformShoeSplitV");
         }
     }
 
+    const std::vector<std::uint8_t> lutBytes = BuildPaperDollLutBytes();
+    glGenTextures(1, &paperDollLutTextureId_);
+    glBindTexture(GL_TEXTURE_2D, paperDollLutTextureId_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, lutBytes.data());
+
     glGenTextures(1, &roomTextureId_);
     glBindTexture(GL_TEXTURE_2D, roomTextureId_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -303,6 +446,10 @@ void IsoSpriteBatchGl::ShutdownGl() {
     if (roomTextureId_ != 0U) {
         glDeleteTextures(1, &roomTextureId_);
         roomTextureId_ = 0U;
+    }
+    if (paperDollLutTextureId_ != 0U) {
+        glDeleteTextures(1, &paperDollLutTextureId_);
+        paperDollLutTextureId_ = 0U;
     }
     if (atlasShaderProgram_ != 0U) {
         glDeleteProgram(atlasShaderProgram_);
@@ -420,8 +567,8 @@ bool IsoSpriteBatchGl::BuildSpriteAtlas(const std::span<const PixelImage* const>
         glGenTextures(1, &atlasTextureId_);
     }
     glBindTexture(GL_TEXTURE_2D, atlasTextureId_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
@@ -447,13 +594,17 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
     const float invAtlasW = 1.0F / static_cast<float>(atlasWidth_);
     const float invAtlasH = 1.0F / static_cast<float>(atlasHeight_);
 
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, paperDollLutTextureId_);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlasTextureId_);
     if (atlasShaderProgram_ != 0U) {
         glUseProgram(atlasShaderProgram_);
         glUniform1i(atlasUniformTexLoc_, 0);
+        glUniform1i(atlasUniformLutTexLoc_, 1);
         glUniform2f(atlasUniformSizeLoc_,
                     static_cast<float>(atlasWidth_), static_cast<float>(atlasHeight_));
+        glUniform1i(atlasUniformDollModeLoc_, 0);
     }
 
     glEnable(GL_BLEND);
@@ -466,7 +617,45 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
         glDepthMask(GL_TRUE);
     }
 
-    glBegin(GL_QUADS);
+    int activeDollMode = 0;
+    std::uint8_t activeRowA = 255U;
+    std::uint8_t activeRowB = 255U;
+    float activeSplitV = -1.0F;
+    float activeShoeSplitV = -1.0F;
+    bool batchStarted = false;
+
+    auto ensureBatchState = [&](const GpuAtlasQuadCmd& cmd) {
+        const int reqMode = static_cast<int>(cmd.paperDollLayer);
+        const bool sameState = batchStarted &&
+            (reqMode == activeDollMode) &&
+            (reqMode == 0 || (cmd.lutRowPrimary == activeRowA &&
+                              cmd.lutRowSecondary == activeRowB &&
+                              cmd.lutSplitV == activeSplitV &&
+                              cmd.lutShoeSplitV == activeShoeSplitV));
+        if (sameState) {
+            return;
+        }
+        if (batchStarted) {
+            glEnd();
+        }
+        if (atlasShaderProgram_ != 0U) {
+            glUniform1i(atlasUniformDollModeLoc_, reqMode);
+            if (reqMode > 0) {
+                glUniform1f(atlasUniformLutRowALoc_, (static_cast<float>(cmd.lutRowPrimary) + 0.5F) / 32.0F);
+                glUniform1f(atlasUniformLutRowBLoc_, (static_cast<float>(cmd.lutRowSecondary) + 0.5F) / 32.0F);
+                glUniform1f(atlasUniformSplitVLoc_, cmd.lutSplitV);
+                glUniform1f(atlasUniformShoeSplitVLoc_, cmd.lutShoeSplitV);
+            }
+        }
+        activeDollMode = reqMode;
+        activeRowA = cmd.lutRowPrimary;
+        activeRowB = cmd.lutRowSecondary;
+        activeSplitV = cmd.lutSplitV;
+        activeShoeSplitV = cmd.lutShoeSplitV;
+        glBegin(GL_QUADS);
+        batchStarted = true;
+    };
+
     for (const GpuAtlasQuadCmd& cmd : quads) {
         if (cmd.isCanvasSpace != renderCanvasSpaceOnly) {
             continue;
@@ -478,6 +667,8 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
         if (!region.valid) {
             continue;
         }
+
+        ensureBatchState(cmd);
 
         const float rightH = (cmd.rightHeightLogical > 0.0F) ? cmd.rightHeightLogical : cmd.heightLogical;
         const float leftCanvas = cmd.isCanvasSpace
@@ -508,12 +699,14 @@ void IsoSpriteBatchGl::RenderAtlasBatch(const std::span<const GpuAtlasQuadCmd> q
                   static_cast<float>(cmd.tint.green) / 255.0F,
                   static_cast<float>(cmd.tint.blue) / 255.0F,
                   static_cast<float>(cmd.tint.alpha) / 255.0F);
-        glTexCoord2f(uvLeft, uvBottom);  glVertex3f(ndcLeft, ndcBottomLeft, cmd.leftNdcZ);
-        glTexCoord2f(uvRight, uvBottom); glVertex3f(ndcRight, ndcBottomRight, cmd.rightNdcZ);
-        glTexCoord2f(uvRight, uvTop);    glVertex3f(ndcRight, ndcTopRight, cmd.rightNdcZ);
-        glTexCoord2f(uvLeft, uvTop);     glVertex3f(ndcLeft, ndcTopLeft, cmd.leftNdcZ);
+        glMultiTexCoord2f(GL_TEXTURE0, uvLeft, uvBottom);  glMultiTexCoord2f(GL_TEXTURE1, 0.0F, 1.0F); glVertex3f(ndcLeft, ndcBottomLeft, cmd.leftNdcZ);
+        glMultiTexCoord2f(GL_TEXTURE0, uvRight, uvBottom); glMultiTexCoord2f(GL_TEXTURE1, 1.0F, 1.0F); glVertex3f(ndcRight, ndcBottomRight, cmd.rightNdcZ);
+        glMultiTexCoord2f(GL_TEXTURE0, uvRight, uvTop);    glMultiTexCoord2f(GL_TEXTURE1, 1.0F, 0.0F); glVertex3f(ndcRight, ndcTopRight, cmd.rightNdcZ);
+        glMultiTexCoord2f(GL_TEXTURE0, uvLeft, uvTop);     glMultiTexCoord2f(GL_TEXTURE1, 0.0F, 0.0F); glVertex3f(ndcLeft, ndcTopLeft, cmd.leftNdcZ);
     }
-    glEnd();
+    if (batchStarted) {
+        glEnd();
+    }
 
     glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
     glDisable(GL_DEPTH_TEST);

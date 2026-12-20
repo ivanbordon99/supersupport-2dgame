@@ -720,6 +720,7 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 const bool isControlHeld = (xEvent.xkey.state & ControlMask) != 0;
                 const bool isShiftHeld = (xEvent.xkey.state & ShiftMask) != 0;
                 KeyCode translatedCode = TranslateKeySym(keySym);
+                const KeySym rawKeySym = XLookupKeysym(&xEvent.xkey, 0);
                 if (isControlHeld && keySym == XK_F2) {
                     translatedCode = KeyCode::ToggleCheatConsole;
                 } else if (isControlHeld && (keySym == XK_z || keySym == XK_Z)) {
@@ -732,10 +733,17 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                     translatedCode = KeyCode::Paste;
                 } else if (isControlHeld && (keySym == XK_d || keySym == XK_D)) {
                     translatedCode = KeyCode::Duplicate;
+                } else if (isControlHeld && (keySym == XK_5 || keySym == XK_KP_5 ||
+                                             rawKeySym == XK_5 || rawKeySym == XK_KP_5)) {
+                    translatedCode = KeyCode::ToggleObjectBoundsOverlay;
                 } else if (keySym == XK_Delete) {
                     translatedCode = KeyCode::Delete;
                 } else if (!isControlHeld && (keySym == XK_r || keySym == XK_R)) {
                     translatedCode = KeyCode::RotateObject;
+                } else if (!isControlHeld && (keySym == XK_m || keySym == XK_M)) {
+                    translatedCode = KeyCode::ToolMove;
+                } else if (!isControlHeld && (keySym == XK_h || keySym == XK_H)) {
+                    translatedCode = KeyCode::ToolPan;
                 } else if (!isControlHeld && (keySym == XK_q || keySym == XK_Q)) {
                     translatedCode = KeyCode::LayerDown;
                 } else if (!isControlHeld && (keySym == XK_e || keySym == XK_E)) {
@@ -776,7 +784,10 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
                           const CityMapOverlayState* cityMapOverlay,
                           const int roomCenterOffsetX,
                           const std::span<const GpuAtlasQuadCmd> gpuAtlasQuads,
-                          const std::span<const PixelImage* const> atlasSourceSprites) {
+                          const std::span<const PixelImage* const> atlasSourceSprites,
+                          const bool forceAtlasRebuild,
+                          const int roomCenterOffsetY,
+                          const int roomClipLeftPx) {
     // EN: Clear full window including letterbox margins, then blit native buffer responsively
     // ES: Limpia toda la ventana y proyecta el lienzo nativo de forma responsiva con GL_NEAREST
     glViewport(0, 0, std::max(1, currentWidth_), std::max(1, currentHeight_));
@@ -788,35 +799,51 @@ void WindowX11GL::Present(const PixelCanvas& canvas,
 
     const bool useGpuHome = (homeRoomHiRes != nullptr && native_->isoSpriteBatch.IsGlReady());
     if (useGpuHome) {
-        // EN: Render void checkerboard background with 1 tiled quad, then Hi-Res room via AA shader
-        // ES: Renderiza el fondo ajedrezado con 1 quad repetido y luego la habitación Hi-Res con shader AA
-        constexpr float kCheckerTileSizePx = 16.0F;
-        const float tileRepeatU = static_cast<float>(kCanvasWidth) / kCheckerTileSizePx;
-        const float tileRepeatV = static_cast<float>(kCanvasHeight) / kCheckerTileSizePx;
+        // EN: Render architectural sky-and-ground studio gradient backdrop, then Hi-Res room via AA shader
+        // ES: Renderiza el fondo arquitectónico de cielo y suelo con degradado y luego la habitación Hi-Res
         glDisable(GL_DEPTH_TEST);
-        glEnable(GL_TEXTURE_2D);
-        glBindTexture(GL_TEXTURE_2D, native_->checkerboardTextureId_);
-        glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        glDisable(GL_TEXTURE_2D);
+        constexpr float kHorizonNdcY = 0.16F;
         glBegin(GL_QUADS);
-        glTexCoord2f(0.0F, tileRepeatV);        glVertex2f(-1.0F, -1.0F);
-        glTexCoord2f(tileRepeatU, tileRepeatV); glVertex2f(1.0F, -1.0F);
-        glTexCoord2f(tileRepeatU, 0.0F);        glVertex2f(1.0F, 1.0F);
-        glTexCoord2f(0.0F, 0.0F);               glVertex2f(-1.0F, 1.0F);
+        // Sky gradient (top clear sky blue -> pale horizon mist)
+        glColor3f(0.557F, 0.769F, 0.933F); glVertex2f(-1.0F, 1.0F);
+        glColor3f(0.557F, 0.769F, 0.933F); glVertex2f(1.0F, 1.0F);
+        glColor3f(0.855F, 0.925F, 0.973F); glVertex2f(1.0F, kHorizonNdcY);
+        glColor3f(0.855F, 0.925F, 0.973F); glVertex2f(-1.0F, kHorizonNdcY);
+        // Ground gradient (pale sage horizon -> warm muted studio ground)
+        glColor3f(0.800F, 0.831F, 0.753F); glVertex2f(-1.0F, kHorizonNdcY);
+        glColor3f(0.800F, 0.831F, 0.753F); glVertex2f(1.0F, kHorizonNdcY);
+        glColor3f(0.682F, 0.722F, 0.635F); glVertex2f(1.0F, -1.0F);
+        glColor3f(0.682F, 0.722F, 0.635F); glVertex2f(-1.0F, -1.0F);
         glEnd();
+        glEnable(GL_TEXTURE_2D);
+        glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+
+        if (roomClipLeftPx > 0) {
+            const int scissorX = responsiveViewport.posX +
+                (roomClipLeftPx * responsiveViewport.width) / kCanvasWidth;
+            const int scissorW = std::max(1, responsiveViewport.posX + responsiveViewport.width - scissorX);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(scissorX, responsiveViewport.posY, scissorW, responsiveViewport.height);
+        }
 
         native_->isoSpriteBatch.RenderCanvasHiRes(
             *homeRoomHiRes, responsiveViewport, homeZoomLevel,
-            kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140);
+            kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140 + roomCenterOffsetY);
 
         if (!gpuAtlasQuads.empty()) {
-            if (!native_->isoSpriteBatch.IsAtlasReady() && !atlasSourceSprites.empty()) {
+            if ((!native_->isoSpriteBatch.IsAtlasReady() || forceAtlasRebuild) && !atlasSourceSprites.empty()) {
                 (void)native_->isoSpriteBatch.BuildSpriteAtlas(atlasSourceSprites);
             }
             if (native_->isoSpriteBatch.IsAtlasReady()) {
                 native_->isoSpriteBatch.RenderAtlasBatch(
                     gpuAtlasQuads, homeZoomLevel,
-                    kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140);
+                    kHomeRoomOriginX + 140 + roomCenterOffsetX, kHomeRoomOriginY + 140 + roomCenterOffsetY);
             }
+        }
+
+        if (roomClipLeftPx > 0) {
+            glDisable(GL_SCISSOR_TEST);
         }
 
         glEnable(GL_BLEND);

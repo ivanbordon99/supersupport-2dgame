@@ -1483,6 +1483,7 @@ void DrawCustomTileFloorGrid(
                     break;
                 }
                 case TileFloorKind::EmptyVoid:
+                default:
                     break;
             }
 
@@ -1591,6 +1592,8 @@ void DrawIsoWallSegment(PixelCanvas& canvas, const int roomOriginX, const int ro
                     ? shiftTone(52, 62, 108)
                     : shiftTone(40, 48, 88);
             }
+            default:
+                break;
         }
         return shiftTone(230, 222, 206);
     };
@@ -1846,6 +1849,11 @@ void DrawCustomCharacter(PixelCanvas& canvas, const int footCenterX, const int f
         ColorRGBA{196, 174, 136, 255}, ColorRGBA{32, 52, 92, 255},
         ColorRGBA{92, 98, 112, 255}
     }};
+    static constexpr std::array<ColorRGBA, 5> kEyePalette = {{
+        ColorRGBA{48, 30, 20, 255},    ColorRGBA{44, 134, 214, 255},
+        ColorRGBA{46, 156, 94, 255},   ColorRGBA{146, 102, 42, 255},
+        ColorRGBA{112, 126, 144, 255}
+    }};
 
     const ColorRGBA skinBase = kSkinPalette[static_cast<std::size_t>(std::clamp(appearance.skinTone, 0, 4))];
     const ColorRGBA skinShade{
@@ -1867,7 +1875,7 @@ void DrawCustomCharacter(PixelCanvas& canvas, const int footCenterX, const int f
     };
     const ColorRGBA pantsBase = kPantsPalette[static_cast<std::size_t>(std::clamp(appearance.pantsColor, 0, 4))];
     const ColorRGBA shoeColor{28, 30, 36, 255};
-    const ColorRGBA eyeColor{22, 26, 38, 255};
+    const ColorRGBA eyeColor = kEyePalette[static_cast<std::size_t>(std::clamp(appearance.eyeColor, 0, 4))];
 
     auto plot = [&](const int localX, const int localY, const ColorRGBA col) {
         canvas.FillRect(RectInt{
@@ -2169,7 +2177,7 @@ void DrawBuilderIcon12(PixelCanvas& canvas, const int originPosX, const int orig
     // EN: 12x12 pixel-art icon bitmaps ('#' = ink, 'A'/'B'/'C' = accent tones, '.' = transparent)
     // ES: Mapas de bits pixel-art 12x12 ('#' = tinta, 'A'/'B'/'C' = acentos, '.' = transparente)
     using IconBitmap12 = std::array<const char*, 12>;
-    static constexpr std::array<IconBitmap12, 17> kIconBitmaps = {{
+    static constexpr std::array<IconBitmap12, 18> kIconBitmaps = {{
         // 0: MoveArrows (4-way directional arrows)
         {{
             ".....##.....",
@@ -2423,6 +2431,21 @@ void DrawBuilderIcon12(PixelCanvas& canvas, const int originPosX, const int orig
             "AAA.........",
             "AA..........",
             "............",
+            "............"
+        }},
+        // 17: PanHand (open hand for dragging/panning view)
+        {{
+            "....##.##...",
+            "..#.##.##.#.",
+            "..#.##.##.#.",
+            "..#.##.##.#.",
+            "..#########.",
+            "###.#######.",
+            "###.#######.",
+            ".##########.",
+            "..########..",
+            "...######...",
+            "...######...",
             "............"
         }}
     }};

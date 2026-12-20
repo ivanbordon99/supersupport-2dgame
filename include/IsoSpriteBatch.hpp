@@ -37,6 +37,11 @@ struct GpuAtlasQuadCmd {
     float leftNdcZ{0.5F};
     float rightNdcZ{0.5F};
     bool isCanvasSpace{false};
+    std::uint8_t paperDollLayer{0};  // 0=Normal, 1=Body(Skin+Eye), 2=Outfit(Top+Pants), 3=Hair
+    std::uint8_t lutRowPrimary{0};   // Skin / Top / Hair LUT row
+    std::uint8_t lutRowSecondary{0}; // Eye / Pants LUT row
+    float lutSplitV{0.60F};          // Waist split (0..1) or Body toe-cutoff (0..1)
+    float lutShoeSplitV{0.83F};      // Shoe/outline cutoff (0..1)
 };
 
 // EN: Compact 32-byte GPU instance payload for instanced isometric sprite rendering
@@ -159,6 +164,7 @@ private:
     unsigned int atlasFragmentShader_{0U};
     unsigned int roomTextureId_{0U};
     unsigned int atlasTextureId_{0U};
+    unsigned int paperDollLutTextureId_{0U};
     int roomTexWidth_{0};
     int roomTexHeight_{0};
     int atlasWidth_{0};
@@ -168,6 +174,12 @@ private:
     int roomUniformTexLoc_{-1};
     int atlasUniformTexLoc_{-1};
     int atlasUniformSizeLoc_{-1};
+    int atlasUniformLutTexLoc_{-1};
+    int atlasUniformDollModeLoc_{-1};
+    int atlasUniformLutRowALoc_{-1};
+    int atlasUniformLutRowBLoc_{-1};
+    int atlasUniformSplitVLoc_{-1};
+    int atlasUniformShoeSplitVLoc_{-1};
     std::uint64_t lastRoomCanvasHash_{0ULL};
     std::vector<AtlasSpriteRegion> atlasRegions_;
     std::vector<std::uint8_t> premulScratchBytes_;

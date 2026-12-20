@@ -40,12 +40,44 @@ public:
         return atlasSourceSprites_;
     }
     [[nodiscard]] std::span<const GpuAtlasQuadCmd> GetGpuAtlasQuads() const noexcept { return gpuAtlasQuads_; }
+    [[nodiscard]] bool ConsumeAtlasDirtyFlag() const noexcept {
+        const bool wasDirty = atlasDirty_;
+        atlasDirty_ = false;
+        return wasDirty;
+    }
 
 private:
+    void EnsureCustomCharacterFrames(const CharacterAppearance& appearance) const;
+
     PixelImage logoImage_;
     PixelImage lauraImage_;
     PixelImage kevinImage_;
     PixelImage sergiImage_;
+    PixelImage mirthaImage_;
+    std::array<PixelImage, 16> playerWalkFrames_;
+    int homeWallpaperAtlasBaseId_{26};
+    int homeWallPropAtlasBaseId_{40};
+    int homeFireplaceVAtlasId_{47};
+    int homeArchInteriorAtlasBaseId_{48};
+    int homeArchExteriorAtlasBaseId_{63};
+    int homeFloorAtlasBaseId_{46};
+    int playerWalkAtlasBaseId_{-1};
+    std::array<PixelImage, 4> playerIdleFrames_;
+    int playerIdleAtlasBaseId_{-1};
+    std::array<PixelImage, 16> customBodyFrames_;
+    int customBodyAtlasBaseId_{-1};
+    std::array<std::array<PixelImage, 16>, 4> customHairFrames_;
+    std::array<int, 4> customHairAtlasBaseIds_{{-1, -1, -1, -1}};
+    std::array<std::array<PixelImage, 16>, 3> customOutfitFrames_;
+    std::array<int, 3> customOutfitAtlasBaseIds_{{-1, -1, -1}};
+    std::array<std::array<PixelImage, 16>, 3> customUnifiedOutfitFrames_;
+    mutable std::array<PixelImage, 16> customPlayerWalkFrames_;
+    int customWalkAtlasBaseId_{-1};
+    mutable std::array<PixelImage, 4> customPlayerIdleFrames_;
+    int customIdleAtlasBaseId_{-1};
+    mutable CharacterAppearance cachedCustomAppearance_{};
+    mutable bool hasCachedCustomAppearance_{false};
+    mutable bool atlasDirty_{false};
     PixelImage titleBgImage_;
     PixelImage pressStartBgImage_;
     PixelImage cleanLogoImage_;
@@ -83,14 +115,19 @@ private:
     std::array<float, 4> homePlantFootNormX_{0.5F, 0.5F, 0.5F, 0.5F};
     PixelImage homeWallPanelU_;
     PixelImage homeWallPanelV_;
-    std::array<PixelImage, 5> homeWallpaperPanels_;
+    std::array<PixelImage, kWallpaperStyleCount - 1U> homeWallpaperPanels_;
+    std::array<PixelImage, kWallpaperStyleCount> homeWallpaperThumbSprites_;
     PixelImage homeWallWindowOverlay_;
     PixelImage homeWallDoorOverlay_;
+    std::array<PixelImage, 7U> homeWallPropOverlays_;
+    std::array<PixelImage, 7U> homeWallPropThumbs_;
+    PixelImage homeFireplaceV_;
     std::array<PixelImage, kWallpaperStyleCount> homeWallArchInterior_;
     std::array<PixelImage, kWallpaperStyleCount> homeWallArchExterior_;
     PixelImage homeWallColumnImg_;
     PixelImage homeWallColumnBrickImg_;
     std::array<PixelImage, kTileFloorKindCount - 1U> homeFloorTileSprites_;
+    std::array<PixelImage, 15U> homeFloorThumbSprites_;
     std::array<PixelImage, 6> homeObjectThumbs_;
     std::array<PixelImage, 6> cityCarSprites_;
     std::array<PixelImage, 3> flagEnFrames_;

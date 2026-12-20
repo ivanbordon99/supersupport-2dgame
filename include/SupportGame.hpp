@@ -146,17 +146,36 @@ public:
     }
     [[nodiscard]] bool IsBuilderGridVisible() const noexcept { return builderGridVisible_; }
     void ToggleBuilderGridVisible() noexcept { builderGridVisible_ = !builderGridVisible_; }
-    // EN: Horizontal pixel offset of the isometric room stage depending on active builder/drawer panels
-    // ES: Desplazamiento horizontal en píxeles de la escena isométrica según los paneles activos
+    [[nodiscard]] bool IsObjectBoundsOverlayVisible() const noexcept { return showObjectBoundsOverlay_; }
+    void ToggleObjectBoundsOverlay();
+    // EN: Horizontal/vertical pixel offset of the isometric room stage depending on active panels and pan
+    // ES: Desplazamiento horizontal/vertical en píxeles de la escena isométrica según paneles y paneo
     [[nodiscard]] int GetHomeRoomStageShiftX() const noexcept {
         if (screenState_ == GameScreenState::RoomBuilder) {
-            return 88;
+            return 88 + homePanOffsetX_;
         }
         if (IsIsoRoomScreenState(screenState_) &&
-            (isHomeObjectsDrawerOpen_ || isHomeEditMode_ || isHomeBuildMode_)) {
-            return -90;
+            (isHomeEditMode_ || isHomeBuildMode_)) {
+            return 89 + homePanOffsetX_;
+        }
+        if (IsIsoRoomScreenState(screenState_) && isHomeObjectsDrawerOpen_) {
+            return -90 + homePanOffsetX_;
+        }
+        if (IsIsoRoomScreenState(screenState_)) {
+            return homePanOffsetX_;
         }
         return 0;
+    }
+    [[nodiscard]] int GetHomeRoomStageShiftY() const noexcept {
+        return IsIsoRoomScreenState(screenState_) ? homePanOffsetY_ : 0;
+    }
+    void PanHomeStage(const int deltaX, const int deltaY) noexcept {
+        homePanOffsetX_ = std::clamp(homePanOffsetX_ + deltaX, -220, 220);
+        homePanOffsetY_ = std::clamp(homePanOffsetY_ + deltaY, -140, 140);
+    }
+    void ResetHomeStagePan() noexcept {
+        homePanOffsetX_ = 0;
+        homePanOffsetY_ = 0;
     }
     // EN: Shared hit-target dispatcher for Place Builder and in-game Room Builder controls
     // ES: Despachador compartido de hit-targets para el Place Builder y el constructor en juego
@@ -185,8 +204,21 @@ public:
     void AdjustHeldHomeObjectLayer(int deltaLayer);
     [[nodiscard]] bool IsHomeEditMode() const noexcept { return isHomeEditMode_; }
     [[nodiscard]] bool IsHomeObjectsDrawerOpen() const noexcept { return isHomeObjectsDrawerOpen_; }
+    [[nodiscard]] bool IsHomeEditLoading() const noexcept { return homeEditLoadingSeconds_ > 0.0F; }
+    [[nodiscard]] float GetHomeEditLoadingProgress() const noexcept {
+        constexpr float kTotal = 0.70F;
+        return (homeEditLoadingSeconds_ <= 0.0F) ? 1.0F : std::clamp(1.0F - (homeEditLoadingSeconds_ / kTotal), 0.0F, 1.0F);
+    }
+    [[nodiscard]] HomeHudModal GetActiveHomeHudModal() const noexcept { return activeHomeHudModal_; }
+    void ToggleHomeHudModal(const HomeHudModal modal) noexcept {
+        activeHomeHudModal_ = (activeHomeHudModal_ == modal) ? HomeHudModal::None : modal;
+    }
+    void CloseHomeHudModal() noexcept { activeHomeHudModal_ = HomeHudModal::None; }
     [[nodiscard]] float GetHomeZoomLevel() const noexcept { return homeZoomLevel_; }
     [[nodiscard]] int GetSelectedEditObject() const noexcept { return selectedEditObject_; }
+    [[nodiscard]] bool DoesObjectFootprintCollide(int objectKind, int tileU, int tileV, int rotationStep) const noexcept;
+    [[nodiscard]] bool DoesStructureEdgeCollide(const HomeWallEdgeTarget& edgeTarget, WallSegmentKind wallKind) const noexcept;
+    [[nodiscard]] bool IsStandingHomeObjectVisible(int objectKind) const noexcept;
     [[nodiscard]] HomeObjectPlacement GetHomeObjectPlacement(HomeItemKind itemKind) const noexcept;
     [[nodiscard]] HomeObjectPlacement GetHomePlacementByIndex(int placementIndex) const noexcept;
     [[nodiscard]] bool BuyHomeItem(HomeItemKind itemKind);
@@ -412,21 +444,29 @@ public:
 
     // EN: Free Mode character creator and modifiable game rule controls
     // ES: Creador de personaje y opciones modificables del Modo Libre
-    void CycleFreeName();
+    void CycleFreeName(int delta = 1);
     void CycleFreeAvatar();
-    void CycleFreeGender();
-    void CycleFreeBodyShape();
-    void CycleFreeSkinTone();
-    void CycleFreeHairStyle();
-    void CycleFreeHairColor();
-    void CycleFreeOutfitStyle();
-    void CycleFreeOutfitColor();
-    void CycleFreePantsColor();
+    void CycleFreeGender(int delta = 1);
+    void CycleFreeBodyShape(int delta = 1);
+    void CycleFreeSkinTone(int delta = 1);
+    void CycleFreeEyeColor(int delta = 1);
+    void CycleFreeHairStyle(int delta = 1);
+    void CycleFreeHairColor(int delta = 1);
+    void CycleFreeOutfitStyle(int delta = 1);
+    void CycleFreeOutfitColor(int delta = 1);
+    void CycleFreePantsColor(int delta = 1);
     void ToggleFreeAddCharacterToHome();
+    [[nodiscard]] int GetFreeSetupStep() const noexcept { return freeSetupStep_; }
+    void SetFreeSetupStep(const int stepIndex) noexcept { freeSetupStep_ = (stepIndex <= 0) ? 0 : 1; }
     [[nodiscard]] bool IsCharacterInHome() const noexcept {
         return screenState_ == GameScreenState::PlayerHome &&
                !isStoryModeActive_ && freeSettings_.addCharacterToHome;
     }
+    bool CommandCharacterMoveToRoomOffset(int roomOffsetX, int roomOffsetY);
+    void UpdateCharacterWalk(float deltaSeconds);
+    [[nodiscard]] bool IsCharacterWalking() const noexcept { return isCharacterWalking_; }
+    [[nodiscard]] float GetCharacterPosU() const noexcept { return characterPosU_; }
+    [[nodiscard]] float GetCharacterPosV() const noexcept { return characterPosV_; }
     [[nodiscard]] const CharacterAppearance& GetActiveCharacterAppearance() const noexcept {
         return freeSettings_.characterAppearance;
     }
@@ -661,6 +701,7 @@ private:
     bool isEndlessMode_{false};
     StoryCharacter activeStoryCharacter_{StoryCharacter::Laura};
     FreeModeSettings freeSettings_{};
+    int freeSetupStep_{0};
     std::string activeAgentName_{"Alex"};
     std::string expectedUsername_{"alex"};
     std::string expectedPin_{"1234"};
@@ -691,9 +732,17 @@ private:
     std::array<bool, kHomeItemCount> ownedHomeItems_{};
     std::array<bool, kFloorStyleCount> ownedFloors_{true, false, false, false, false, false};
     std::array<HomeObjectPlacement, kHomePlacementCount> homePlacements_{GetDefaultHomePlacements()};
+    float characterPosU_{3.0F};
+    float characterPosV_{4.0F};
+    bool isCharacterWalking_{false};
+    std::vector<PointInt> characterWalkPath_;
     bool isHomeEditMode_{false};
     bool isHomeObjectsDrawerOpen_{false};
+    float homeEditLoadingSeconds_{0.0F};
+    HomeHudModal activeHomeHudModal_{HomeHudModal::None};
     float homeZoomLevel_{1.0F};
+    int homePanOffsetX_{0};
+    int homePanOffsetY_{0};
     int selectedEditObject_{-1};
     int lastEditedObject_{kHomePlacementLaptop};
     bool isHomeBuildMode_{false};
@@ -704,6 +753,7 @@ private:
     std::string builderGridInputText_;
     BuilderObjectCategory builderObjectCategory_{BuilderObjectCategory::All};
     bool builderGridVisible_{true};
+    bool showObjectBoundsOverlay_{false};
     // EN: Isolated scene data containers per isometric view so visiting or building never overwrites PlayerHome
     // ES: Contenedores de datos aislados por vista isométrica para no sobrescribir la casa del jugador
     IsoRoomSceneData playerHomeSceneData_{};

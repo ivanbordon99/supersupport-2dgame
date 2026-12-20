@@ -265,7 +265,7 @@ inline constexpr int kHomeRoomOriginY = 56;
 inline constexpr int kHomeFloorCornerX = 140;
 inline constexpr int kHomeFloorCornerY = 114;
 inline constexpr double kHomeFloorHalfSpanX = 123.0;
-inline constexpr double kHomeFloorHalfSpanY = 71.5;
+inline constexpr double kHomeFloorHalfSpanY = 61.5;
 
 // EN: Custom isometric tile coordinates, rotation, and layer priority for home objects
 // ES: Coordenadas de baldosa isométrica, rotación y prioridad de capa para objetos en casa
@@ -293,11 +293,13 @@ struct HomeFootprint {
             return HomeFootprint{3, 3};
         case 1: // NightWindow
             return rotatedQuarter ? HomeFootprint{2, 1} : HomeFootprint{1, 2};
+        case 2: // Bookshelf
+            return rotatedQuarter ? HomeFootprint{1, 2} : HomeFootprint{2, 1};
         case 3: // ProDeskPc
-            return rotatedQuarter ? HomeFootprint{1, 3} : HomeFootprint{3, 1};
+            return rotatedQuarter ? HomeFootprint{2, 1} : HomeFootprint{1, 2};
         case 4: // CozyBed
-            return rotatedQuarter ? HomeFootprint{2, 3} : HomeFootprint{3, 2};
-        default: // PottedPlant, Laptop, OfficeChair
+            return rotatedQuarter ? HomeFootprint{3, 2} : HomeFootprint{2, 3};
+        default: // PottedPlant, Laptop, OfficeChair, Character
             return HomeFootprint{1, 1};
     }
 }
@@ -306,9 +308,9 @@ struct HomeFootprint {
     return {{
         {3, 3, 0}, // 0: WovenRug (3x3)
         {0, 3, 0}, // 1: NightWindow (1x2)
-        {4, 0, 0}, // 2: Bookshelf (2x1)
-        {1, 1, 0}, // 3: ProDeskPc (1x3)
-        {1, 5, 0}, // 4: CozyBed (2x3)
+        {4, 0, 0}, // 2: Bookshelf (2x1 against V=0 wall)
+        {1, 1, 0}, // 3: ProDeskPc (1x2)
+        {1, 5, 1}, // 4: CozyBed (3x2)
         {6, 2, 0}, // 5: PottedPlant (1x1)
         {1, 2, 0}, // 6: Laptop (1x1, centered on desk)
         {2, 2, 0}, // 7: OfficeChair (1x1, in front of desk)
@@ -356,10 +358,27 @@ enum class WallSegmentKind : std::uint8_t {
     DoorWall = 3,
     ArchWall = 4,
     HalfWall = 5,
-    ColumnWall = 6
+    ColumnWall = 6,
+    WindowArchedWall = 7,
+    WindowRoundWall = 8,
+    DoorGlassWall = 9,
+    DoorArchWall = 10,
+    FireplaceWall = 11
 };
 
-inline constexpr std::size_t kWallSegmentKindCount = 7;
+inline constexpr std::size_t kWallSegmentKindCount = 12;
+
+// EN: True for wall-mounted openings/props (windows, doors, fireplace) that require an existing wall
+// ES: Verdadero para aberturas o elementos montados en pared (ventanas, puertas, chimenea)
+[[nodiscard]] constexpr bool IsWallMountedPropKind(const WallSegmentKind kind) noexcept {
+    return kind == WallSegmentKind::WindowWall ||
+           kind == WallSegmentKind::WindowArchedWall ||
+           kind == WallSegmentKind::WindowRoundWall ||
+           kind == WallSegmentKind::DoorWall ||
+           kind == WallSegmentKind::DoorGlassWall ||
+           kind == WallSegmentKind::DoorArchWall ||
+           kind == WallSegmentKind::FireplaceWall;
+}
 
 // EN: Wallpaper styles applicable to any built wall segment
 // ES: Estilos de papel tapiz aplicables a cualquier segmento de pared construido
@@ -369,10 +388,19 @@ enum class WallpaperStyleKind : std::uint8_t {
     SageBotanical = 2,
     WarmBrick = 3,
     WoodPanel = 4,
-    NightFloral = 5
+    NightFloral = 5,
+    PastelPolka = 6,
+    HerringboneTile = 7,
+    TerracottaTile = 8,
+    EmeraldDamask = 9,
+    NeonCyber = 10,
+    SunsetGradient = 11,
+    VintagePlaid = 12,
+    StoneCastle = 13,
+    LavenderStripes = 14
 };
 
-inline constexpr std::size_t kWallpaperStyleCount = 6;
+inline constexpr std::size_t kWallpaperStyleCount = 15;
 
 // EN: Per-cell floor tile styles paintable in House Build Mode
 // ES: Estilos de baldosa por celda pintables en el Modo Construcción de Casa
@@ -388,10 +416,20 @@ enum class TileFloorKind : std::uint8_t {
     StadiumTrack = 8,
     AsphaltRoad = 9,
     WaterPool = 10,
-    EmptyVoid = 11
+    EmptyVoid = 11,
+    HerringboneParquet = 12,
+    RedBrick = 13,
+    DarkSlate = 14,
+    TatamiMat = 15,
+    NeonGrid = 16,
+    EmeraldMosaic = 17,
+    Sandstone = 18,
+    CheckeredCafe = 19,
+    MossyStone = 20,
+    RoyalCarpet = 21
 };
 
-inline constexpr std::size_t kTileFloorKindCount = 12;
+inline constexpr std::size_t kTileFloorKindCount = 22;
 
 // EN: Active tool category in House Build Mode
 // ES: Categoría de herramienta activa en el Modo Construcción de Casa
@@ -419,7 +457,8 @@ enum class BuilderEditTool : std::uint8_t {
     Eyedropper = 1,
     Rotate = 2,
     Delete = 3,
-    ColorTint = 4
+    ColorTint = 4,
+    Pan = 5
 };
 
 // EN: 32-bit RGBA color representation (0xAABBGGRR or packed byte channels)
@@ -516,41 +555,67 @@ struct TileFloorCatalogItem {
 
 [[nodiscard]] constexpr std::array<WallBuildCatalogItem, kWallSegmentKindCount> GetWallBuildCatalog() noexcept {
     return {{
-        {WallSegmentKind::SolidWall,  "Pared",       "Wall",      15},
-        {WallSegmentKind::WindowWall, "Ventana",     "Window",    35},
-        {WallSegmentKind::DoorWall,   "Puerta",      "Door",      40},
-        {WallSegmentKind::ArchWall,   "Arco",        "Archway",   25},
-        {WallSegmentKind::HalfWall,   "Media Pared", "Half Wall", 12},
-        {WallSegmentKind::ColumnWall, "Columna",     "Column",    20},
-        {WallSegmentKind::None,       "Demoler",     "Demolish",  0}
+        {WallSegmentKind::SolidWall,        "Pared",           "Wall",           15},
+        {WallSegmentKind::WindowWall,       "Ventana Clásica", "Classic Window", 35},
+        {WallSegmentKind::WindowArchedWall, "Ventana Arco",    "Arched Window",  45},
+        {WallSegmentKind::WindowRoundWall,  "Ventana Redonda", "Round Window",   40},
+        {WallSegmentKind::DoorWall,         "Puerta Roble",    "Oak Door",       40},
+        {WallSegmentKind::DoorGlassWall,    "Puerta Cristal",  "Glass Door",     55},
+        {WallSegmentKind::DoorArchWall,     "Puerta Arco",     "Arched Door",    50},
+        {WallSegmentKind::FireplaceWall,    "Chimenea",        "Fireplace",      85},
+        {WallSegmentKind::ArchWall,         "Arco",            "Archway",        25},
+        {WallSegmentKind::HalfWall,         "Media Pared",     "Half Wall",      12},
+        {WallSegmentKind::ColumnWall,       "Columna",         "Column",         20},
+        {WallSegmentKind::None,             "Demoler",         "Demolish",        0}
     }};
 }
 
 [[nodiscard]] constexpr std::array<WallpaperCatalogItem, kWallpaperStyleCount> GetWallpaperCatalog() noexcept {
     return {{
-        {WallpaperStyleKind::CreamPlaster,  "Yeso Crema",    "Cream",      10},
-        {WallpaperStyleKind::SkyStripes,    "Rayas Celeste", "Sky Stripes",14},
-        {WallpaperStyleKind::SageBotanical, "Verde Salvia",  "Sage Leaf",  16},
-        {WallpaperStyleKind::WarmBrick,     "Ladrillo",      "Brick",      18},
-        {WallpaperStyleKind::WoodPanel,     "Panel Madera",  "Wood Panel", 20},
-        {WallpaperStyleKind::NightFloral,   "Azul Noche",    "Midnight",   22}
+        {WallpaperStyleKind::CreamPlaster,    "Yeso Crema",      "Cream",          10},
+        {WallpaperStyleKind::SkyStripes,      "Rayas Celeste",   "Sky Stripes",    14},
+        {WallpaperStyleKind::SageBotanical,   "Verde Salvia",    "Sage Leaf",      16},
+        {WallpaperStyleKind::WarmBrick,       "Ladrillo",        "Brick",          18},
+        {WallpaperStyleKind::WoodPanel,       "Panel Madera",    "Wood Panel",     20},
+        {WallpaperStyleKind::NightFloral,     "Azul Noche",      "Midnight",       22},
+        {WallpaperStyleKind::PastelPolka,     "Lunares Pastel",  "Pastel Polka",   15},
+        {WallpaperStyleKind::HerringboneTile, "Espiga Blanca",   "White Chevron",  18},
+        {WallpaperStyleKind::TerracottaTile,  "Muro Terracota",  "Terracotta",     17},
+        {WallpaperStyleKind::EmeraldDamask,   "Damasco Verde",   "Emerald Damask", 24},
+        {WallpaperStyleKind::NeonCyber,       "Neón Cyber",      "Neon Cyber",     25},
+        {WallpaperStyleKind::SunsetGradient,  "Atardecer",       "Sunset Ombre",   16},
+        {WallpaperStyleKind::VintagePlaid,    "Cuadros Retro",   "Vintage Plaid",  19},
+        {WallpaperStyleKind::StoneCastle,     "Piedra Castillo", "Castle Stone",   21},
+        {WallpaperStyleKind::LavenderStripes, "Rayas Lavanda",   "Lavender",       15}
     }};
 }
 
 [[nodiscard]] constexpr std::array<TileFloorCatalogItem, kTileFloorKindCount> GetTileFloorCatalog() noexcept {
+    // EN: First 15 entries are sprite-based floor tiles shown in the UI selector
+    // ES: Las primeras 15 entradas son baldosas con sprite mostradas en el selector
     return {{
-        {TileFloorKind::OakWood,       "Madera Roble", "Oak Wood",    8},
-        {TileFloorKind::MarbleTile,    "Mármol",       "Marble",      12},
-        {TileFloorKind::Terracotta,    "Terracota",    "Terracotta",  9},
-        {TileFloorKind::Azulejo,       "Azulejo",      "Azulejo",     14},
-        {TileFloorKind::Cobblestone,   "Piedra",       "Stone",       11},
-        {TileFloorKind::PlushCarpet,   "Alfombra",     "Carpet",      10},
-        {TileFloorKind::GrassTurf,     "Césped",       "Grass",       10},
-        {TileFloorKind::StadiumTrack,  "Cancha/Pista", "Track/Court", 18},
-        {TileFloorKind::AsphaltRoad,   "Asfalto",      "Asphalt",     14},
-        {TileFloorKind::WaterPool,     "Agua/Fuente",  "Water/Pool",  22},
-        {TileFloorKind::InheritGlobal, "Celda Piso",   "Floor Cell",  0},
-        {TileFloorKind::EmptyVoid,     "Quitar Celda", "Remove Cell", 0}
+        {TileFloorKind::OakWood,            "Madera Roble",    "Oak Wood",      8},
+        {TileFloorKind::MarbleTile,         "Mármol",          "Marble",       12},
+        {TileFloorKind::Terracotta,         "Terracota",       "Terracotta",    9},
+        {TileFloorKind::Azulejo,            "Azulejo",         "Azulejo",      14},
+        {TileFloorKind::Cobblestone,        "Piedra",          "Stone",        11},
+        {TileFloorKind::HerringboneParquet, "Parqué Espiga",   "Herringbone",  13},
+        {TileFloorKind::RedBrick,           "Ladrillo Rojo",   "Red Brick",    10},
+        {TileFloorKind::DarkSlate,          "Pizarra",         "Dark Slate",   12},
+        {TileFloorKind::TatamiMat,          "Tatami",          "Tatami Mat",   11},
+        {TileFloorKind::NeonGrid,           "Grilla Neón",     "Neon Grid",    16},
+        {TileFloorKind::EmeraldMosaic,      "Esmeralda",       "Emerald Tile", 15},
+        {TileFloorKind::Sandstone,          "Arenisca",        "Sandstone",    10},
+        {TileFloorKind::CheckeredCafe,      "Retro Menta",     "Retro Diner",  12},
+        {TileFloorKind::MossyStone,         "Piedra Musgo",    "Mossy Stone",  13},
+        {TileFloorKind::RoyalCarpet,        "Alfombra Real",   "Royal Velvet", 18},
+        {TileFloorKind::PlushCarpet,        "Alfombra",        "Carpet",       10},
+        {TileFloorKind::GrassTurf,          "Césped",          "Grass",        10},
+        {TileFloorKind::StadiumTrack,       "Cancha/Pista",    "Track/Court",  18},
+        {TileFloorKind::AsphaltRoad,        "Asfalto",         "Asphalt",      14},
+        {TileFloorKind::WaterPool,          "Agua/Fuente",     "Water/Pool",   22},
+        {TileFloorKind::InheritGlobal,      "Celda Piso",      "Floor Cell",    0},
+        {TileFloorKind::EmptyVoid,          "Quitar Celda",    "Remove Cell",   0}
     }};
 }
 
@@ -573,6 +638,7 @@ struct CharacterAppearance {
     int outfitStyle{0}; // 0=Camisa, 1=Hoodie, 2=Blazer, 3=Chaleco
     int outfitColor{0}; // 0..5
     int pantsColor{0};  // 0..4
+    int eyeColor{0};    // 0..4
 };
 
 // EN: Modifiable game configuration for Free Mode
@@ -768,13 +834,14 @@ struct UiDispatchEvent {
 // ES: Convierte coordenadas del lienzo a coordenadas locales 280x280 considerando el zoom
 [[nodiscard]] inline PointInt CanvasToHomeRoomOffset(const int canvasX, const int canvasY,
                                                    const float homeZoomLevel,
-                                                   const int roomCenterOffsetX = 0) noexcept {
+                                                   const int roomCenterOffsetX = 0,
+                                                   const int roomCenterOffsetY = 0) noexcept {
     constexpr int kRoomHalf = 140;
     const float safeZoom = (homeZoomLevel > 0.1F) ? homeZoomLevel : 1.0F;
     const float localX = static_cast<float>(kRoomHalf) +
                          static_cast<float>(canvasX - (kHomeRoomOriginX + kRoomHalf + roomCenterOffsetX)) / safeZoom;
     const float localY = static_cast<float>(kRoomHalf) +
-                         static_cast<float>(canvasY - (kHomeRoomOriginY + kRoomHalf)) / safeZoom;
+                         static_cast<float>(canvasY - (kHomeRoomOriginY + kRoomHalf + roomCenterOffsetY)) / safeZoom;
     return PointInt{
         static_cast<int>(localX + (localX >= 0.0F ? 0.5F : -0.5F)),
         static_cast<int>(localY + (localY >= 0.0F ? 0.5F : -0.5F))
@@ -1181,7 +1248,23 @@ enum class UiHitTargetKind : std::uint8_t {
     SelectBuilderObjectCategory = 158,
     ToggleBuilderGridVisible = 159,
     BuilderSelectCatalogObject = 160,
-    ConfirmBuilderRoomSetup = 161
+    ConfirmBuilderRoomSetup = 161,
+    FreeCycleEyeColor = 162,
+    FreeSetupNextStep = 163,
+    FreeSetupPrevStep = 164,
+    OpenHomeMissionsModal = 165,
+    OpenHomeCharacterModal = 166,
+    OpenHomeMatchModal = 167,
+    CloseHomeHudModal = 168
+};
+
+// EN: Centered modal subwindows opened from the South HUD dock in Play Mode
+// ES: Subventanas modales centradas abiertas desde el panel sur en Modo Jugar
+enum class HomeHudModal : std::uint8_t {
+    None = 0,
+    Missions = 1,
+    Character = 2,
+    MatchOptions = 3
 };
 
 // EN: Categorized system settings adjustable in the Options Menu

@@ -337,6 +337,10 @@ void SupportGame::SelectLanguage(const GameLanguage language) {
 
 void SupportGame::Update(const float deltaSeconds) {
     animationClockSeconds_ += deltaSeconds;
+    if (homeEditLoadingSeconds_ > 0.0F) {
+        homeEditLoadingSeconds_ = std::max(0.0F, homeEditLoadingSeconds_ - std::max(0.0F, deltaSeconds));
+    }
+    UpdateCharacterWalk(deltaSeconds);
 
     if (feedbackTimerSeconds_ > 0.0F) {
         feedbackTimerSeconds_ = std::max(0.0F, feedbackTimerSeconds_ - deltaSeconds);
@@ -1299,6 +1303,7 @@ void SupportGame::CloseSelectedTicket() {
 void SupportGame::OpenFreeModeSetup() {
     isStoryModeActive_ = false;
     isEndlessMode_ = false;
+    freeSetupStep_ = 0;
     TransitionToScreen(GameScreenState::FreeModeSetup);
 }
 
@@ -1330,16 +1335,21 @@ void SupportGame::ReturnToTitleScreen() {
 void SupportGame::StartStoryDialogue(const DialogueSceneKind sceneKind) {
     const TeamLeaderProfile& tlProfile = GetAssignedTeamLeader();
     const std::string_view verticalName = GetVerticalTitle(activeVertical_);
-    std::vector<DialogueNode> nodes = DialogueEngine::BuildStoryScene(
-        sceneKind,
-        activeAgentName_,
-        tlProfile.fullName,
-        verticalName,
-        tlProfile.spanishSpecialty,
-        tlProfile.englishSpecialty,
-        currentDayIndex_,
-        currentWeekIndex_,
-        playerMoney_);
+    std::vector<DialogueNode> nodes;
+    const std::string sceneFilePath = DialogueEngine::BuildDefaultScenePath(sceneKind);
+    if (!DialogueEngine::LoadSceneFile(sceneFilePath, nodes, activeAgentName_, tlProfile.fullName,
+                                       verticalName, currentDayIndex_, currentWeekIndex_, playerMoney_)) {
+        nodes = DialogueEngine::BuildStoryScene(
+            sceneKind,
+            activeAgentName_,
+            tlProfile.fullName,
+            verticalName,
+            tlProfile.spanishSpecialty,
+            tlProfile.englishSpecialty,
+            currentDayIndex_,
+            currentWeekIndex_,
+            playerMoney_);
+    }
     if (nodes.empty()) {
         return;
     }
@@ -1872,54 +1882,71 @@ void SupportGame::StartStoryCharacter(const StoryCharacter character) {
                                          "Click your PC/Laptop to clock in on LoG!")), true);
 }
 
-void SupportGame::CycleFreeName() {
+namespace {
+// EN: Wrap an index bidirectionally (+1 / -1) within [0, itemCount)
+// ES: Envuelve un índice bidireccionalmente (+1 / -1) dentro de [0, itemCount)
+[[nodiscard]] constexpr int WrapOptionIndex(const int currentIndex, const int delta, const int itemCount) noexcept {
+    if (itemCount <= 0) {
+        return 0;
+    }
+    const int step = (delta < 0) ? -1 : 1;
+    return ((currentIndex + step) % itemCount + itemCount) % itemCount;
+}
+} // namespace
+
+void SupportGame::CycleFreeName(const int delta) {
     static constexpr std::array<std::string_view, 6> kPresetNames = {
         "Alex", "Ivan B.", "Sofía", "Mateo", "Valeria", "Niko"
     };
-    std::size_t currentIdx = 0;
+    int currentIdx = 0;
     for (std::size_t idx = 0; idx < kPresetNames.size(); ++idx) {
         if (freeSettings_.agentName == kPresetNames[idx]) {
-            currentIdx = idx;
+            currentIdx = static_cast<int>(idx);
             break;
         }
     }
-    freeSettings_.agentName = std::string(kPresetNames[(currentIdx + 1) % kPresetNames.size()]);
+    const int nextIdx = WrapOptionIndex(currentIdx, delta, static_cast<int>(kPresetNames.size()));
+    freeSettings_.agentName = std::string(kPresetNames[static_cast<std::size_t>(nextIdx)]);
 }
 
 void SupportGame::CycleFreeAvatar() {
     freeSettings_.avatarVariant = (freeSettings_.avatarVariant + 1) % 6;
 }
 
-void SupportGame::CycleFreeGender() {
-    freeSettings_.characterAppearance.gender = (freeSettings_.characterAppearance.gender + 1) % 3;
+void SupportGame::CycleFreeGender(const int delta) {
+    freeSettings_.characterAppearance.gender = WrapOptionIndex(freeSettings_.characterAppearance.gender, delta, 3);
 }
 
-void SupportGame::CycleFreeBodyShape() {
-    freeSettings_.characterAppearance.bodyShape = (freeSettings_.characterAppearance.bodyShape + 1) % 3;
+void SupportGame::CycleFreeBodyShape(const int delta) {
+    freeSettings_.characterAppearance.bodyShape = WrapOptionIndex(freeSettings_.characterAppearance.bodyShape, delta, 3);
 }
 
-void SupportGame::CycleFreeSkinTone() {
-    freeSettings_.characterAppearance.skinTone = (freeSettings_.characterAppearance.skinTone + 1) % 5;
+void SupportGame::CycleFreeSkinTone(const int delta) {
+    freeSettings_.characterAppearance.skinTone = WrapOptionIndex(freeSettings_.characterAppearance.skinTone, delta, 5);
 }
 
-void SupportGame::CycleFreeHairStyle() {
-    freeSettings_.characterAppearance.hairStyle = (freeSettings_.characterAppearance.hairStyle + 1) % 5;
+void SupportGame::CycleFreeEyeColor(const int delta) {
+    freeSettings_.characterAppearance.eyeColor = WrapOptionIndex(freeSettings_.characterAppearance.eyeColor, delta, 5);
 }
 
-void SupportGame::CycleFreeHairColor() {
-    freeSettings_.characterAppearance.hairColor = (freeSettings_.characterAppearance.hairColor + 1) % 6;
+void SupportGame::CycleFreeHairStyle(const int delta) {
+    freeSettings_.characterAppearance.hairStyle = WrapOptionIndex(freeSettings_.characterAppearance.hairStyle, delta, 5);
 }
 
-void SupportGame::CycleFreeOutfitStyle() {
-    freeSettings_.characterAppearance.outfitStyle = (freeSettings_.characterAppearance.outfitStyle + 1) % 4;
+void SupportGame::CycleFreeHairColor(const int delta) {
+    freeSettings_.characterAppearance.hairColor = WrapOptionIndex(freeSettings_.characterAppearance.hairColor, delta, 6);
 }
 
-void SupportGame::CycleFreeOutfitColor() {
-    freeSettings_.characterAppearance.outfitColor = (freeSettings_.characterAppearance.outfitColor + 1) % 6;
+void SupportGame::CycleFreeOutfitStyle(const int delta) {
+    freeSettings_.characterAppearance.outfitStyle = WrapOptionIndex(freeSettings_.characterAppearance.outfitStyle, delta, 4);
 }
 
-void SupportGame::CycleFreePantsColor() {
-    freeSettings_.characterAppearance.pantsColor = (freeSettings_.characterAppearance.pantsColor + 1) % 5;
+void SupportGame::CycleFreeOutfitColor(const int delta) {
+    freeSettings_.characterAppearance.outfitColor = WrapOptionIndex(freeSettings_.characterAppearance.outfitColor, delta, 6);
+}
+
+void SupportGame::CycleFreePantsColor(const int delta) {
+    freeSettings_.characterAppearance.pantsColor = WrapOptionIndex(freeSettings_.characterAppearance.pantsColor, delta, 5);
 }
 
 void SupportGame::ToggleFreeAddCharacterToHome() {
@@ -3259,6 +3286,189 @@ std::string SupportGame::GetFormattedInGameDate() const {
         return (val < 10 ? "0" : "") + std::to_string(val);
     };
     return twoDigits(dayVal) + "/" + twoDigits(monthVal) + "/" + twoDigits(yearVal % 100);
+}
+
+bool SupportGame::CommandCharacterMoveToRoomOffset(const int roomOffsetX, const int roomOffsetY) {
+    if (!IsCharacterInHome()) {
+        return false;
+    }
+    const int gridW = std::clamp(homeGridWidth_, 1, 32);
+    const int gridD = std::clamp(homeGridDepth_, 1, 32);
+    const PointInt clickedTile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, gridW, gridD);
+    if (clickedTile.posX < 0 || clickedTile.posX >= gridW ||
+        clickedTile.posY < 0 || clickedTile.posY >= gridD) {
+        return false;
+    }
+
+    // EN: Build walkability grid avoiding solid furniture footprints (excluding rug, laptop, and player)
+    // ES: Construir grilla transitable evitando muebles sólidos (excluyendo tapiz, laptop y jugador)
+    std::array<bool, 32 * 32> blocked{};
+    for (int objIdx = 0; objIdx < static_cast<int>(kHomePlacementCount); ++objIdx) {
+        if (objIdx == kHomePlacementCharacter ||
+            objIdx == kHomePlacementLaptop ||
+            objIdx == static_cast<int>(HomeItemKind::WovenRug) ||
+            objIdx == static_cast<int>(HomeItemKind::NightWindow)) {
+            continue;
+        }
+        const HomeObjectPlacement& objPos = homePlacements_[static_cast<std::size_t>(objIdx)];
+        if (objPos.tileU < 0 || objPos.tileV < 0) {
+            continue;
+        }
+        const HomeFootprint foot = GetHomeObjectFootprint(objIdx, objPos.rotationStep);
+        for (int du = 0; du < foot.spanU; ++du) {
+            for (int dv = 0; dv < foot.spanV; ++dv) {
+                const int tu = objPos.tileU + du;
+                const int tv = objPos.tileV + dv;
+                if (tu >= 0 && tu < gridW && tv >= 0 && tv < gridD) {
+                    blocked[static_cast<std::size_t>(tv * 32 + tu)] = true;
+                }
+            }
+        }
+    }
+
+    const int startU = std::clamp(static_cast<int>(std::round(characterPosU_)), 0, gridW - 1);
+    const int startV = std::clamp(static_cast<int>(std::round(characterPosV_)), 0, gridD - 1);
+    PointInt goalTile = clickedTile;
+
+    if (blocked[static_cast<std::size_t>(goalTile.posY * 32 + goalTile.posX)]) {
+        int bestDist = 100000;
+        PointInt bestFree = goalTile;
+        bool foundFree = false;
+        for (int tv = 0; tv < gridD; ++tv) {
+            for (int tu = 0; tu < gridW; ++tu) {
+                if (blocked[static_cast<std::size_t>(tv * 32 + tu)]) {
+                    continue;
+                }
+                const int dist = std::abs(tu - clickedTile.posX) + std::abs(tv - clickedTile.posY);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestFree = PointInt{tu, tv};
+                    foundFree = true;
+                }
+            }
+        }
+        if (!foundFree) {
+            return false;
+        }
+        goalTile = bestFree;
+    }
+
+    if (startU == goalTile.posX && startV == goalTile.posY) {
+        characterWalkPath_.clear();
+        isCharacterWalking_ = false;
+        return true;
+    }
+
+    // EN: 4-neighbor BFS shortest path on isometric room grid
+    // ES: Camino más corto BFS de 4 vecinos en la grilla isométrica de la habitación
+    std::array<int, 32 * 32> parentIdx{};
+    parentIdx.fill(-1);
+    std::vector<int> bfsQueue;
+    const int startKey = startV * 32 + startU;
+    const int goalKey = goalTile.posY * 32 + goalTile.posX;
+    parentIdx[static_cast<std::size_t>(startKey)] = startKey;
+    bfsQueue.push_back(startKey);
+
+    bool reached = false;
+    std::size_t head = 0U;
+    constexpr std::array<PointInt, 4> kDirs = {{
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1}
+    }};
+    while (head < bfsQueue.size()) {
+        const int curKey = bfsQueue[head++];
+        if (curKey == goalKey) {
+            reached = true;
+            break;
+        }
+        const int cu = curKey % 32;
+        const int cv = curKey / 32;
+        for (const PointInt dir : kDirs) {
+            const int nu = cu + dir.posX;
+            const int nv = cv + dir.posY;
+            if (nu < 0 || nu >= gridW || nv < 0 || nv >= gridD) {
+                continue;
+            }
+            const int nextKey = nv * 32 + nu;
+            if (parentIdx[static_cast<std::size_t>(nextKey)] != -1) {
+                continue;
+            }
+            if (blocked[static_cast<std::size_t>(nextKey)]) {
+                continue;
+            }
+            parentIdx[static_cast<std::size_t>(nextKey)] = curKey;
+            bfsQueue.push_back(nextKey);
+        }
+    }
+
+    if (!reached) {
+        return false;
+    }
+
+    characterWalkPath_.clear();
+    int traceKey = goalKey;
+    while (traceKey != startKey) {
+        characterWalkPath_.push_back(PointInt{traceKey % 32, traceKey / 32});
+        traceKey = parentIdx[static_cast<std::size_t>(traceKey)];
+    }
+    std::reverse(characterWalkPath_.begin(), characterWalkPath_.end());
+    isCharacterWalking_ = !characterWalkPath_.empty();
+    return true;
+}
+
+void SupportGame::UpdateCharacterWalk(const float deltaSeconds) {
+    HomeObjectPlacement& charSlot = homePlacements_[static_cast<std::size_t>(kHomePlacementCharacter)];
+    if (!isCharacterWalking_ || characterWalkPath_.empty()) {
+        isCharacterWalking_ = false;
+        characterPosU_ = static_cast<float>(charSlot.tileU);
+        characterPosV_ = static_cast<float>(charSlot.tileV);
+        return;
+    }
+
+    constexpr float kWalkTilesPerSecond = 3.4F;
+    float remainingStep = std::max(0.0F, deltaSeconds) * kWalkTilesPerSecond;
+
+    while (remainingStep > 0.0001F && !characterWalkPath_.empty()) {
+        const PointInt nextTile = characterWalkPath_.front();
+        const float du = static_cast<float>(nextTile.posX) - characterPosU_;
+        const float dv = static_cast<float>(nextTile.posY) - characterPosV_;
+        const float dist = std::sqrt(du * du + dv * dv);
+
+        // EN: Map isometric tile delta to 4 sprite sheet directions (0=SW, 1=SE, 2=NE, 3=NW)
+        // ES: Mapear el desplazamiento isométrico a las 4 direcciones del sprite (0=SW, 1=SE, 2=NE, 3=NW)
+        if (dist > 0.001F) {
+            const float screenDx = du - dv;
+            const float screenDy = du + dv;
+            if (screenDx >= 0.0F && screenDy >= 0.0F) {
+                charSlot.rotationStep = 1; // SE
+            } else if (screenDx < 0.0F && screenDy >= 0.0F) {
+                charSlot.rotationStep = 0; // SW
+            } else if (screenDx >= 0.0F && screenDy < 0.0F) {
+                charSlot.rotationStep = 2; // NE
+            } else {
+                charSlot.rotationStep = 3; // NW
+            }
+        }
+
+        if (dist <= remainingStep) {
+            characterPosU_ = static_cast<float>(nextTile.posX);
+            characterPosV_ = static_cast<float>(nextTile.posY);
+            charSlot.tileU = nextTile.posX;
+            charSlot.tileV = nextTile.posY;
+            characterWalkPath_.erase(characterWalkPath_.begin());
+            remainingStep -= dist;
+        } else {
+            const float ratio = remainingStep / dist;
+            characterPosU_ += du * ratio;
+            characterPosV_ += dv * ratio;
+            charSlot.tileU = static_cast<int>(std::round(characterPosU_));
+            charSlot.tileV = static_cast<int>(std::round(characterPosV_));
+            remainingStep = 0.0F;
+        }
+    }
+
+    if (characterWalkPath_.empty()) {
+        isCharacterWalking_ = false;
+    }
 }
 
 } // namespace PixelDesk

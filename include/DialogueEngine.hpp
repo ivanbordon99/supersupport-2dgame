@@ -20,16 +20,39 @@ struct DialogueChoiceOption {
 
 // EN: Single Visual Novel dialogue beat with speaker, mood, bilingual text, and optional choices
 // ES: Paso individual de diálogo estilo novela visual con hablante, ánimo, texto bilingüe y opciones
+enum class DialogueAnimKind : std::uint8_t {
+    None = 0,
+    IdleBob = 1,
+    Bounce = 2,
+    Shake = 3,
+    SlideIn = 4,
+    Pulse = 5
+};
+
+// EN: Entrance transition effect for how the character sprite appears on screen
+// ES: Efecto de transición de entrada para cómo aparece el sprite del personaje en pantalla
+enum class DialogueAppearKind : std::uint8_t {
+    Instant = 0,
+    FadeIn = 1,
+    Flash = 2,
+    SlideLeft = 3,
+    SlideRight = 4,
+    ZoomPop = 5
+};
+
 struct DialogueNode {
     std::string speakerName;
-    std::string_view roleEs;
-    std::string_view roleEn;
+    std::string roleEs;
+    std::string roleEn;
     DialogueSpeakerMood speakerMood{DialogueSpeakerMood::Neutral};
     bool isPlayerSpeaking{false};
     std::string textEs;
     std::string textEn;
     int nextNodeIndex{-1};
     std::vector<DialogueChoiceOption> choices;
+    std::string spriteId{"auto"};
+    DialogueAnimKind animKind{DialogueAnimKind::None};
+    DialogueAppearKind appearKind{DialogueAppearKind::Instant};
 };
 
 // EN: Visual Novel Dialogue Engine managing typewriter reveal, skipping, and branching replies
@@ -57,6 +80,7 @@ public:
     [[nodiscard]] bool IsCurrentLineFullyRevealed(GameLanguage activeLanguage) const noexcept;
     [[nodiscard]] std::size_t GetCurrentNodeNumber() const noexcept;
     [[nodiscard]] std::size_t GetTotalNodes() const noexcept { return activeNodes_.size(); }
+    [[nodiscard]] float GetNodeElapsedSeconds() const noexcept { return nodeElapsedSeconds_; }
 
     // EN: Build rich branching story scenes featuring the player and their assigned Team Leader
     // ES: Construye escenas narrativas ramificadas entre el jugador y su Team Leader asignado
@@ -71,12 +95,27 @@ public:
         int currentWeek,
         int playerMoney);
 
+    // EN: Atomic .scene file persistence and loading for Story Mode scenes
+    // ES: Persistencia atómica y carga de archivos .scene para escenas del Modo Historia
+    [[nodiscard]] static std::string BuildDefaultScenePath(DialogueSceneKind sceneKind);
+    [[nodiscard]] static bool SaveSceneFile(std::string_view filePath,
+                                            const std::vector<DialogueNode>& nodes);
+    [[nodiscard]] static bool LoadSceneFile(std::string_view filePath,
+                                            std::vector<DialogueNode>& outNodes,
+                                            std::string_view playerName = "",
+                                            std::string_view teamLeaderName = "",
+                                            std::string_view verticalName = "",
+                                            int currentDay = 1,
+                                            int currentWeek = 1,
+                                            int playerMoney = 150);
+
 private:
     static constexpr float kCharactersPerSecond = 48.0F;
 
     std::vector<DialogueNode> activeNodes_;
     int currentNodeIndex_{-1};
     float typewriterTimer_{0.0F};
+    float nodeElapsedSeconds_{0.0F};
     std::size_t revealedCharacters_{0};
     bool isActive_{false};
 };

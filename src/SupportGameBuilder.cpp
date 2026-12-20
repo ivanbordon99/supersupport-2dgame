@@ -312,6 +312,17 @@ void SupportGame::ClosePlayerHome() {
     }
 }
 
+void SupportGame::ToggleObjectBoundsOverlay() {
+    showObjectBoundsOverlay_ = !showObjectBoundsOverlay_;
+    SetFeedback(std::string(showObjectBoundsOverlay_
+        ? PickLangText(language_,
+                       "Límites y aristas de objetos: ACTIVADOS (Ctrl+5)",
+                       "Object bounds & edges: ON (Ctrl+5)")
+        : PickLangText(language_,
+                       "Límites y aristas de objetos: DESACTIVADOS (Ctrl+5)",
+                       "Object bounds & edges: OFF (Ctrl+5)")), true);
+}
+
 void SupportGame::ToggleHomeEditMode() {
     if (screenState_ == GameScreenState::CityLocationView) {
         isHomeEditMode_ = false;
@@ -321,6 +332,10 @@ void SupportGame::ToggleHomeEditMode() {
     if (isHomeEditMode_) {
         isHomeBuildMode_ = false;
         isHomeObjectsDrawerOpen_ = false;
+        activeEditTool_ = BuilderEditTool::Move;
+        ResetHomeStagePan();
+    } else {
+        ResetHomeStagePan();
     }
     selectedEditObject_ = -1;
     SetFeedback(std::string(isHomeEditMode_
@@ -376,6 +391,171 @@ void SupportGame::UpdateHomeEditCursor(const int roomOffsetX, const int roomOffs
     placement.tileV = std::clamp(centeredV, 0, std::max(0, homeGridDepth_ - footprint.spanV));
 }
 
+bool SupportGame::IsStandingHomeObjectVisible(const int objectKind) const noexcept {
+    if (objectKind < 0 || static_cast<std::size_t>(objectKind) >= kHomePlacementCount) {
+        return false;
+    }
+    if (objectKind < static_cast<int>(kHomeItemCount)) {
+        return IsStandaloneBuilder()
+            ? IsHomeItemOwned(static_cast<HomeItemKind>(objectKind))
+            : CanUseHomeItemInRoom(static_cast<HomeItemKind>(objectKind));
+    }
+    if (objectKind == kHomePlacementCharacter) {
+        return IsCharacterInHome();
+    }
+    return !IsStandaloneBuilder() || IsBuilderLaptopChairShown();
+}
+
+bool SupportGame::DoesObjectFootprintCollide(const int objectKind,
+                                             const int tileU,
+                                             const int tileV,
+                                             const int rotationStep) const noexcept {
+    const HomeFootprint foot = (objectKind >= 0)
+        ? GetHomeObjectFootprint(objectKind, rotationStep)
+        : HomeFootprint{1, 1};
+    if (tileU < 0 || tileV < 0 ||
+        tileU + foot.spanU > homeGridWidth_ ||
+        tileV + foot.spanV > homeGridDepth_) {
+        return true;
+    }
+    // EN: Floor rugs (WovenRug) sit under standing furniture and do not collide with them
+    // ES: Las alfombras (WovenRug) van debajo de los muebles y no colisionan con ellos
+    if (objectKind == static_cast<int>(HomeItemKind::WovenRug)) {
+        return false;
+    }
+    // EN: Reject footprints that cross an interior wall segment
+    // ES: Rechaza huellas que atraviesen una pared interior
+    for (int u = tileU; u < tileU + foot.spanU; ++u) {
+        for (int v = tileV + 1; v < tileV + foot.spanV; ++v) {
+            if (GetHomeWallU(v, u).kind != WallSegmentKind::None) {
+                return true;
+            }
+        }
+    }
+    for (int v = tileV; v < tileV + foot.spanV; ++v) {
+        for (int u = tileU + 1; u < tileU + foot.spanU; ++u) {
+            if (GetHomeWallV(u, v).kind != WallSegmentKind::None) {
+                return true;
+            }
+        }
+    }
+
+    auto rectsOverlap = [](const int aU, const int aV, const int aSpanU, const int aSpanV,
+                           const int bU, const int bV, const int bSpanU, const int bSpanV) noexcept -> bool {
+        return aU < bU + bSpanU && aU + aSpanU > bU &&
+               aV < bV + bSpanV && aV + aSpanV > bV;
+    };
+
+    for (int otherIdx = 0; otherIdx < static_cast<int>(kHomePlacementCount); ++otherIdx) {
+        if (otherIdx == objectKind || !IsStandingHomeObjectVisible(otherIdx)) {
+            continue;
+        }
+        if (otherIdx == static_cast<int>(HomeItemKind::WovenRug) ||
+            otherIdx == static_cast<int>(HomeItemKind::NightWindow)) {
+            continue;
+        }
+        // EN: Laptop is allowed to rest on top of ProDeskPc
+        // ES: La laptop puede colocarse encima del escritorio ProDeskPc
+        if ((objectKind == kHomePlacementLaptop && otherIdx == static_cast<int>(HomeItemKind::ProDeskPc)) ||
+            (objectKind == static_cast<int>(HomeItemKind::ProDeskPc) && otherIdx == kHomePlacementLaptop)) {
+            continue;
+        }
+        const HomeObjectPlacement& otherPos = homePlacements_[static_cast<std::size_t>(otherIdx)];
+        const HomeFootprint otherFoot = GetHomeObjectFootprint(otherIdx, otherPos.rotationStep);
+        if (rectsOverlap(tileU, tileV, foot.spanU, foot.spanV,
+                         otherPos.tileU, otherPos.tileV, otherFoot.spanU, otherFoot.spanV)) {
+            return true;
+        }
+    }
+    for (std::size_t customIdx = 0; customIdx < customSpriteObjects_.size(); ++customIdx) {
+        if (objectKind < 0 && static_cast<int>(customIdx) == selectedCustomObjectIndex_) {
+            continue;
+        }
+        const CustomSpriteObjectPlacement& customObj = customSpriteObjects_[customIdx];
+        if (rectsOverlap(tileU, tileV, foot.spanU, foot.spanV,
+                         customObj.tileU, customObj.tileV, 1, 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SupportGame::DoesStructureEdgeCollide(const HomeWallEdgeTarget& edgeTarget,
+                                           const WallSegmentKind wallKind) const noexcept {
+    if (!edgeTarget.isValid || wallKind == WallSegmentKind::None) {
+        return false;
+    }
+    if (wallKind == WallSegmentKind::ColumnWall) {
+        const int tileU = edgeTarget.isVerticalV ? edgeTarget.edgeIndex : edgeTarget.spanIndex;
+        const int tileV = edgeTarget.isVerticalV ? edgeTarget.spanIndex : edgeTarget.edgeIndex;
+        return DoesObjectFootprintCollide(-1, tileU, tileV, 0);
+    }
+    auto tileOccupiedByStanding = [&](const int checkU, const int checkV) noexcept -> bool {
+        if (checkU < 0 || checkU >= homeGridWidth_ || checkV < 0 || checkV >= homeGridDepth_) {
+            return false;
+        }
+        for (int objIdx = 0; objIdx < static_cast<int>(kHomePlacementCount); ++objIdx) {
+            if (!IsStandingHomeObjectVisible(objIdx) ||
+                objIdx == static_cast<int>(HomeItemKind::WovenRug) ||
+                objIdx == static_cast<int>(HomeItemKind::NightWindow)) {
+                continue;
+            }
+            const HomeObjectPlacement& pos = homePlacements_[static_cast<std::size_t>(objIdx)];
+            const HomeFootprint foot = GetHomeObjectFootprint(objIdx, pos.rotationStep);
+            if (checkU >= pos.tileU && checkU < pos.tileU + foot.spanU &&
+                checkV >= pos.tileV && checkV < pos.tileV + foot.spanV) {
+                return true;
+            }
+        }
+        for (const CustomSpriteObjectPlacement& customObj : customSpriteObjects_) {
+            if (customObj.tileU == checkU && customObj.tileV == checkV) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (wallKind == WallSegmentKind::FireplaceWall) {
+        const int fpU = edgeTarget.isVerticalV
+            ? std::clamp(edgeTarget.edgeIndex, 0, homeGridWidth_ - 1)
+            : edgeTarget.spanIndex;
+        const int fpV = edgeTarget.isVerticalV
+            ? edgeTarget.spanIndex
+            : std::clamp(edgeTarget.edgeIndex, 0, homeGridDepth_ - 1);
+        if (tileOccupiedByStanding(fpU, fpV)) {
+            return true;
+        }
+    }
+    // EN: Check if an interior wall edge cuts through any multi-tile standing object's footprint
+    // ES: Verifica si una pared interior atraviesa la huella de algún objeto en el suelo
+    const bool isInterior = edgeTarget.isVerticalV
+        ? (edgeTarget.edgeIndex > 0 && edgeTarget.edgeIndex < homeGridWidth_)
+        : (edgeTarget.edgeIndex > 0 && edgeTarget.edgeIndex < homeGridDepth_);
+    if (!isInterior) {
+        return false;
+    }
+    for (int objIdx = 0; objIdx < static_cast<int>(kHomePlacementCount); ++objIdx) {
+        if (!IsStandingHomeObjectVisible(objIdx) ||
+            objIdx == static_cast<int>(HomeItemKind::WovenRug) ||
+            objIdx == static_cast<int>(HomeItemKind::NightWindow)) {
+            continue;
+        }
+        const HomeObjectPlacement& pos = homePlacements_[static_cast<std::size_t>(objIdx)];
+        const HomeFootprint foot = GetHomeObjectFootprint(objIdx, pos.rotationStep);
+        if (edgeTarget.isVerticalV) {
+            if (pos.tileU < edgeTarget.edgeIndex && pos.tileU + foot.spanU > edgeTarget.edgeIndex &&
+                pos.tileV <= edgeTarget.spanIndex && pos.tileV + foot.spanV > edgeTarget.spanIndex) {
+                return true;
+            }
+        } else {
+            if (pos.tileV < edgeTarget.edgeIndex && pos.tileV + foot.spanV > edgeTarget.edgeIndex &&
+                pos.tileU <= edgeTarget.spanIndex && pos.tileU + foot.spanU > edgeTarget.spanIndex) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void SupportGame::PlaceHeldHomeObject(const int roomOffsetX, const int roomOffsetY) {
     if (!isHomeEditMode_) {
         return;
@@ -387,6 +567,19 @@ void SupportGame::PlaceHeldHomeObject(const int roomOffsetX, const int roomOffse
         return;
     }
     if (selectedEditObject_ >= 0) {
+        HomeObjectPlacement candidate = homePlacements_[static_cast<std::size_t>(selectedEditObject_)];
+        const HomeFootprint footprint = GetHomeObjectFootprint(selectedEditObject_, candidate.rotationStep);
+        const PointInt cursorTile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
+        const int centeredU = cursorTile.posX - (footprint.spanU - 1) / 2;
+        const int centeredV = cursorTile.posY - (footprint.spanV - 1) / 2;
+        const int targetU = std::clamp(centeredU, 0, std::max(0, homeGridWidth_ - footprint.spanU));
+        const int targetV = std::clamp(centeredV, 0, std::max(0, homeGridDepth_ - footprint.spanV));
+        if (DoesObjectFootprintCollide(selectedEditObject_, targetU, targetV, candidate.rotationStep)) {
+            SetFeedback(std::string(PickLangText(language_,
+                "Espacio ocupado: no puedes colocar dos objetos en el mismo lugar.",
+                "Space occupied: cannot place two objects in the same spot.")), false);
+            return;
+        }
         const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
         UpdateHomeEditCursor(roomOffsetX, roomOffsetY);
         lastEditedObject_ = selectedEditObject_;
@@ -399,12 +592,20 @@ void SupportGame::PlaceHeldHomeObject(const int roomOffsetX, const int roomOffse
     }
     if (selectedCustomObjectIndex_ >= 0 &&
         selectedCustomObjectIndex_ < static_cast<int>(customSpriteObjects_.size())) {
-        const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
         const PointInt cursorTile = RoomOffsetToIsoTile(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_);
+        const int targetU = std::clamp(cursorTile.posX, 0, homeGridWidth_ - 1);
+        const int targetV = std::clamp(cursorTile.posY, 0, homeGridDepth_ - 1);
+        if (DoesObjectFootprintCollide(-1, targetU, targetV, 0)) {
+            SetFeedback(std::string(PickLangText(language_,
+                "Espacio ocupado: no puedes colocar dos objetos en el mismo lugar.",
+                "Space occupied: cannot place two objects in the same spot.")), false);
+            return;
+        }
+        const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
         CustomSpriteObjectPlacement& customObj =
             customSpriteObjects_[static_cast<std::size_t>(selectedCustomObjectIndex_)];
-        customObj.tileU = std::clamp(cursorTile.posX, 0, homeGridWidth_ - 1);
-        customObj.tileV = std::clamp(cursorTile.posY, 0, homeGridDepth_ - 1);
+        customObj.tileU = targetU;
+        customObj.tileV = targetV;
         CommitImmediateRoomCommand(beforeState, "Move Sprite");
         SetFeedback(std::string(PickLangText(language_, "Sprite movido!", "Sprite moved!")), true);
     }
@@ -428,12 +629,22 @@ void SupportGame::RotateHeldHomeObject() {
     if (targetIdx < 0 || static_cast<std::size_t>(targetIdx) >= kHomePlacementCount) {
         return;
     }
-    const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
     HomeObjectPlacement& placement = homePlacements_[static_cast<std::size_t>(targetIdx)];
-    placement.rotationStep = (placement.rotationStep + 1) % 4;
-    const HomeFootprint footprint = GetHomeObjectFootprint(targetIdx, placement.rotationStep);
-    placement.tileU = std::clamp(placement.tileU, 0, std::max(0, homeGridWidth_ - footprint.spanU));
-    placement.tileV = std::clamp(placement.tileV, 0, std::max(0, homeGridDepth_ - footprint.spanV));
+    const int nextRot = (placement.rotationStep + 1) % 4;
+    const HomeFootprint footprint = GetHomeObjectFootprint(targetIdx, nextRot);
+    const int nextU = std::clamp(placement.tileU, 0, std::max(0, homeGridWidth_ - footprint.spanU));
+    const int nextV = std::clamp(placement.tileV, 0, std::max(0, homeGridDepth_ - footprint.spanV));
+    if (selectedEditObject_ < 0 &&
+        DoesObjectFootprintCollide(targetIdx, nextU, nextV, nextRot)) {
+        SetFeedback(std::string(PickLangText(language_,
+            "No hay espacio para rotar aquí.",
+            "Not enough space to rotate here.")), false);
+        return;
+    }
+    const IsoRoomSceneData beforeState = CaptureActiveRoomSceneData();
+    placement.rotationStep = nextRot;
+    placement.tileU = nextU;
+    placement.tileV = nextV;
     CommitImmediateRoomCommand(beforeState, "Rotate Object");
     SetFeedback(std::string(PickLangText(language_, "Objeto rotado (", "Object rotated (")) +
                     std::to_string(placement.rotationStep * 90) + "°)!", true);
@@ -773,11 +984,19 @@ void SupportGame::ToggleHomeBuildMode() {
         isHomeBuildMode_ = false;
         return;
     }
+    const bool wasEditingAny = isHomeEditMode_;
     isHomeBuildMode_ = !isHomeBuildMode_;
     if (isHomeBuildMode_) {
         isHomeEditMode_ = false;
         isHomeObjectsDrawerOpen_ = false;
         selectedEditObject_ = -1;
+        ResetHomeStagePan();
+        if (!IsStandaloneBuilder() && !wasEditingAny) {
+            homeEditLoadingSeconds_ = 0.70F;
+        }
+    } else {
+        homeEditLoadingSeconds_ = 0.0F;
+        ResetHomeStagePan();
     }
     SetFeedback(std::string(isHomeBuildMode_
         ? PickLangText(language_,
@@ -897,13 +1116,15 @@ HomeWallEdgeTarget SupportGame::FindBestWallEdgeAt(const int roomOffsetX,
         }
     };
 
-    for (int edgeIdx = 0; edgeIdx <= homeGridDepth_; ++edgeIdx) {
+    const int maxEdgeU = (screenState_ == GameScreenState::PlayerHome) ? (homeGridDepth_ - 1) : homeGridDepth_;
+    const int maxEdgeV = (screenState_ == GameScreenState::PlayerHome) ? (homeGridWidth_ - 1) : homeGridWidth_;
+    for (int edgeIdx = 0; edgeIdx <= maxEdgeU; ++edgeIdx) {
         for (int spanIdx = 0; spanIdx < homeGridWidth_; ++spanIdx) {
             evaluateEdge(false, edgeIdx, spanIdx,
                          homeWallsU_[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)]);
         }
     }
-    for (int edgeIdx = 0; edgeIdx <= homeGridWidth_; ++edgeIdx) {
+    for (int edgeIdx = 0; edgeIdx <= maxEdgeV; ++edgeIdx) {
         for (int spanIdx = 0; spanIdx < homeGridDepth_; ++spanIdx) {
             evaluateEdge(true, edgeIdx, spanIdx,
                          homeWallsV_[static_cast<std::size_t>(edgeIdx)][static_cast<std::size_t>(spanIdx)]);
@@ -923,11 +1144,7 @@ void SupportGame::UpdateHomeBuildCursor(const int roomOffsetX, const int roomOff
     const bool requireExistingWall =
         (homeBuildCategory_ == HomeBuildCategory::Wallpaper) ||
         (homeBuildCategory_ == HomeBuildCategory::CustomSprites &&
-         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace) ||
-        (homeBuildCategory_ == HomeBuildCategory::Structure &&
-         (selectedWallTool_ == WallSegmentKind::WindowWall ||
-          selectedWallTool_ == WallSegmentKind::DoorWall ||
-          selectedWallTool_ == WallSegmentKind::ArchWall));
+         selectedCustomSpriteTarget_ == CustomSpriteApplyTarget::WallpaperFace);
     const bool targetFloorPlaneOnly =
         (homeBuildCategory_ == HomeBuildCategory::Structure &&
          (selectedWallTool_ == WallSegmentKind::SolidWall ||
@@ -1088,35 +1305,7 @@ void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY)
         }
         const int tileU = std::clamp(hoveredBuildTile_.posX, 0, homeGridWidth_ - 1);
         const int tileV = std::clamp(hoveredBuildTile_.posY, 0, homeGridDepth_ - 1);
-        TileFloorKind& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
-        int& customTileRef = homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
-        if (cellRef == selectedTileFloor_ && customTileRef == 0) {
-            return;
-        }
-        int tilePrice = 0;
-        std::string_view tileTitle = "Baldosa";
-        for (const auto& entry : GetTileFloorCatalog()) {
-            if (entry.tileKind == selectedTileFloor_) {
-                tilePrice = entry.priceDollars;
-                tileTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
-                break;
-            }
-        }
-        if (!IsFreeConstructionActive()) {
-            if (playerMoney_ < tilePrice) {
-                SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                                std::to_string(tilePrice) + " (" + std::string(tileTitle) + ").",
-                            false);
-                return;
-            }
-            playerMoney_ -= tilePrice;
-        }
-        cellRef = selectedTileFloor_;
-        customTileRef = 0;
-        homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = GetSelectedBuilderColor();
-        SetFeedback(std::string(tileTitle) +
-                        std::string(PickLangText(language_, " colocada!", " placed!")),
-                    true);
+        (void)ApplyHomeBuildToTile(tileU, tileV, false);
         return;
     }
 
@@ -1165,23 +1354,12 @@ void SupportGame::ApplyHomeBuildAt(const int roomOffsetX, const int roomOffsetY)
     if (segRef.wallpaper == selectedWallpaper_ && segRef.customWallpaperSpriteId == 0) {
         return;
     }
-    int paperPrice = 0;
     std::string_view paperTitle = "Tapiz";
     for (const auto& entry : GetWallpaperCatalog()) {
         if (entry.wallpaperKind == selectedWallpaper_) {
-            paperPrice = entry.priceDollars;
             paperTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
             break;
         }
-    }
-    if (!IsFreeConstructionActive()) {
-        if (playerMoney_ < paperPrice) {
-            SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                            std::to_string(paperPrice) + " (" + std::string(paperTitle) + ").",
-                        false);
-            return;
-        }
-        playerMoney_ -= paperPrice;
     }
     segRef.wallpaper = selectedWallpaper_;
     segRef.customWallpaperSpriteId = 0;
@@ -1247,13 +1425,6 @@ void SupportGame::ApplyHomeBuildFillAll() {
         return;
     }
     if (homeBuildCategory_ == HomeBuildCategory::FloorTiles) {
-        int unitPrice = 0;
-        for (const auto& entry : GetTileFloorCatalog()) {
-            if (entry.tileKind == selectedTileFloor_) {
-                unitPrice = entry.priceDollars;
-                break;
-            }
-        }
         int changedCount = 0;
         for (int tileU = 0; tileU < homeGridWidth_; ++tileU) {
             for (int tileV = 0; tileV < homeGridDepth_; ++tileV) {
@@ -1265,19 +1436,6 @@ void SupportGame::ApplyHomeBuildFillAll() {
         if (changedCount == 0) {
             return;
         }
-        // EN: Bulk discount: 50% off when tiling the entire floor at once (free in Creative Mode)
-        // ES: Descuento por volumen: 50% al cubrir todo el piso de una vez (gratis en Modo Creativo)
-        const int totalCost = std::max(unitPrice > 0 ? 1 : 0, (changedCount * unitPrice) / 2);
-        if (!IsFreeConstructionActive()) {
-            if (playerMoney_ < totalCost) {
-                SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                                std::to_string(totalCost) +
-                                std::string(PickLangText(language_, " para todo el piso.", " for full floor.")),
-                            false);
-                return;
-            }
-            playerMoney_ -= totalCost;
-        }
         for (auto& tileCol : homeTileFloors_) {
             tileCol.fill(selectedTileFloor_);
         }
@@ -1286,13 +1444,6 @@ void SupportGame::ApplyHomeBuildFillAll() {
     }
 
     if (homeBuildCategory_ == HomeBuildCategory::Wallpaper) {
-        int unitPrice = 0;
-        for (const auto& entry : GetWallpaperCatalog()) {
-            if (entry.wallpaperKind == selectedWallpaper_) {
-                unitPrice = entry.priceDollars;
-                break;
-            }
-        }
         int changedCount = 0;
         for (int edgeIdx = 0; edgeIdx <= homeGridDepth_; ++edgeIdx) {
             for (int spanIdx = 0; spanIdx < homeGridWidth_; ++spanIdx) {
@@ -1312,17 +1463,6 @@ void SupportGame::ApplyHomeBuildFillAll() {
         }
         if (changedCount == 0) {
             return;
-        }
-        const int totalCost = std::max(unitPrice > 0 ? 1 : 0, (changedCount * unitPrice) / 2);
-        if (!IsFreeConstructionActive()) {
-            if (playerMoney_ < totalCost) {
-                SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                                std::to_string(totalCost) +
-                                std::string(PickLangText(language_, " para empapelar todo.", " to wallpaper all.")),
-                            false);
-                return;
-            }
-            playerMoney_ -= totalCost;
         }
         for (int edgeIdx = 0; edgeIdx <= homeGridDepth_; ++edgeIdx) {
             for (int spanIdx = 0; spanIdx < homeGridWidth_; ++spanIdx) {
@@ -1620,8 +1760,10 @@ std::vector<HomeWallEdgeTarget> SupportGame::GetWallDragPreviewEdges() const {
     }
     // EN: Lock the wall row to the dominant orthogonal axis (U or V) from start vertex to end vertex
     // ES: Bloquea la hilera de pared al eje ortogonal dominante (U o V) desde el vértice inicial al final
+    const int maxEdgeU = (screenState_ == GameScreenState::PlayerHome) ? (homeGridDepth_ - 1) : homeGridDepth_;
+    const int maxEdgeV = (screenState_ == GameScreenState::PlayerHome) ? (homeGridWidth_ - 1) : homeGridWidth_;
     if (std::abs(deltaU) >= std::abs(deltaV)) {
-        const int fixedEdgeV = std::clamp(wallDragStartVertex_.posY, 0, homeGridDepth_);
+        const int fixedEdgeV = std::clamp(wallDragStartVertex_.posY, 0, maxEdgeU);
         const int minSpanU = std::clamp(std::min(wallDragStartVertex_.posX, wallDragEndVertex_.posX),
                                         0, homeGridWidth_);
         const int maxSpanU = std::clamp(std::max(wallDragStartVertex_.posX, wallDragEndVertex_.posX),
@@ -1632,7 +1774,7 @@ std::vector<HomeWallEdgeTarget> SupportGame::GetWallDragPreviewEdges() const {
         }
         return previewEdges;
     }
-    const int fixedEdgeU = std::clamp(wallDragStartVertex_.posX, 0, homeGridWidth_);
+    const int fixedEdgeU = std::clamp(wallDragStartVertex_.posX, 0, maxEdgeV);
     const int minSpanV = std::clamp(std::min(wallDragStartVertex_.posY, wallDragEndVertex_.posY),
                                     0, homeGridDepth_);
     const int maxSpanV = std::clamp(std::max(wallDragStartVertex_.posY, wallDragEndVertex_.posY),
@@ -1654,25 +1796,44 @@ bool SupportGame::ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget,
         edgeTarget.spanIndex < 0 || edgeTarget.spanIndex >= maxSpanIndex) {
         return false;
     }
-    auto& wallGrid = edgeTarget.isVerticalV ? homeWallsV_ : homeWallsU_;
-    HomeWallSegment& segRef = wallGrid[static_cast<std::size_t>(edgeTarget.edgeIndex)]
-                                      [static_cast<std::size_t>(edgeTarget.spanIndex)];
-    const bool requiresExistingWall = (selectedWallTool_ == WallSegmentKind::WindowWall ||
-                                       selectedWallTool_ == WallSegmentKind::DoorWall ||
-                                       selectedWallTool_ == WallSegmentKind::ArchWall);
-    if (requiresExistingWall &&
-        segRef.kind != WallSegmentKind::SolidWall &&
-        segRef.kind != WallSegmentKind::WindowWall &&
-        segRef.kind != WallSegmentKind::DoorWall &&
-        segRef.kind != WallSegmentKind::ArchWall) {
+    const bool isFrontPerimeter = edgeTarget.isVerticalV
+        ? (edgeTarget.edgeIndex == homeGridWidth_)
+        : (edgeTarget.edgeIndex == homeGridDepth_);
+    if (isFrontPerimeter && screenState_ == GameScreenState::PlayerHome) {
         if (showFeedback) {
             SetFeedback(std::string(PickLangText(
                 language_,
-                "No puedes colocar esto aquí.",
-                "You cannot place this here.")), false);
+                "Las paredes delanteras no se pueden editar.",
+                "Front walls cannot be edited.")), false);
         }
         return false;
     }
+    if (DoesStructureEdgeCollide(edgeTarget, selectedWallTool_)) {
+        if (showFeedback) {
+            SetFeedback(std::string(PickLangText(
+                language_,
+                "Espacio ocupado por un objeto.",
+                "Space occupied by an object.")), false);
+        }
+        return false;
+    }
+    auto& wallGrid = edgeTarget.isVerticalV ? homeWallsV_ : homeWallsU_;
+    HomeWallSegment& segRef = wallGrid[static_cast<std::size_t>(edgeTarget.edgeIndex)]
+                                      [static_cast<std::size_t>(edgeTarget.spanIndex)];
+    const bool requiresExistingWall = (IsWallMountedPropKind(selectedWallTool_) ||
+                                       selectedWallTool_ == WallSegmentKind::ArchWall);
+    const bool hadExistingWall = (segRef.kind != WallSegmentKind::None &&
+                                  segRef.kind != WallSegmentKind::ColumnWall);
+    if (requiresExistingWall && !hadExistingWall) {
+        if (showFeedback) {
+            SetFeedback(std::string(PickLangText(
+                language_,
+                "Debes colocarlo sobre una pared existente.",
+                "Must be placed on an existing wall.")), false);
+        }
+        return false;
+    }
+    const bool preserveWallpaper = hadExistingWall && requiresExistingWall;
     if (selectedWallTool_ == WallSegmentKind::ColumnWall) {
         if (segRef.hasColumn || segRef.kind == WallSegmentKind::ColumnWall) {
             return false;
@@ -1680,23 +1841,12 @@ bool SupportGame::ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget,
     } else if (segRef.kind == selectedWallTool_) {
         return false;
     }
-    int buildPrice = 0;
     std::string_view buildTitle = "Pared";
     for (const auto& entry : GetWallBuildCatalog()) {
         if (entry.wallKind == selectedWallTool_) {
-            buildPrice = entry.priceDollars;
             buildTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
             break;
         }
-    }
-    if (!IsFreeConstructionActive()) {
-        if (playerMoney_ < buildPrice) {
-            SetFeedback(std::string(PickLangText(language_, "Necesitas $", "Need $")) +
-                            std::to_string(buildPrice) + " (" + std::string(buildTitle) + ").",
-                        false);
-            return false;
-        }
-        playerMoney_ -= buildPrice;
     }
     if (selectedWallTool_ == WallSegmentKind::ColumnWall) {
         segRef.hasColumn = true;
@@ -1710,9 +1860,9 @@ bool SupportGame::ApplyStructureToolToEdge(const HomeWallEdgeTarget& edgeTarget,
         segRef.customWallSpriteId = 0;
         segRef.wallTint = GetSelectedBuilderColor();
         if (segRef.kind != WallSegmentKind::None) {
-            // EN: Preserve existing wallpaper when inserting a window, door, or arch into an existing wall
-            // ES: Conserva el papel tapiz existente al insertar ventana, puerta o arco en una pared ya construida
-            if (!requiresExistingWall) {
+            // EN: Preserve existing wallpaper when inserting a window, door, fireplace, or arch into an existing wall
+            // ES: Conserva el papel tapiz existente al insertar ventana, puerta, chimenea o arco en una pared ya construida
+            if (!preserveWallpaper) {
                 segRef.wallpaper = selectedWallpaper_;
                 segRef.wallpaperTint = GetSelectedBuilderColor();
             }
@@ -1740,6 +1890,34 @@ void SupportGame::BeginPaintStroke() {
     lastStrokeEdge_ = HomeWallEdgeTarget{};
     hasWallDragLine_ = false;
     wallDragInitialEdge_ = HomeWallEdgeTarget{};
+}
+
+bool SupportGame::ApplyHomeBuildToTile(const int tileU, const int tileV,
+                                         const bool isDragContinuation) {
+    if (tileU < 0 || tileU >= homeGridWidth_ || tileV < 0 || tileV >= homeGridDepth_) {
+        return false;
+    }
+    TileFloorKind& cellRef = homeTileFloors_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+    int& customTileRef = homeCustomTileSprites_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)];
+    if (cellRef == selectedTileFloor_ && customTileRef == 0) {
+        return false;
+    }
+    std::string_view tileTitle = "Baldosa";
+    for (const auto& entry : GetTileFloorCatalog()) {
+        if (entry.tileKind == selectedTileFloor_) {
+            tileTitle = PickLangText(language_, entry.titleEs, entry.titleEn);
+            break;
+        }
+    }
+    cellRef = selectedTileFloor_;
+    customTileRef = 0;
+    homeTileTints_[static_cast<std::size_t>(tileU)][static_cast<std::size_t>(tileV)] = GetSelectedBuilderColor();
+    if (!isDragContinuation) {
+        SetFeedback(std::string(tileTitle) +
+                        std::string(PickLangText(language_, " colocada!", " placed!")),
+                    true);
+    }
+    return true;
 }
 
 void SupportGame::ContinuePaintStrokeAt(const int roomOffsetX, const int roomOffsetY) {
@@ -1770,6 +1948,26 @@ void SupportGame::ContinuePaintStrokeAt(const int roomOffsetX, const int roomOff
     if (isTileTarget) {
         if (hoveredBuildTile_.posX == lastStrokeTile_.posX &&
             hoveredBuildTile_.posY == lastStrokeTile_.posY) {
+            return;
+        }
+        if (homeBuildCategory_ == HomeBuildCategory::FloorTiles &&
+            IsRoomOffsetInsideIsoGrid(roomOffsetX, roomOffsetY, homeGridWidth_, homeGridDepth_)) {
+            if (lastStrokeTile_.posX < 0 || lastStrokeTile_.posY < 0) {
+                lastStrokeTile_ = hoveredBuildTile_;
+                (void)ApplyHomeBuildToTile(hoveredBuildTile_.posX, hoveredBuildTile_.posY, false);
+                return;
+            }
+            // EN: Interpolate every intermediate tile along the drag path so fast mouse movement never leaves gaps
+            // ES: Interpola cada baldosa intermedia en el trazo para no dejar huecos al arrastrar rápido
+            const int deltaU = hoveredBuildTile_.posX - lastStrokeTile_.posX;
+            const int deltaV = hoveredBuildTile_.posY - lastStrokeTile_.posY;
+            const int stepCount = std::max(std::abs(deltaU), std::abs(deltaV));
+            for (int stepIdx = 1; stepIdx <= stepCount; ++stepIdx) {
+                const int interpU = lastStrokeTile_.posX + (deltaU * stepIdx) / stepCount;
+                const int interpV = lastStrokeTile_.posY + (deltaV * stepIdx) / stepCount;
+                (void)ApplyHomeBuildToTile(interpU, interpV, stepIdx < stepCount);
+            }
+            lastStrokeTile_ = hoveredBuildTile_;
             return;
         }
         lastStrokeTile_ = hoveredBuildTile_;
@@ -1844,6 +2042,11 @@ void SupportGame::SelectBuilderEditTool(const BuilderEditTool editTool) noexcept
         isHomeEditMode_ = true;
         isHomeBuildMode_ = false;
         selectedEditObject_ = -1;
+        hasWallDragLine_ = false;
+        hasActivePaintStroke_ = false;
+    } else if (IsIsoRoomScreenState(screenState_) && editTool != BuilderEditTool::Pan) {
+        isHomeEditMode_ = true;
+        isHomeBuildMode_ = false;
         hasWallDragLine_ = false;
         hasActivePaintStroke_ = false;
     }
@@ -2008,6 +2211,7 @@ bool SupportGame::DispatchBuilderUiHitTarget(const UiHitBox& hitBox, const Point
             ToggleHomeObjectsDrawer();
             return true;
         case UiHitTargetKind::ToggleHomeBuildBtn:
+            CloseHomeHudModal();
             ToggleHomeBuildMode();
             return true;
         case UiHitTargetKind::ToggleCreativeBuildFree:
@@ -2048,7 +2252,8 @@ bool SupportGame::DispatchBuilderUiHitTarget(const UiHitBox& hitBox, const Point
             return true;
         case UiHitTargetKind::HomeBuildApplyAt: {
             const PointInt roomPoint = CanvasToHomeRoomOffset(
-                canvasPos.posX, canvasPos.posY, homeZoomLevel_, GetHomeRoomStageShiftX());
+                canvasPos.posX, canvasPos.posY, homeZoomLevel_,
+                GetHomeRoomStageShiftX(), GetHomeRoomStageShiftY());
             BeginPaintStroke();
             ContinuePaintStrokeAt(roomPoint.posX, roomPoint.posY);
             return true;
@@ -2104,7 +2309,8 @@ bool SupportGame::DispatchBuilderUiHitTarget(const UiHitBox& hitBox, const Point
             return true;
         case UiHitTargetKind::HomeEditPlaceAt: {
             const PointInt roomPoint = CanvasToHomeRoomOffset(
-                canvasPos.posX, canvasPos.posY, homeZoomLevel_, GetHomeRoomStageShiftX());
+                canvasPos.posX, canvasPos.posY, homeZoomLevel_,
+                GetHomeRoomStageShiftX(), GetHomeRoomStageShiftY());
             PlaceHeldHomeObject(roomPoint.posX, roomPoint.posY);
             return true;
         }
@@ -2249,6 +2455,8 @@ void SupportGame::ApplyBuilderEditToolAt(const int roomOffsetX, const int roomOf
             } else if (pickedBuiltInObjectKind >= 0) {
                 InteractWithHomeObject(pickedBuiltInObjectKind);
             }
+            return;
+        case BuilderEditTool::Pan:
             return;
     }
 }

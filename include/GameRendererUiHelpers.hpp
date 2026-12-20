@@ -4,6 +4,8 @@
 #include "Types.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -288,6 +290,145 @@ inline void BlitCanvasScale2x(PixelCanvas& dstCanvas, const int dstOriginX, cons
         return std::string(text.substr(0, maxChars));
     }
     return std::string(text.substr(0, maxChars - 2)) + "..";
+}
+
+// EN: Scanline-fill and stroke a 4-point convex quad for stylized angled dialogue frames
+// ES: Rellena por líneas y traza un cuadrilátero convexo de 4 puntos para marcos de diálogo estilizados
+inline void FillConvexQuad(PixelCanvas& canvas,
+                           const PointInt p0,
+                           const PointInt p1,
+                           const PointInt p2,
+                           const PointInt p3,
+                           const ColorRGBA fillColor) {
+    const std::array<PointInt, 4> pts = {{p0, p1, p2, p3}};
+    int minY = pts[0].posY;
+    int maxY = pts[0].posY;
+    for (const PointInt pt : pts) {
+        minY = std::min(minY, pt.posY);
+        maxY = std::max(maxY, pt.posY);
+    }
+    for (int scanY = minY; scanY <= maxY; ++scanY) {
+        int leftX = 100000;
+        int rightX = -100000;
+        for (std::size_t edgeIdx = 0U; edgeIdx < 4U; ++edgeIdx) {
+            const PointInt aPt = pts[edgeIdx];
+            const PointInt bPt = pts[(edgeIdx + 1U) % 4U];
+            if ((aPt.posY <= scanY && bPt.posY > scanY) ||
+                (bPt.posY <= scanY && aPt.posY > scanY)) {
+                const float t = static_cast<float>(scanY - aPt.posY) /
+                                static_cast<float>(bPt.posY - aPt.posY);
+                const int hitX = aPt.posX +
+                    static_cast<int>(std::round(t * static_cast<float>(bPt.posX - aPt.posX)));
+                leftX = std::min(leftX, hitX);
+                rightX = std::max(rightX, hitX);
+            }
+        }
+        if (leftX <= rightX) {
+            canvas.FillRect(RectInt{leftX, scanY, rightX - leftX + 1, 1}, fillColor);
+        }
+    }
+}
+
+inline void StrokeConvexQuad(PixelCanvas& canvas,
+                             const PointInt p0,
+                             const PointInt p1,
+                             const PointInt p2,
+                             const PointInt p3,
+                             const ColorRGBA borderColor) {
+    canvas.DrawLine(p0.posX, p0.posY, p1.posX, p1.posY, borderColor);
+    canvas.DrawLine(p1.posX, p1.posY, p2.posX, p2.posY, borderColor);
+    canvas.DrawLine(p2.posX, p2.posY, p3.posX, p3.posY, borderColor);
+    canvas.DrawLine(p3.posX, p3.posY, p0.posX, p0.posY, borderColor);
+}
+
+// EN: Render Hades-style angled parchment dialogue box with gold filigree border and speaker crest plaque
+// ES: Renderiza la caja de diálogo estilo Hades con pergamino angulado, borde dorado y placa del hablante
+inline void DrawHadesDialogueBox(PixelCanvas& canvas,
+                                 const RectInt boxRect,
+                                 const std::string_view speakerName,
+                                 const std::string_view speakerRole,
+                                 const bool showAdvanceTriangle) {
+    constexpr ColorRGBA kObsidianFrame{24, 22, 26, 246};
+    constexpr ColorRGBA kBrassGold{198, 170, 78, 255};
+    constexpr ColorRGBA kBrassDim{118, 98, 44, 255};
+    constexpr ColorRGBA kParchmentFill{236, 233, 222, 255};
+    constexpr ColorRGBA kParchmentCrack{212, 207, 194, 255};
+    constexpr ColorRGBA kPlaqueFill{38, 35, 44, 252};
+    constexpr ColorRGBA kCrimsonAccent{196, 48, 34, 255};
+    constexpr ColorRGBA kRoleCoral{214, 108, 72, 255};
+
+    const int x = boxRect.posX;
+    const int y = boxRect.posY;
+    const int w = boxRect.width;
+    const int h = boxRect.height;
+
+    // EN: Outer angled dark-bronze frame + double brass filigree outline
+    // ES: Marco exterior angulado bronce oscuro + doble borde dorado
+    const PointInt op0{x + 2, y};
+    const PointInt op1{x + w, y + 3};
+    const PointInt op2{x + w - 12, y + h};
+    const PointInt op3{x + 8, y + h - 2};
+    FillConvexQuad(canvas, op0, op1, op2, op3, kObsidianFrame);
+    StrokeConvexQuad(canvas, op0, op1, op2, op3, kBrassGold);
+    StrokeConvexQuad(canvas,
+                     PointInt{op0.posX + 2, op0.posY + 2},
+                     PointInt{op1.posX - 2, op1.posY + 2},
+                     PointInt{op2.posX - 2, op2.posY - 2},
+                     PointInt{op3.posX + 2, op3.posY - 2},
+                     kBrassDim);
+
+    // EN: Inner parchment text surface with subtle marble crack accents
+    // ES: Superficie interior de pergamino con grietas sutiles de mármol
+    const PointInt ip0{x + 8, y + 7};
+    const PointInt ip1{x + w - 7, y + 9};
+    const PointInt ip2{x + w - 17, y + h - 6};
+    const PointInt ip3{x + 13, y + h - 7};
+    FillConvexQuad(canvas, ip0, ip1, ip2, ip3, kParchmentFill);
+    canvas.DrawLine(ip1.posX - 42, ip1.posY + 2, ip1.posX - 66, ip1.posY + 28, kParchmentCrack);
+    canvas.DrawLine(ip1.posX - 66, ip1.posY + 28, ip1.posX - 58, ip1.posY + 46, kParchmentCrack);
+    canvas.DrawLine(ip2.posX - 36, ip2.posY - 2, ip2.posX - 54, ip2.posY - 22, kParchmentCrack);
+    StrokeConvexQuad(canvas, ip0, ip1, ip2, ip3, ColorRGBA{38, 34, 32, 255});
+
+    // EN: Protruding top-left angled speaker nameplate with crimson/gold corner crest
+    // ES: Placa superior izquierda del hablante con borde dorado y emblema carmesí/dorado
+    const int nameW = canvas.MeasureTextWidth(speakerName, 1);
+    const int roleW = canvas.MeasureTextWidth(speakerRole, 1);
+    const int plaqueW = std::min(w - 28, std::max(132, std::max(nameW, roleW) + 42));
+    const int px = x + 14;
+    const int py = y - 16;
+    const int ph = 24;
+    const PointInt np0{px, py};
+    const PointInt np1{px + plaqueW, py};
+    const PointInt np2{px + plaqueW - 10, py + ph};
+    const PointInt np3{px + 4, py + ph};
+    FillConvexQuad(canvas, np0, np1, np2, np3, kPlaqueFill);
+    StrokeConvexQuad(canvas, np0, np1, np2, np3, kBrassGold);
+
+    // Decorative corner crest leaves on top-left of plaque
+    canvas.FillRoundedRect(RectInt{px - 4, py - 3, 8, 8}, kCrimsonAccent);
+    canvas.FillRoundedRect(RectInt{px + 2, py - 5, 6, 6}, kBrassGold);
+    canvas.FillRoundedRect(RectInt{px - 6, py + 4, 6, 6}, kCrimsonAccent);
+
+    const int textCenterX = px + (plaqueW - 6) / 2;
+    DrawSnesShadowText(canvas, textCenterX - nameW / 2, py + 4,
+                       speakerName, ColorRGBA{248, 244, 232, 255});
+    if (!speakerRole.empty()) {
+        canvas.DrawText(textCenterX - roleW / 2, py + 14, speakerRole, kRoleCoral, 1);
+    }
+
+    // EN: Bottom-right advance indicator triangle
+    // ES: Triángulo indicador de avance en la esquina inferior derecha
+    if (showAdvanceTriangle) {
+        const int tx = x + w - 34;
+        const int ty = y + h - 18;
+        for (int row = 0; row < 7; ++row) {
+            const int half = 6 - row;
+            canvas.DrawLine(tx - half, ty + row, tx + half, ty + row, kPlaqueFill);
+        }
+        canvas.DrawLine(tx - 6, ty, tx + 6, ty, kBrassGold);
+        canvas.DrawLine(tx - 6, ty, tx, ty + 6, kBrassGold);
+        canvas.DrawLine(tx + 6, ty, tx, ty + 6, kBrassGold);
+    }
 }
 
 } // namespace PixelDesk::RendererUi

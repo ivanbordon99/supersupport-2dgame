@@ -18,6 +18,7 @@ GameRenderer::GameRenderer()
       lauraImage_(PixelCanvas::LoadFromPng("assets/images/laura.png")),
       kevinImage_(PixelCanvas::LoadFromPng("assets/images/kevin.png")),
       sergiImage_(PixelCanvas::LoadFromPng("assets/images/sergi.png")),
+      mirthaImage_(PixelCanvas::LoadFromPng("assets/images/mirtha.png")),
       titleBgImage_(PixelCanvas::LoadFromPng("assets/images/title_bg.png")),
       pressStartBgImage_(PixelCanvas::LoadFromPng("assets/images/press_start_bg.png")),
       cleanLogoImage_(PixelCanvas::LoadFromPng("assets/images/supersupport_logo_clean.png")),
@@ -112,6 +113,51 @@ GameRenderer::GameRenderer()
       homeRoomCanvas_(kHomeStageCanvasSize * 2, kHomeStageCanvasSize * 2) {
     gpuAtlasQuads_.reserve(128);
 
+    // EN: Slice 4x4 player walking sprite sheet into 16 cached frames
+    // ES: Recortar la hoja de caminar 4x4 del jugador en 16 cuadros en caché
+    const PixelImage walkSheet = PixelCanvas::LoadFromPng("assets/images/player_walk_sheet.png");
+    if (walkSheet.IsValid() && walkSheet.imageWidth >= 4 && walkSheet.imageHeight >= 4) {
+        const int cellW = walkSheet.imageWidth / 4;
+        const int cellH = walkSheet.imageHeight / 4;
+        for (int rowIdx = 0; rowIdx < 4; ++rowIdx) {
+            for (int colIdx = 0; colIdx < 4; ++colIdx) {
+                PixelImage& dstFrame = playerWalkFrames_[static_cast<std::size_t>(rowIdx * 4 + colIdx)];
+                dstFrame.imageWidth = cellW;
+                dstFrame.imageHeight = cellH;
+                dstFrame.pixelData.resize(static_cast<std::size_t>(cellW * cellH));
+                for (int py = 0; py < cellH; ++py) {
+                    const int srcY = rowIdx * cellH + py;
+                    for (int px = 0; px < cellW; ++px) {
+                        const int srcX = colIdx * cellW + px;
+                        dstFrame.pixelData[static_cast<std::size_t>(py * cellW + px)] =
+                            walkSheet.pixelData[static_cast<std::size_t>(srcY * walkSheet.imageWidth + srcX)];
+                    }
+                }
+            }
+        }
+    }
+
+    // EN: Slice 4x1 player idle sprite sheet into 4 cached directional frames
+    // ES: Recortar la hoja de reposo 4x1 del jugador en 4 cuadros direccionales en caché
+    const PixelImage idleSheet = PixelCanvas::LoadFromPng("assets/images/player_idle_sheet.png");
+    if (idleSheet.IsValid() && idleSheet.imageWidth >= 4 && idleSheet.imageHeight >= 1) {
+        const int cellW = idleSheet.imageWidth / 4;
+        const int cellH = idleSheet.imageHeight;
+        for (int dirIdx = 0; dirIdx < 4; ++dirIdx) {
+            PixelImage& dstFrame = playerIdleFrames_[static_cast<std::size_t>(dirIdx)];
+            dstFrame.imageWidth = cellW;
+            dstFrame.imageHeight = cellH;
+            dstFrame.pixelData.resize(static_cast<std::size_t>(cellW * cellH));
+            for (int py = 0; py < cellH; ++py) {
+                for (int px = 0; px < cellW; ++px) {
+                    const int srcX = dirIdx * cellW + px;
+                    dstFrame.pixelData[static_cast<std::size_t>(py * cellW + px)] =
+                        idleSheet.pixelData[static_cast<std::size_t>(py * idleSheet.imageWidth + srcX)];
+                }
+            }
+        }
+    }
+
     // EN: Build 64x454 seamless wallpaper, window, door, and arch textures for unified GPU wall rendering
     // ES: Construye texturas 64x454 de tapices, ventana, puerta y arco para renderizado GPU unificado
     constexpr int kWallTexW = 64;
@@ -142,9 +188,50 @@ GameRenderer::GameRenderer()
         }
     };
 
-    for (int wpIdx = 0; wpIdx < 5; ++wpIdx) {
+    static constexpr std::array<std::string_view, kWallpaperStyleCount> kWallpaperThumbPaths = {{
+        "assets/images/home_wp_cream_thumb.png",
+        "assets/images/home_wp_skystripes_thumb.png",
+        "assets/images/home_wp_sage_thumb.png",
+        "assets/images/home_wp_brick_thumb.png",
+        "assets/images/home_wp_woodpanel_thumb.png",
+        "assets/images/home_wp_nightfloral_thumb.png",
+        "assets/images/home_wp_polka_thumb.png",
+        "assets/images/home_wp_chevron_thumb.png",
+        "assets/images/home_wp_terracotta_thumb.png",
+        "assets/images/home_wp_emerald_thumb.png",
+        "assets/images/home_wp_neoncyber_thumb.png",
+        "assets/images/home_wp_sunset_thumb.png",
+        "assets/images/home_wp_plaid_thumb.png",
+        "assets/images/home_wp_castle_thumb.png",
+        "assets/images/home_wp_lavender_thumb.png"
+    }};
+    static constexpr std::array<std::string_view, kWallpaperStyleCount - 1U> kWallpaperPanelPaths = {{
+        "assets/images/home_wp_skystripes.png",
+        "assets/images/home_wp_sage.png",
+        "assets/images/home_wp_brick.png",
+        "assets/images/home_wp_woodpanel.png",
+        "assets/images/home_wp_nightfloral.png",
+        "assets/images/home_wp_polka.png",
+        "assets/images/home_wp_chevron.png",
+        "assets/images/home_wp_terracotta.png",
+        "assets/images/home_wp_emerald.png",
+        "assets/images/home_wp_neoncyber.png",
+        "assets/images/home_wp_sunset.png",
+        "assets/images/home_wp_plaid.png",
+        "assets/images/home_wp_castle.png",
+        "assets/images/home_wp_lavender.png"
+    }};
+    for (std::size_t thumbIdx = 0U; thumbIdx < kWallpaperThumbPaths.size(); ++thumbIdx) {
+        homeWallpaperThumbSprites_[thumbIdx] = PixelCanvas::LoadFromPng(kWallpaperThumbPaths[thumbIdx]);
+    }
+    for (std::size_t wpIdx = 0U; wpIdx < kWallpaperStyleCount - 1U; ++wpIdx) {
+        PixelImage loadedWp = PixelCanvas::LoadFromPng(kWallpaperPanelPaths[wpIdx]);
+        if (loadedWp.IsValid()) {
+            homeWallpaperPanels_[wpIdx] = std::move(loadedWp);
+            continue;
+        }
         PixelImage wpImg = makeBlankWallTex();
-        const WallpaperStyleKind wpKind = static_cast<WallpaperStyleKind>(wpIdx + 1);
+        const WallpaperStyleKind wpKind = static_cast<WallpaperStyleKind>(wpIdx + 1U);
         for (int row = 0; row < kWallTexH; ++row) {
             const int elevZ = ((kWallTexH - 1 - row) * kHomeWallHeightPx) / kWallTexH;
             for (int col = 0; col < kWallTexW; ++col) {
@@ -176,7 +263,7 @@ GameRenderer::GameRenderer()
             }
         }
         copyCrownAndBaseboard(wpImg);
-        homeWallpaperPanels_[static_cast<std::size_t>(wpIdx)] = std::move(wpImg);
+        homeWallpaperPanels_[wpIdx] = std::move(wpImg);
     }
 
     // Window overlay (elevZ 24..50, x 8..56)
@@ -229,6 +316,38 @@ GameRenderer::GameRenderer()
         }
     }
 
+    // EN: Load 7 Nano Banana architectural wall prop overlays (3 windows, 3 doors, fireplace) + 64x64 thumbnails
+    // ES: Carga los 7 overlays arquitectónicos de Nano Banana (3 ventanas, 3 puertas, chimenea) y miniaturas 64x64
+    static constexpr std::array<std::string_view, 7U> kWallPropOverlayPaths = {{
+        "assets/images/home_win_classic.png",
+        "assets/images/home_win_arched.png",
+        "assets/images/home_win_round.png",
+        "assets/images/home_door_oak.png",
+        "assets/images/home_door_glass.png",
+        "assets/images/home_door_arch.png",
+        "assets/images/home_fireplace.png"
+    }};
+    static constexpr std::array<std::string_view, 7U> kWallPropThumbPaths = {{
+        "assets/images/home_win_classic_thumb.png",
+        "assets/images/home_win_arched_thumb.png",
+        "assets/images/home_win_round_thumb.png",
+        "assets/images/home_door_oak_thumb.png",
+        "assets/images/home_door_glass_thumb.png",
+        "assets/images/home_door_arch_thumb.png",
+        "assets/images/home_fireplace_thumb.png"
+    }};
+    for (std::size_t propIdx = 0U; propIdx < 7U; ++propIdx) {
+        homeWallPropThumbs_[propIdx] = PixelCanvas::LoadFromPng(kWallPropThumbPaths[propIdx]);
+        homeWallPropOverlays_[propIdx] = PixelCanvas::LoadFromPng(kWallPropOverlayPaths[propIdx]);
+        if (!homeWallPropOverlays_[propIdx].IsValid()) {
+            homeWallPropOverlays_[propIdx] = (propIdx < 3U) ? homeWallWindowOverlay_ : homeWallDoorOverlay_;
+        }
+    }
+    homeFireplaceV_ = PixelCanvas::LoadFromPng("assets/images/home_fireplace_v.png");
+    if (!homeFireplaceV_.IsValid()) {
+        homeFireplaceV_ = homeWallPropOverlays_[6];
+    }
+
     // Archway variants for every wallpaper style (interior transparent opening vs exterior black opening)
     // ES: Variantes de arco para cada estilo de tapiz (interior transparente vs exterior negro)
     auto buildArchWall = [&](const PixelImage& baseWallTex, const bool isExterior) -> PixelImage {
@@ -254,7 +373,7 @@ GameRenderer::GameRenderer()
     };
     homeWallArchInterior_[0] = buildArchWall(homeWallPanelU_, false);
     homeWallArchExterior_[0] = buildArchWall(homeWallPanelU_, true);
-    for (std::size_t wpIdx = 0; wpIdx < 5; ++wpIdx) {
+    for (std::size_t wpIdx = 0; wpIdx < kWallpaperStyleCount - 1U; ++wpIdx) {
         homeWallArchInterior_[wpIdx + 1U] = buildArchWall(homeWallpaperPanels_[wpIdx], false);
         homeWallArchExterior_[wpIdx + 1U] = buildArchWall(homeWallpaperPanels_[wpIdx], true);
     }
@@ -267,11 +386,60 @@ GameRenderer::GameRenderer()
         homeWallColumnImg_.pixelData.assign(static_cast<std::size_t>(32 * kWallTexH), ColorRGBA{218, 214, 206, 255});
     }
 
-    // EN: Pre-bake 64x34 2x Hi-Res isometric diamond sprites for each floor tile kind into GPU atlas
-    // ES: Pre-hornea sprites isométricos 64x34 a 2x para cada tipo de baldosa en el atlas GPU
+    // EN: Load 256x136 isometric diamond PNGs for each sprite-based floor tile kind (with procedural 64x34 fallback)
+    // ES: Carga los PNG isométricos 256x136 de cada baldosa con sprite (con respaldo procedural 64x34)
+    static constexpr std::array<std::string_view, kTileFloorKindCount - 1U> kFloorTilePaths = {{
+        "assets/images/home_floor_wood.png",        // 1: OakWood
+        "assets/images/home_floor_marble.png",      // 2: MarbleTile
+        "assets/images/home_floor_terracotta.png",  // 3: Terracotta
+        "assets/images/home_floor_azulejo.png",     // 4: Azulejo
+        "assets/images/home_floor_stone.png",       // 5: Cobblestone
+        "",                                         // 6: PlushCarpet (legacy)
+        "",                                         // 7: GrassTurf (legacy)
+        "",                                         // 8: StadiumTrack (legacy)
+        "",                                         // 9: AsphaltRoad (legacy)
+        "",                                         // 10: WaterPool (legacy)
+        "",                                         // 11: EmptyVoid
+        "assets/images/home_floor_parquet.png",     // 12: HerringboneParquet
+        "assets/images/home_floor_brick.png",       // 13: RedBrick
+        "assets/images/home_floor_slate.png",       // 14: DarkSlate
+        "assets/images/home_floor_tatami.png",      // 15: TatamiMat
+        "assets/images/home_floor_neongrid.png",    // 16: NeonGrid
+        "assets/images/home_floor_emerald.png",     // 17: EmeraldMosaic
+        "assets/images/home_floor_sandstone.png",   // 18: Sandstone
+        "assets/images/home_floor_cafe.png",        // 19: CheckeredCafe
+        "assets/images/home_floor_mossystone.png",  // 20: MossyStone
+        "assets/images/home_floor_royalcarpet.png"  // 21: RoyalCarpet
+    }};
+    static constexpr std::array<std::string_view, 15U> kFloorThumbPaths = {{
+        "assets/images/home_floor_wood_thumb.png",
+        "assets/images/home_floor_marble_thumb.png",
+        "assets/images/home_floor_terracotta_thumb.png",
+        "assets/images/home_floor_azulejo_thumb.png",
+        "assets/images/home_floor_stone_thumb.png",
+        "assets/images/home_floor_parquet_thumb.png",
+        "assets/images/home_floor_brick_thumb.png",
+        "assets/images/home_floor_slate_thumb.png",
+        "assets/images/home_floor_tatami_thumb.png",
+        "assets/images/home_floor_neongrid_thumb.png",
+        "assets/images/home_floor_emerald_thumb.png",
+        "assets/images/home_floor_sandstone_thumb.png",
+        "assets/images/home_floor_cafe_thumb.png",
+        "assets/images/home_floor_mossystone_thumb.png",
+        "assets/images/home_floor_royalcarpet_thumb.png"
+    }};
+    for (std::size_t thumbIdx = 0U; thumbIdx < kFloorThumbPaths.size(); ++thumbIdx) {
+        homeFloorThumbSprites_[thumbIdx] = PixelCanvas::LoadFromPng(kFloorThumbPaths[thumbIdx]);
+    }
     for (std::size_t tileIdx = 0U; tileIdx < kTileFloorKindCount - 1U; ++tileIdx) {
         const TileFloorKind kind = static_cast<TileFloorKind>(tileIdx + 1U);
         PixelImage& tileImg = homeFloorTileSprites_[tileIdx];
+        if (!kFloorTilePaths[tileIdx].empty()) {
+            tileImg = PixelCanvas::LoadFromPng(kFloorTilePaths[tileIdx]);
+            if (tileImg.IsValid()) {
+                continue;
+            }
+        }
         constexpr int kTileImgW = 64;
         constexpr int kTileImgH = 34;
         tileImg.imageWidth = kTileImgW;
@@ -342,6 +510,7 @@ GameRenderer::GameRenderer()
                         break;
                     case TileFloorKind::InheritGlobal:
                     case TileFloorKind::EmptyVoid:
+                    default:
                         break;
                 }
                 tileImg.pixelData[static_cast<std::size_t>(py * kTileImgW + px)] = col;
@@ -349,7 +518,7 @@ GameRenderer::GameRenderer()
         }
     }
 
-    atlasSourceSprites_.reserve(57);
+    atlasSourceSprites_.reserve(85);
     for (const PixelImage& frame : homeDeskFrames_)       { atlasSourceSprites_.push_back(&frame); }
     for (const PixelImage& frame : homeLaptopFrames_)     { atlasSourceSprites_.push_back(&frame); }
     for (const PixelImage& frame : homeChairFrames_)      { atlasSourceSprites_.push_back(&frame); }
@@ -408,16 +577,149 @@ GameRenderer::GameRenderer()
     }
     atlasSourceSprites_.push_back(&homeWallPanelU_);
     atlasSourceSprites_.push_back(&homeWallPanelV_);
+    homeWallpaperAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
     for (const PixelImage& wp : homeWallpaperPanels_)     { atlasSourceSprites_.push_back(&wp); }
-    atlasSourceSprites_.push_back(&homeWallWindowOverlay_);
-    atlasSourceSprites_.push_back(&homeWallDoorOverlay_);
+    homeWallPropAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& prop : homeWallPropOverlays_)  { atlasSourceSprites_.push_back(&prop); }
+    homeFireplaceVAtlasId_ = static_cast<int>(atlasSourceSprites_.size());
+    atlasSourceSprites_.push_back(&homeFireplaceV_);
+    homeArchInteriorAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
     for (const PixelImage& arch : homeWallArchInterior_)  { atlasSourceSprites_.push_back(&arch); }
+    homeArchExteriorAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
     for (const PixelImage& arch : homeWallArchExterior_)  { atlasSourceSprites_.push_back(&arch); }
     atlasSourceSprites_.push_back(&homeWallColumnImg_);
+    homeFloorAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
     for (const PixelImage& floorTileImg : homeFloorTileSprites_) {
         atlasSourceSprites_.push_back(&floorTileImg);
     }
     atlasSourceSprites_.push_back(&homeWallColumnBrickImg_);
+    playerWalkAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& frame : playerWalkFrames_) {
+        atlasSourceSprites_.push_back(&frame);
+    }
+    playerIdleAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& frame : playerIdleFrames_) {
+        atlasSourceSprites_.push_back(&frame);
+    }
+
+    // EN: Load modular 4x4 grayscale custom character sheets (body, hair, outfit)
+    // ES: Carga hojas modulares 4x4 en escala de grises del personaje (cuerpo, pelo, ropa)
+    auto sliceSheet4x4 = [](const std::string_view assetPath, std::array<PixelImage, 16>& outFrames) {
+        const PixelImage sheet = PixelCanvas::LoadFromPng(assetPath);
+        if (!sheet.IsValid() || sheet.imageWidth < 4 || sheet.imageHeight < 4) {
+            return;
+        }
+        const int cellW = sheet.imageWidth / 4;
+        const int cellH = sheet.imageHeight / 4;
+        for (int rowIdx = 0; rowIdx < 4; ++rowIdx) {
+            for (int colIdx = 0; colIdx < 4; ++colIdx) {
+                PixelImage& dstFrame = outFrames[static_cast<std::size_t>(rowIdx * 4 + colIdx)];
+                dstFrame.imageWidth = cellW;
+                dstFrame.imageHeight = cellH;
+                dstFrame.pixelData.resize(static_cast<std::size_t>(cellW * cellH));
+                for (int py = 0; py < cellH; ++py) {
+                    const int srcY = rowIdx * cellH + py;
+                    for (int px = 0; px < cellW; ++px) {
+                        const int srcX = colIdx * cellW + px;
+                        dstFrame.pixelData[static_cast<std::size_t>(py * cellW + px)] =
+                            sheet.pixelData[static_cast<std::size_t>(srcY * sheet.imageWidth + srcX)];
+                    }
+                }
+            }
+        }
+    };
+    sliceSheet4x4("assets/images/custom_parts/body_walk.png", customBodyFrames_);
+    sliceSheet4x4("assets/images/custom_parts/hair_short_walk.png", customHairFrames_[0]);
+    sliceSheet4x4("assets/images/custom_parts/hair_spiky_walk.png", customHairFrames_[1]);
+    sliceSheet4x4("assets/images/custom_parts/hair_curly_walk.png", customHairFrames_[2]);
+    sliceSheet4x4("assets/images/custom_parts/hair_pony_walk.png", customHairFrames_[3]);
+    sliceSheet4x4("assets/images/custom_parts/outfit_hoodie_walk.png", customOutfitFrames_[0]);
+    sliceSheet4x4("assets/images/custom_parts/outfit_suit_walk.png", customOutfitFrames_[1]);
+    sliceSheet4x4("assets/images/custom_parts/outfit_blazer_walk.png", customOutfitFrames_[2]);
+    sliceSheet4x4("assets/images/custom_parts/full_hoodie_walk.png", customUnifiedOutfitFrames_[0]);
+    sliceSheet4x4("assets/images/custom_parts/full_suit_walk.png", customUnifiedOutfitFrames_[1]);
+    sliceSheet4x4("assets/images/custom_parts/full_blazer_walk.png", customUnifiedOutfitFrames_[2]);
+
+    // EN: Normalize modular part sheets: mirror hoodie horizontally & align torso center to body,
+    //     and remap suit alpha tags (253->254 pants, <=252->253 neutral) to match canonical layout.
+    // ES: Normaliza las hojas modulares: espeja el hoodie y alinea su torso al cuerpo, y remapea
+    //     las etiquetas alfa del traje (253->254 pantalón, <=252->253 neutro) al formato canónico.
+    auto findTorsoCenterX = [](const PixelImage& frame) -> float {
+        const int yStart = std::min(frame.imageHeight, 59);
+        const int yEnd = std::min(frame.imageHeight, 100);
+        int minX = frame.imageWidth;
+        int maxX = -1;
+        for (int py = yStart; py < yEnd; ++py) {
+            const std::size_t rowOff = static_cast<std::size_t>(py) * static_cast<std::size_t>(frame.imageWidth);
+            for (int px = 0; px < frame.imageWidth; ++px) {
+                if (frame.pixelData[rowOff + static_cast<std::size_t>(px)].alpha >= 128U) {
+                    minX = std::min(minX, px);
+                    maxX = std::max(maxX, px);
+                }
+            }
+        }
+        return (maxX >= minX) ? 0.5F * static_cast<float>(minX + maxX)
+                              : 0.5F * static_cast<float>(frame.imageWidth);
+    };
+    for (std::size_t frameIdx = 0; frameIdx < 16U; ++frameIdx) {
+        PixelImage& hoodie = customOutfitFrames_[0][frameIdx];
+        if (hoodie.IsValid()) {
+            const int w = hoodie.imageWidth;
+            const int h = hoodie.imageHeight;
+            for (int py = 0; py < h; ++py) {
+                const std::size_t rowOff = static_cast<std::size_t>(py) * static_cast<std::size_t>(w);
+                for (int px = 0; px < w / 2; ++px) {
+                    std::swap(hoodie.pixelData[rowOff + static_cast<std::size_t>(px)],
+                              hoodie.pixelData[rowOff + static_cast<std::size_t>(w - 1 - px)]);
+                }
+            }
+            const PixelImage& body = customBodyFrames_[frameIdx];
+            if (body.IsValid() && body.imageWidth == w) {
+                const int shiftX = std::clamp(
+                    static_cast<int>(std::lround(findTorsoCenterX(body) - findTorsoCenterX(hoodie))),
+                    -5, 5);
+                if (shiftX != 0) {
+                    std::vector<ColorRGBA> shifted(hoodie.pixelData.size(), ColorRGBA{0, 0, 0, 0});
+                    for (int py = 0; py < h; ++py) {
+                        const std::size_t rowOff = static_cast<std::size_t>(py) * static_cast<std::size_t>(w);
+                        for (int px = 0; px < w; ++px) {
+                            const int dstX = px + shiftX;
+                            if (dstX >= 0 && dstX < w) {
+                                shifted[rowOff + static_cast<std::size_t>(dstX)] =
+                                    hoodie.pixelData[rowOff + static_cast<std::size_t>(px)];
+                            }
+                        }
+                    }
+                    hoodie.pixelData = std::move(shifted);
+                }
+            }
+        }
+    }
+    customBodyAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& frame : customBodyFrames_) {
+        atlasSourceSprites_.push_back(&frame);
+    }
+    for (std::size_t hIdx = 0U; hIdx < customHairFrames_.size(); ++hIdx) {
+        customHairAtlasBaseIds_[hIdx] = static_cast<int>(atlasSourceSprites_.size());
+        for (const PixelImage& frame : customHairFrames_[hIdx]) {
+            atlasSourceSprites_.push_back(&frame);
+        }
+    }
+    for (std::size_t oIdx = 0U; oIdx < customOutfitFrames_.size(); ++oIdx) {
+        customOutfitAtlasBaseIds_[oIdx] = static_cast<int>(atlasSourceSprites_.size());
+        for (const PixelImage& frame : customOutfitFrames_[oIdx]) {
+            atlasSourceSprites_.push_back(&frame);
+        }
+    }
+    EnsureCustomCharacterFrames(CharacterAppearance{});
+    customWalkAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& frame : customPlayerWalkFrames_) {
+        atlasSourceSprites_.push_back(&frame);
+    }
+    customIdleAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (const PixelImage& frame : customPlayerIdleFrames_) {
+        atlasSourceSprites_.push_back(&frame);
+    }
 
     // EN: Precompute crisp aspect-preserving 26x26 point-sampled thumbnails trimmed to tight bounds
     // ES: Precalcula miniaturas nítidas 26x26 recortadas al contenido con muestreo puntual sin desenfoque
@@ -873,96 +1175,248 @@ void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& g
     }
 
     const GameLanguage lang = game.GetLanguage();
-    DrawSnesHeaderBar(
-        canvas,
-        PickLangText(lang, "MODO LIBRE - CREA TU PERSONAJE Y REGLAS", "FREE MODE - CREATE CHARACTER & RULES"),
-        PickLangText(lang, "Personaliza tu agente, servicio y parámetros de la partida.",
-                     "Customize your agent, service vertical and match parameters."),
-        mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
-
+    const int setupStep = game.GetFreeSetupStep();
     const FreeModeSettings& cfg = game.GetFreeSettings();
+    const CharacterAppearance& app = cfg.characterAppearance;
+    EnsureCustomCharacterFrames(app);
 
-    // EN: Left Column - Hi-Bit Character Creator & Service Vertical Selection
-    // ES: Columna Izquierda - Creador de Personaje Hi-Bit y Selección de Servicio
+    const std::string_view headerTitle = (setupStep == 0)
+        ? PickLangText(lang, "MODO LIBRE (1/2) - CREA TU PERSONAJE", "FREE MODE (1/2) - CREATE CHARACTER")
+        : PickLangText(lang, "MODO LIBRE (2/2) - OPCIONES DE PARTIDA", "FREE MODE (2/2) - MATCH OPTIONS");
+    const std::string_view headerSub = (setupStep == 0)
+        ? PickLangText(lang, "Personaliza cada parte de tu agente antes de configurar la partida.",
+                       "Customize every part of your agent before configuring match rules.")
+        : PickLangText(lang, "Elige el centro de soporte y los parámetros de tu partida.",
+                       "Choose your support center and match parameters.");
+    DrawSnesHeaderBar(canvas, headerTitle, headerSub, mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
+
+    // EN: Keep the character creator live preview facing forward in a still idle pose (no animation)
+    // ES: Mantiene la vista previa del creador mirando al frente y quieto (sin animación)
+    constexpr int walkDir = 0;
+    constexpr int walkCol = 1;
+    const PixelImage& previewSprite = customPlayerWalkFrames_[static_cast<std::size_t>(walkDir * 4 + walkCol)];
+
+    if (setupStep == 0) {
+        // EN: Step 1 - Full-screen Character Creator with large preview and spacious < [Option] > controls
+        // ES: Paso 1 - Creador de Personaje en pantalla completa con vista grande y selectores < [Opción] >
+        const RectInt previewCard{20, 58, 210, 246};
+        canvas.FillRoundedRect(previewCard, ColorRGBA{22, 32, 56, 255});
+        canvas.DrawRoundedRect(previewCard, ColorRGBA{51, 65, 85, 255});
+        canvas.DrawText(34, 68, PickLangText(lang, "VISTA PREVIA EN VIVO", "LIVE PREVIEW"),
+                        ColorRGBA{56, 189, 248, 255}, 1);
+
+        const RectInt previewBox{36, 86, 178, 176};
+        canvas.FillRoundedRect(previewBox, ColorRGBA{15, 23, 42, 255});
+        canvas.DrawRoundedRect(previewBox, GetVerticalAccentColor(cfg.vertical));
+        if (previewSprite.IsValid()) {
+            // EN: Compute union bounds of the active walk direction so the visible character is centered organically without jitter
+            // ES: Calcula los límites conjuntos de la dirección activa para centrar el personaje orgánicamente sin vibración
+            int minX = previewSprite.imageWidth;
+            int minY = previewSprite.imageHeight;
+            int maxX = -1;
+            int maxY = -1;
+            for (int col = 0; col < 4; ++col) {
+                const PixelImage& f = customPlayerWalkFrames_[static_cast<std::size_t>(walkDir * 4 + col)];
+                if (!f.IsValid()) {
+                    continue;
+                }
+                for (int py = 0; py < f.imageHeight; ++py) {
+                    const std::size_t rowOff = static_cast<std::size_t>(py) * static_cast<std::size_t>(f.imageWidth);
+                    for (int px = 0; px < f.imageWidth; ++px) {
+                        if (f.pixelData[rowOff + static_cast<std::size_t>(px)].alpha >= 128U) {
+                            minX = std::min(minX, px);
+                            minY = std::min(minY, py);
+                            maxX = std::max(maxX, px);
+                            maxY = std::max(maxY, py);
+                        }
+                    }
+                }
+            }
+            if (maxX < minX || maxY < minY) {
+                minX = 0;
+                minY = 0;
+                maxX = previewSprite.imageWidth - 1;
+                maxY = previewSprite.imageHeight - 1;
+            }
+            const int visH = std::max(1, maxY - minY + 1);
+            const float scale = static_cast<float>(previewBox.height - 24) / static_cast<float>(visH);
+            const float shapeScaleX = (app.bodyShape == 1) ? 0.94F : ((app.bodyShape == 2) ? 1.08F : 1.00F);
+            const int drawW = std::max(16, static_cast<int>(std::lround(static_cast<float>(previewSprite.imageWidth) * scale * shapeScaleX)));
+            const int drawH = std::max(16, static_cast<int>(std::lround(static_cast<float>(previewSprite.imageHeight) * scale)));
+            const float visCenterX = 0.5F * static_cast<float>(minX + maxX + 1) * scale * shapeScaleX;
+            const float visCenterY = 0.5F * static_cast<float>(minY + maxY + 1) * scale;
+            const int centerX = previewBox.posX + previewBox.width / 2;
+            const int drawX = centerX - static_cast<int>(std::lround(visCenterX));
+            const int drawY = (previewBox.posY + previewBox.height / 2) - static_cast<int>(std::lround(visCenterY));
+            const int footY = drawY + static_cast<int>(std::lround(static_cast<float>(maxY + 1) * scale));
+            canvas.FillRoundedRect(RectInt{centerX - 28, footY - 4, 56, 9}, ColorRGBA{8, 12, 24, 150});
+            canvas.FillRoundedRect(RectInt{centerX - 18, footY - 3, 36, 5}, ColorRGBA{4, 8, 18, 200});
+            canvas.BlitImageScaled(drawX, drawY, drawW, drawH, previewSprite);
+        } else {
+            PixelSprites::DrawCustomCharacter(
+                canvas, previewBox.posX + previewBox.width / 2, previewBox.posY + previewBox.height - 14,
+                app, 3, game.GetAnimationClockSeconds());
+        }
+
+        const RectInt addHomeBtn{36, 270, 178, 24};
+        canvas.FillRoundedRect(addHomeBtn, cfg.addCharacterToHome ? kGreenOnline : ColorRGBA{51, 65, 85, 255});
+        canvas.DrawRoundedRect(addHomeBtn, cfg.addCharacterToHome ? ColorRGBA{134, 239, 172, 255} : kBorderGray);
+        const std::string_view homeLbl = cfg.addCharacterToHome
+            ? PickLangText(lang, "Mostrar en Casa: SI", "Show in Home: ON")
+            : PickLangText(lang, "Mostrar en Casa: NO", "Show in Home: OFF");
+        const int homeLblW = canvas.MeasureTextWidth(homeLbl, 1);
+        canvas.DrawText(addHomeBtn.posX + (addHomeBtn.width - homeLblW) / 2, addHomeBtn.posY + 8,
+                        homeLbl, ColorRGBA{255, 255, 255, 255}, 1);
+        hitBoxes.push_back(UiHitBox{addHomeBtn, UiHitTargetKind::FreeToggleAddToHome, 0});
+
+        const RectInt partsCard{244, 58, 376, 246};
+        canvas.FillRoundedRect(partsCard, ColorRGBA{22, 32, 56, 255});
+        canvas.DrawRoundedRect(partsCard, ColorRGBA{51, 65, 85, 255});
+        canvas.DrawText(258, 68, PickLangText(lang, "PERSONALIZAR PARTES", "CUSTOMIZE PARTS"),
+                        ColorRGBA{250, 204, 21, 255}, 1);
+
+        static constexpr std::array<std::string_view, 3> kGenderEs = {"Masc", "Fem", "Neut"};
+        static constexpr std::array<std::string_view, 3> kGenderEn = {"Male", "Fem", "Neut"};
+        static constexpr std::array<std::string_view, 3> kShapeEs = {"Normal", "Atlet", "Robust"};
+        static constexpr std::array<std::string_view, 3> kShapeEn = {"Normal", "Athlet", "Sturdy"};
+        static constexpr std::array<std::string_view, 5> kEyeEs = {"Cafe", "Azul", "Verde", "Miel", "Gris"};
+        static constexpr std::array<std::string_view, 5> kEyeEn = {"Brown", "Blue", "Green", "Hazel", "Gray"};
+        static constexpr std::array<std::string_view, 5> kHairEs = {"Corto", "Puntas", "Rulos", "Cola", "Rapado"};
+        static constexpr std::array<std::string_view, 5> kHairEn = {"Short", "Spiky", "Curly", "Pony", "Bald"};
+        static constexpr std::array<std::string_view, 4> kOutfitEs = {"Traje", "Hoodie", "Blazer", "Chalec"};
+        static constexpr std::array<std::string_view, 4> kOutfitEn = {"Suit", "Hoodie", "Blazer", "Vest"};
+
+        static constexpr std::array<ColorRGBA, 5> kSkinSwatch = {{
+            {252, 222, 198, 255}, {242, 196, 158, 255}, {214, 156, 112, 255}, {176, 116, 76, 255}, {118, 72, 46, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 5> kEyeSwatch = {{
+            {48, 30, 20, 255}, {44, 134, 214, 255}, {46, 156, 94, 255}, {146, 102, 42, 255}, {112, 126, 144, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 6> kHairSwatch = {{
+            {28, 30, 38, 255}, {102, 58, 34, 255}, {234, 186, 76, 255}, {194, 72, 44, 255}, {44, 134, 214, 255}, {228, 232, 240, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 6> kOutfitSwatch = {{
+            {44, 118, 196, 255}, {204, 58, 66, 255}, {46, 156, 94, 255}, {128, 78, 196, 255}, {230, 126, 34, 255}, {96, 108, 124, 255}
+        }};
+        static constexpr std::array<ColorRGBA, 5> kPantsSwatch = {{
+            {46, 78, 132, 255}, {30, 34, 42, 255}, {196, 174, 136, 255}, {32, 52, 92, 255}, {92, 98, 112, 255}
+        }};
+
+        auto drawPartRow = [&](const int colIdx, const int rowIdx, const std::string_view partTitle,
+                               const std::string& valLabel, const UiHitTargetKind target,
+                               const bool hasSwatch, const ColorRGBA swatchCol) {
+            const int bx = 258 + colIdx * 178;
+            const int by = 86 + rowIdx * 42;
+            const int bw = 170;
+            canvas.DrawText(bx + 2, by, partTitle, ColorRGBA{148, 163, 184, 255}, 1);
+
+            const int ctrlY = by + 11;
+            constexpr int kArrowW = 22;
+            constexpr int kCtrlH = 24;
+            const RectInt leftArrow{bx, ctrlY, kArrowW, kCtrlH};
+            const RectInt centerBox{bx + kArrowW + 2, ctrlY, bw - kArrowW * 2 - 4, kCtrlH};
+            const RectInt rightArrow{bx + bw - kArrowW, ctrlY, kArrowW, kCtrlH};
+
+            auto drawArrowBtn = [&](const RectInt& rect, const std::string_view glyph, const int delta) {
+                const bool hov = rect.Contains(mousePos.posX, mousePos.posY);
+                canvas.FillRoundedRect(rect, hov ? kActiveBlue : ColorRGBA{28, 42, 72, 255});
+                canvas.DrawRoundedRect(rect, hov ? ColorRGBA{125, 211, 252, 255} : ColorRGBA{71, 85, 105, 255});
+                canvas.DrawText(rect.posX + 8, rect.posY + 8, glyph, ColorRGBA{248, 250, 252, 255}, 1);
+                hitBoxes.push_back(UiHitBox{rect, target, delta});
+            };
+
+            drawArrowBtn(leftArrow, "<", -1);
+            const bool cHov = centerBox.Contains(mousePos.posX, mousePos.posY);
+            canvas.FillRoundedRect(centerBox, cHov ? kNavyLight : ColorRGBA{15, 23, 42, 255});
+            canvas.DrawRoundedRect(centerBox, ColorRGBA{71, 85, 105, 255});
+            if (hasSwatch) {
+                const RectInt swatchRect{centerBox.posX + 8, centerBox.posY + 6, 12, 12};
+                canvas.FillRect(swatchRect, swatchCol);
+                canvas.DrawRect(swatchRect, ColorRGBA{226, 232, 240, 220});
+                canvas.DrawText(centerBox.posX + 26, centerBox.posY + 8, valLabel, ColorRGBA{248, 250, 252, 255}, 1);
+            } else {
+                const int textW = canvas.MeasureTextWidth(valLabel, 1);
+                const int textX = centerBox.posX + std::max(4, (centerBox.width - textW) / 2);
+                canvas.DrawText(textX, centerBox.posY + 8, valLabel, ColorRGBA{248, 250, 252, 255}, 1);
+            }
+            hitBoxes.push_back(UiHitBox{centerBox, target, 1});
+            drawArrowBtn(rightArrow, ">", 1);
+        };
+
+        const ColorRGBA noSwatch{0, 0, 0, 0};
+        drawPartRow(0, 0, PickLangText(lang, "Nombre", "Name"), cfg.agentName,
+                    UiHitTargetKind::FreeCycleName, false, noSwatch);
+        drawPartRow(1, 0, PickLangText(lang, "Genero", "Gender"),
+                    std::string((lang == GameLanguage::English ? kGenderEn : kGenderEs)[static_cast<std::size_t>(app.gender % 3)]),
+                    UiHitTargetKind::FreeCycleGender, false, noSwatch);
+        drawPartRow(0, 1, PickLangText(lang, "Complexion", "Body"),
+                    std::string((lang == GameLanguage::English ? kShapeEn : kShapeEs)[static_cast<std::size_t>(app.bodyShape % 3)]),
+                    UiHitTargetKind::FreeCycleBodyShape, false, noSwatch);
+        drawPartRow(1, 1, PickLangText(lang, "Tono de Piel", "Skin Tone"),
+                    "#" + std::to_string(app.skinTone + 1),
+                    UiHitTargetKind::FreeCycleSkinTone, true,
+                    kSkinSwatch[static_cast<std::size_t>(std::clamp(app.skinTone, 0, 4))]);
+        drawPartRow(0, 2, PickLangText(lang, "Color de Ojos", "Eye Color"),
+                    std::string((lang == GameLanguage::English ? kEyeEn : kEyeEs)[static_cast<std::size_t>(std::clamp(app.eyeColor, 0, 4))]),
+                    UiHitTargetKind::FreeCycleEyeColor, true,
+                    kEyeSwatch[static_cast<std::size_t>(std::clamp(app.eyeColor, 0, 4))]);
+        drawPartRow(1, 2, PickLangText(lang, "Estilo de Pelo", "Hair Style"),
+                    std::string((lang == GameLanguage::English ? kHairEn : kHairEs)[static_cast<std::size_t>(app.hairStyle % 5)]),
+                    UiHitTargetKind::FreeCycleHairStyle, false, noSwatch);
+        drawPartRow(0, 3, PickLangText(lang, "Color de Pelo", "Hair Color"),
+                    "#" + std::to_string(app.hairColor + 1),
+                    UiHitTargetKind::FreeCycleHairColor, true,
+                    kHairSwatch[static_cast<std::size_t>(std::clamp(app.hairColor, 0, 5))]);
+        drawPartRow(1, 3, PickLangText(lang, "Vestimenta", "Outfit"),
+                    std::string((lang == GameLanguage::English ? kOutfitEn : kOutfitEs)[static_cast<std::size_t>(app.outfitStyle % 4)]),
+                    UiHitTargetKind::FreeCycleOutfitStyle, false, noSwatch);
+        drawPartRow(0, 4, PickLangText(lang, "Color Prenda", "Top Color"),
+                    "#" + std::to_string(app.outfitColor + 1),
+                    UiHitTargetKind::FreeCycleOutfitColor, true,
+                    kOutfitSwatch[static_cast<std::size_t>(std::clamp(app.outfitColor, 0, 5))]);
+        drawPartRow(1, 4, PickLangText(lang, "Pantalon", "Pants"),
+                    "#" + std::to_string(app.pantsColor + 1),
+                    UiHitTargetKind::FreeCyclePantsColor, true,
+                    kPantsSwatch[static_cast<std::size_t>(std::clamp(app.pantsColor, 0, 4))]);
+
+        const RectInt nextBtn{180, 314, 280, 32};
+        canvas.FillRoundedRect(nextBtn, nextBtn.Contains(mousePos.posX, mousePos.posY) ? kActiveBlueHover : kActiveBlue);
+        canvas.DrawRoundedRect(nextBtn, ColorRGBA{255, 255, 255, 255});
+        const std::string_view nextTxt = PickLangText(lang, "SIGUIENTE: OPCIONES >", "NEXT: MATCH OPTIONS >");
+        const int nextTxtW = canvas.MeasureTextWidth(nextTxt, 1);
+        canvas.DrawText(nextBtn.posX + (nextBtn.width - nextTxtW) / 2, nextBtn.posY + 12,
+                        nextTxt, ColorRGBA{255, 255, 255, 255}, 1);
+        hitBoxes.push_back(UiHitBox{nextBtn, UiHitTargetKind::FreeSetupNextStep, 0});
+        return;
+    }
+
+    // EN: Step 2 - Support Center & Modifiable Match Options
+    // ES: Paso 2 - Centro de Soporte y Opciones Modificables de Partida
     const RectInt leftCard{20, 58, 290, 246};
     canvas.FillRoundedRect(leftCard, ColorRGBA{22, 32, 56, 255});
     canvas.DrawRoundedRect(leftCard, ColorRGBA{51, 65, 85, 255});
-    canvas.DrawText(32, 66,
-                    PickLangText(lang, "1. CREADOR DE PERSONAJE", "1. CHARACTER CREATOR"),
+    canvas.DrawText(32, 68, PickLangText(lang, "1. AGENTE Y CENTRO DE SOPORTE", "1. AGENT & SUPPORT CENTER"),
                     ColorRGBA{56, 189, 248, 255}, 1);
 
-    // Live character preview pedestal
-    const RectInt previewBox{30, 82, 66, 92};
-    canvas.FillRoundedRect(previewBox, ColorRGBA{15, 23, 42, 255});
-    canvas.DrawRoundedRect(previewBox, GetVerticalAccentColor(cfg.vertical));
-    PixelSprites::DrawCustomCharacter(
-        canvas, previewBox.posX + 33, previewBox.posY + 84,
-        cfg.characterAppearance, 2, game.GetAnimationClockSeconds());
-
-    const RectInt addHomeBtn{30, 178, 66, 20};
-    canvas.FillRoundedRect(addHomeBtn, cfg.addCharacterToHome ? kGreenOnline : ColorRGBA{51, 65, 85, 255});
-    canvas.DrawRoundedRect(addHomeBtn, cfg.addCharacterToHome ? ColorRGBA{134, 239, 172, 255} : kBorderGray);
-    canvas.DrawText(addHomeBtn.posX + 5, addHomeBtn.posY + 6,
+    const RectInt miniBox{32, 88, 60, 74};
+    canvas.FillRoundedRect(miniBox, ColorRGBA{15, 23, 42, 255});
+    canvas.DrawRoundedRect(miniBox, GetVerticalAccentColor(cfg.vertical));
+    if (previewSprite.IsValid()) {
+        const int drawH = miniBox.height - 8;
+        const int drawW = std::max(12, (drawH * previewSprite.imageWidth) / std::max(1, previewSprite.imageHeight));
+        canvas.BlitImageScaled(miniBox.posX + (miniBox.width - drawW) / 2,
+                               miniBox.posY + miniBox.height - drawH - 3,
+                               drawW, drawH, previewSprite);
+    }
+    canvas.DrawText(104, 98, std::string(PickLangText(lang, "Agente: ", "Agent: ")) + cfg.agentName,
+                    ColorRGBA{248, 250, 252, 255}, 1);
+    canvas.DrawText(104, 118,
                     cfg.addCharacterToHome
-                        ? PickLangText(lang, "En Casa:SI", "In Home:ON")
-                        : PickLangText(lang, "En Casa:NO", "In Home:OFF"),
-                    ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{addHomeBtn, UiHitTargetKind::FreeToggleAddToHome, 0});
+                        ? PickLangText(lang, "En habitacion: SI", "In room: YES")
+                        : PickLangText(lang, "En habitacion: NO", "In room: NO"),
+                    ColorRGBA{148, 163, 184, 255}, 1);
 
-    static constexpr std::array<std::string_view, 3> kGenderEs = {"Masc", "Fem", "Neut"};
-    static constexpr std::array<std::string_view, 3> kGenderEn = {"Male", "Fem", "Neut"};
-    static constexpr std::array<std::string_view, 3> kShapeEs = {"Normal", "Atlet", "Robust"};
-    static constexpr std::array<std::string_view, 3> kShapeEn = {"Normal", "Athlet", "Sturdy"};
-    static constexpr std::array<std::string_view, 5> kHairEs = {"Corto", "Largo", "Rulos", "Cola", "Rapad"};
-    static constexpr std::array<std::string_view, 5> kHairEn = {"Short", "Long", "Curly", "Pony", "Buzz"};
-    static constexpr std::array<std::string_view, 4> kOutfitEs = {"Camisa", "Hoodie", "Blazer", "Chalec"};
-    static constexpr std::array<std::string_view, 4> kOutfitEn = {"Shirt", "Hoodie", "Blazer", "Vest"};
-    static constexpr std::array<std::string_view, 6> kColorEs = {"Neg/Az", "Cast/R", "Rub/Ve", "Roj/Vi", "Az/Nar", "Bla/Gr"};
-    static constexpr std::array<std::string_view, 6> kColorEn = {"Blk/Bl", "Brn/Rd", "Bld/Gn", "Red/Vl", "Blu/Or", "Wht/Gy"};
-
-    auto drawCharBtn = [&](const int bx, const int by, const int bw, const std::string& label,
-                           const UiHitTargetKind target) {
-        const RectInt btn{bx, by, bw, 18};
-        canvas.FillRoundedRect(btn, btn.Contains(mousePos.posX, mousePos.posY) ? kNavyLight : ColorRGBA{15, 23, 42, 255});
-        canvas.DrawRoundedRect(btn, ColorRGBA{71, 85, 105, 255});
-        canvas.DrawText(btn.posX + 5, btn.posY + 5, label, ColorRGBA{248, 250, 252, 255}, 1);
-        hitBoxes.push_back(UiHitBox{btn, target, 0});
-    };
-
-    const CharacterAppearance& app = cfg.characterAppearance;
-    drawCharBtn(102, 82, 198, std::string(PickLangText(lang, "Nombre: ", "Name: ")) + cfg.agentName,
-                UiHitTargetKind::FreeCycleName);
-    drawCharBtn(102, 103, 96,
-                std::string(PickLangText(lang, "Sexo: ", "Sex: ")) +
-                    std::string((lang == GameLanguage::English ? kGenderEn : kGenderEs)[static_cast<std::size_t>(app.gender % 3)]),
-                UiHitTargetKind::FreeCycleGender);
-    drawCharBtn(204, 103, 96,
-                std::string(PickLangText(lang, "Forma: ", "Body: ")) +
-                    std::string((lang == GameLanguage::English ? kShapeEn : kShapeEs)[static_cast<std::size_t>(app.bodyShape % 3)]),
-                UiHitTargetKind::FreeCycleBodyShape);
-    drawCharBtn(102, 124, 96,
-                std::string(PickLangText(lang, "Piel: #", "Skin: #")) + std::to_string(app.skinTone + 1),
-                UiHitTargetKind::FreeCycleSkinTone);
-    drawCharBtn(204, 124, 96,
-                std::string(PickLangText(lang, "Pelo: ", "Hair: ")) +
-                    std::string((lang == GameLanguage::English ? kHairEn : kHairEs)[static_cast<std::size_t>(app.hairStyle % 5)]),
-                UiHitTargetKind::FreeCycleHairStyle);
-    drawCharBtn(102, 145, 96,
-                std::string(PickLangText(lang, "C.Pelo: ", "H.Col: ")) +
-                    std::string((lang == GameLanguage::English ? kColorEn : kColorEs)[static_cast<std::size_t>(app.hairColor % 6)]),
-                UiHitTargetKind::FreeCycleHairColor);
-    drawCharBtn(204, 145, 96,
-                std::string(PickLangText(lang, "Ropa: ", "Top: ")) +
-                    std::string((lang == GameLanguage::English ? kOutfitEn : kOutfitEs)[static_cast<std::size_t>(app.outfitStyle % 4)]),
-                UiHitTargetKind::FreeCycleOutfitStyle);
-    drawCharBtn(102, 166, 96,
-                std::string(PickLangText(lang, "C.Ropa: #", "T.Col: #")) + std::to_string(app.outfitColor + 1),
-                UiHitTargetKind::FreeCycleOutfitColor);
-    drawCharBtn(204, 166, 96,
-                std::string(PickLangText(lang, "Pantalon: #", "Pants: #")) + std::to_string(app.pantsColor + 1),
-                UiHitTargetKind::FreeCyclePantsColor);
-
-    canvas.DrawText(32, 204, PickLangText(lang, "Centro de Soporte:", "Support Center:"),
+    canvas.DrawText(32, 178, PickLangText(lang, "Centro de Soporte:", "Support Center:"),
                     ColorRGBA{148, 163, 184, 255}, 1);
     constexpr std::array<ServiceVertical, 4> kVerticals = {
         ServiceVertical::DeliveryCare, ServiceVertical::AmbulanceEms,
@@ -972,22 +1426,20 @@ void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& g
         const ServiceVertical vert = kVerticals[idx];
         const int col = static_cast<int>(idx % 2);
         const int row = static_cast<int>(idx / 2);
-        const RectInt vBtn{32 + col * 134, 218 + row * 34, 128, 28};
+        const RectInt vBtn{32 + col * 134, 196 + row * 38, 128, 30};
         const bool selected = (cfg.vertical == vert);
         const ColorRGBA accent = GetVerticalAccentColor(vert);
         canvas.FillRoundedRect(vBtn, selected ? accent : ColorRGBA{15, 23, 42, 255});
         canvas.DrawRoundedRect(vBtn, selected ? ColorRGBA{255, 255, 255, 255} : ColorRGBA{51, 65, 85, 255});
         const PixelImage& btnLogo20 = GetCompanyLogo20(vert);
         if (btnLogo20.IsValid()) {
-            canvas.BlitImage(vBtn.posX + 5, vBtn.posY + 4, btnLogo20);
+            canvas.BlitImage(vBtn.posX + 5, vBtn.posY + 5, btnLogo20);
         }
-        canvas.DrawText(vBtn.posX + 29, vBtn.posY + 10, GetVerticalTitle(vert),
+        canvas.DrawText(vBtn.posX + 29, vBtn.posY + 11, GetVerticalTitle(vert),
                         ColorRGBA{255, 255, 255, 255}, 1);
         hitBoxes.push_back(UiHitBox{vBtn, UiHitTargetKind::FreeSelectVertical, static_cast<int>(vert)});
     }
 
-    // EN: Right Column - Modifiable Game Options
-    // ES: Columna Derecha - Opciones de Juego Modificables
     const RectInt rightCard{324, 58, 296, 246};
     canvas.FillRoundedRect(rightCard, ColorRGBA{22, 32, 56, 255});
     canvas.DrawRoundedRect(rightCard, ColorRGBA{51, 65, 85, 255});
@@ -1022,14 +1474,22 @@ void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& g
                   std::to_string(cfg.workDays) + std::string(PickLangText(lang, " días", " days")),
                   UiHitTargetKind::FreeCycleWorkDays);
 
-    // EN: Start Free Mode Game button
-    // ES: Botón para iniciar la partida en Modo Libre
-    const RectInt startBtn{180, 314, 280, 32};
+    const RectInt backBtn{90, 314, 210, 32};
+    canvas.FillRoundedRect(backBtn, backBtn.Contains(mousePos.posX, mousePos.posY) ? kNavyLight : ColorRGBA{51, 65, 85, 255});
+    canvas.DrawRoundedRect(backBtn, ColorRGBA{148, 163, 184, 255});
+    const std::string_view backTxt = PickLangText(lang, "< VOLVER AL PERSONAJE", "< BACK TO CHARACTER");
+    const int backTxtW = canvas.MeasureTextWidth(backTxt, 1);
+    canvas.DrawText(backBtn.posX + (backBtn.width - backTxtW) / 2, backBtn.posY + 12,
+                    backTxt, ColorRGBA{248, 250, 252, 255}, 1);
+    hitBoxes.push_back(UiHitBox{backBtn, UiHitTargetKind::FreeSetupPrevStep, 0});
+
+    const RectInt startBtn{320, 314, 230, 32};
     canvas.FillRoundedRect(startBtn, startBtn.Contains(mousePos.posX, mousePos.posY) ? kGreenOnline : kActiveBlue);
     canvas.DrawRoundedRect(startBtn, ColorRGBA{255, 255, 255, 255});
-    canvas.DrawText(startBtn.posX + 68, startBtn.posY + 12,
-                    PickLangText(lang, "COMENZAR PARTIDA", "START MATCH"),
-                    ColorRGBA{255, 255, 255, 255}, 1);
+    const std::string_view startTxt = PickLangText(lang, "COMENZAR PARTIDA", "START MATCH");
+    const int startTxtW = canvas.MeasureTextWidth(startTxt, 1);
+    canvas.DrawText(startBtn.posX + (startBtn.width - startTxtW) / 2, startBtn.posY + 12,
+                    startTxt, ColorRGBA{255, 255, 255, 255}, 1);
     hitBoxes.push_back(UiHitBox{startBtn, UiHitTargetKind::FreeStartGame, 0});
 }
 
@@ -1138,32 +1598,61 @@ void GameRenderer::RenderVisualDialogue(PixelCanvas& canvas, const SupportGame& 
     const GameLanguage lang = game.GetLanguage();
     const DialogueEngine& engine = game.GetDialogueEngine();
     const DialogueNode* node = engine.GetCurrentNode();
+    const float animClock = game.GetAnimationClockSeconds();
 
-    // EN: Render atmospheric backdrop behind the Visual Novel stage
-    // ES: Renderiza el fondo atmosférico detrás de la escena de novela visual
-    if (titleBgImage_.IsValid()) {
-        canvas.BlitImage(0, 0, titleBgImage_);
-    } else {
-        canvas.Clear(ColorRGBA{18, 22, 42, 255});
+    // EN: Cyber-matrix emerald wireframe backdrop matching the scene presentation layout
+    // ES: Fondo cyber-matrix verde esmeralda con retícula siguiendo el diseño de presentación
+    canvas.Clear(ColorRGBA{5, 11, 7, 255});
+    const int scrollShift = static_cast<int>(animClock * 22.0F);
+    for (int colX = 8; colX < kCanvasWidth; colX += 18) {
+        const int streakY = (colX * 37 + scrollShift * ((colX % 3) + 1)) % kCanvasHeight;
+        canvas.DrawLine(colX, 0, colX, kCanvasHeight - 1, ColorRGBA{12, 42, 24, 255});
+        canvas.DrawLine(colX, streakY, colX, std::min(kCanvasHeight - 1, streakY + 28),
+                        ColorRGBA{44, 178, 94, 180});
+        canvas.PutPixel(colX, std::min(kCanvasHeight - 1, streakY + 28), ColorRGBA{148, 250, 184, 220});
     }
-    canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, ColorRGBA{10, 14, 28, 170});
+    // Side tech-mesh diagonal wings
+    for (int meshX = 0; meshX < 180; meshX += 16) {
+        canvas.DrawLine(meshX, 160, meshX + 36, 224, ColorRGBA{22, 92, 50, 200});
+        canvas.DrawLine(kCanvasWidth - 1 - meshX, 160, kCanvasWidth - 37 - meshX, 224,
+                        ColorRGBA{22, 92, 50, 200});
+    }
+    canvas.DrawLine(0, 160, kCanvasWidth - 1, 160, ColorRGBA{38, 148, 82, 160});
+    canvas.DrawLine(0, 222, kCanvasWidth - 1, 222, ColorRGBA{38, 148, 82, 160});
 
-    // EN: Top bar with scene progress and Skip Entire Scene button
-    // ES: Barra superior con progreso de la escena y botón para saltar toda la conversación
-    const RectInt topBar{8, 4, kCanvasWidth - 16, 32};
-    DrawSnesGlobePanel(canvas, topBar, false);
+    // EN: Helper to draw brushed silver-metallic beveled frame (for stage window and dialogue box)
+    // ES: Helper para dibujar marco metálico biselado plateado (para ventana de escena y caja de diálogo)
+    auto drawMetallicBevelFrame = [&](const RectInt frameRect, const ColorRGBA innerFill) {
+        canvas.FillRoundedRect(frameRect, ColorRGBA{26, 30, 34, 255});
+        const RectInt rim{frameRect.posX + 1, frameRect.posY + 1, frameRect.width - 2, frameRect.height - 2};
+        canvas.FillRoundedRect(rim, ColorRGBA{164, 170, 176, 255});
+        canvas.DrawRoundedRect(rim, ColorRGBA{226, 232, 238, 255});
+        canvas.FillRect(RectInt{rim.posX + 2, rim.posY + rim.height - 2, rim.width - 4, 2},
+                        ColorRGBA{102, 108, 114, 255});
+        canvas.FillRect(RectInt{rim.posX + rim.width - 2, rim.posY + 2, 2, rim.height - 4},
+                        ColorRGBA{102, 108, 114, 255});
+        const RectInt inner{frameRect.posX + 5, frameRect.posY + 5, frameRect.width - 10, frameRect.height - 10};
+        canvas.FillRoundedRect(inner, innerFill);
+        canvas.DrawRoundedRect(inner, ColorRGBA{62, 68, 74, 255});
+    };
+
+    // EN: Compact top bar with scene progress and Skip Entire Scene button
+    // ES: Barra superior compacta con progreso de escena y botón Saltar
+    const RectInt topBar{8, 4, kCanvasWidth - 16, 26};
+    canvas.FillRoundedRect(topBar, ColorRGBA{10, 26, 16, 230});
+    canvas.DrawRoundedRect(topBar, ColorRGBA{44, 152, 84, 255});
     const std::string progressText =
-        std::string(PickLangText(lang, "HISTORIA  •  Diálogo ", "STORY  •  Dialogue ")) +
+        std::string(PickLangText(lang, "HISTORIA  •  Escena ", "STORY  •  Scene ")) +
         std::to_string(engine.GetCurrentNodeNumber()) + "/" +
         std::to_string(engine.GetTotalNodes());
-    DrawSnesShadowText(canvas, topBar.posX + 12, topBar.posY + 11, progressText, kYellowWidget);
+    DrawSnesShadowText(canvas, topBar.posX + 12, topBar.posY + 9, progressText, ColorRGBA{148, 250, 184, 255});
 
-    const RectInt skipAllBtn{topBar.posX + topBar.width - 104, topBar.posY + 5, 94, 22};
+    const RectInt skipAllBtn{topBar.posX + topBar.width - 98, topBar.posY + 3, 90, 20};
     const bool skipHover = skipAllBtn.Contains(mousePos.posX, mousePos.posY);
-    DrawSnesTintedPanel(canvas, skipAllBtn, skipHover ? kRedDanger : kSnesGlobeSlotFill, skipHover);
+    DrawSnesTintedPanel(canvas, skipAllBtn, skipHover ? kRedDanger : ColorRGBA{24, 92, 52, 255}, skipHover);
     const std::string_view skipAllLabel = PickLangText(lang, "SALTAR >>", "SKIP >>");
     const int skipAllW = canvas.MeasureTextWidth(skipAllLabel, 1);
-    DrawSnesShadowText(canvas, skipAllBtn.posX + (skipAllBtn.width - skipAllW) / 2, skipAllBtn.posY + 7,
+    DrawSnesShadowText(canvas, skipAllBtn.posX + (skipAllBtn.width - skipAllW) / 2, skipAllBtn.posY + 6,
                        skipAllLabel, ColorRGBA{255, 255, 255, 255});
     hitBoxes.push_back(UiHitBox{skipAllBtn, UiHitTargetKind::DialogueSkipAllBtn, 0});
 
@@ -1171,86 +1660,183 @@ void GameRenderer::RenderVisualDialogue(PixelCanvas& canvas, const SupportGame& 
         return;
     }
 
-    // EN: Draw Hi-Bit Visual Novel portraits on left (Player) and right (Team Leader / NPC)
-    // ES: Dibuja los retratos Hi-Bit a la izquierda (Jugador) y derecha (Team Leader / NPC)
-    const bool playerSpeaking = node->isPlayerSpeaking;
-    const int portraitBottomY = 232;
-    PixelSprites::DrawDialoguePortrait(
-        canvas, 118, portraitBottomY, true,
-        game.GetActiveCharacterAppearance(),
-        game.GetAssignedTeamLeader().leaderIndex,
-        playerSpeaking ? node->speakerMood : DialogueSpeakerMood::Neutral,
-        playerSpeaking, game.GetAnimationClockSeconds());
-    PixelSprites::DrawDialoguePortrait(
-        canvas, kCanvasWidth - 118, portraitBottomY, false,
-        game.GetActiveCharacterAppearance(),
-        game.GetAssignedTeamLeader().leaderIndex,
-        !playerSpeaking ? node->speakerMood : DialogueSpeakerMood::Neutral,
-        !playerSpeaking, game.GetAnimationClockSeconds());
+    // EN: Centered top Picture-in-Picture scene viewport with brushed metallic frame
+    // ES: Ventana central superior de escena con marco metálico plateado
+    const RectInt stageFrame{180, 36, 280, 178};
+    drawMetallicBevelFrame(stageFrame, ColorRGBA{222, 224, 228, 255});
+    const RectInt innerStage{stageFrame.posX + 6, stageFrame.posY + 6,
+                             stageFrame.width - 12, stageFrame.height - 12};
+    canvas.SetClipRect(innerStage);
+    for (int wallY = innerStage.posY + 28; wallY < innerStage.posY + innerStage.height; wallY += 28) {
+        canvas.DrawLine(innerStage.posX, wallY, innerStage.posX + innerStage.width, wallY,
+                        ColorRGBA{196, 198, 204, 255});
+    }
 
-    // EN: If the current node has reply choices and text is revealed, show interactive reply buttons
-    // ES: Si el nodo actual tiene opciones de respuesta y el texto terminó, muestra los botones de respuesta
+    // EN: Resolve real character sprite for the active speaker (no procedural portrait heads)
+    // ES: Resolver el sprite real del personaje que habla (sin cabezas procedurales)
+    const PixelImage* speakerSprite = nullptr;
+    if (node->spriteId == "player") {
+        speakerSprite = &playerIdleFrames_[0];
+    } else if (node->spriteId == "laura") {
+        speakerSprite = &lauraImage_;
+    } else if (node->spriteId == "kevin") {
+        speakerSprite = &kevinImage_;
+    } else if (node->spriteId == "sergi") {
+        speakerSprite = &sergiImage_;
+    } else if (node->spriteId == "mirtha") {
+        speakerSprite = &mirthaImage_;
+    } else if (node->spriteId == "zcorp") {
+        speakerSprite = &zCorpLogo48_;
+    } else if (node->spriteId != "none") {
+        if (node->isPlayerSpeaking) {
+            speakerSprite = &playerIdleFrames_[0];
+        } else if (node->speakerName.find("Mirtha") != std::string::npos ||
+                   node->speakerName.find("mirtha") != std::string::npos ||
+                   node->speakerName.find("Romanoff") != std::string::npos) {
+            speakerSprite = &mirthaImage_;
+        } else if (node->speakerName.find("Laura") != std::string::npos ||
+                   node->speakerName.find("laura") != std::string::npos) {
+            speakerSprite = &lauraImage_;
+        } else if (node->speakerName.find("Kevin") != std::string::npos ||
+                   node->speakerName.find("kevin") != std::string::npos) {
+            speakerSprite = &kevinImage_;
+        } else if (node->speakerName.find("Sergi") != std::string::npos ||
+                   node->speakerName.find("sergi") != std::string::npos) {
+            speakerSprite = &sergiImage_;
+        } else {
+            const int leaderIdx = game.GetAssignedTeamLeader().leaderIndex;
+            speakerSprite = (leaderIdx == 1) ? &kevinImage_
+                          : ((leaderIdx == 2) ? &sergiImage_ : &lauraImage_);
+        }
+    }
+
+    if (speakerSprite != nullptr && speakerSprite->IsValid()) {
+        int animOffX = 0;
+        int animOffY = 0;
+        int sizeDelta = 0;
+        switch (node->animKind) {
+            case DialogueAnimKind::IdleBob:
+                animOffY = static_cast<int>(std::round(std::sin(animClock * 3.0F) * 3.0F));
+                break;
+            case DialogueAnimKind::Bounce:
+                animOffY = -static_cast<int>(std::round(std::abs(std::sin(animClock * 5.2F)) * 7.0F));
+                break;
+            case DialogueAnimKind::Shake:
+                animOffX = static_cast<int>(std::round(std::sin(animClock * 30.0F) * 3.0F));
+                break;
+            case DialogueAnimKind::Pulse:
+                sizeDelta = static_cast<int>(std::round(std::sin(animClock * 4.5F) * 3.0F));
+                break;
+            case DialogueAnimKind::SlideIn:
+            case DialogueAnimKind::None:
+            default:
+                break;
+        }
+
+        // EN: Apply node entrance transition (FadeIn, Flash, SlideLeft, SlideRight, ZoomPop)
+        // ES: Aplica la transición de entrada del nodo (FadeIn, Flash, SlideLeft, SlideRight, ZoomPop)
+        const float nodeElapsed = engine.GetNodeElapsedSeconds();
+        constexpr float kAppearDuration = 0.42F;
+        const float rawT = std::clamp(nodeElapsed / kAppearDuration, 0.0F, 1.0F);
+        const float smoothT = rawT * rawT * (3.0F - 2.0F * rawT);
+        std::uint8_t spriteAlpha = 255U;
+        std::uint8_t flashOverlayAlpha = 0U;
+        float zoomScale = 1.0F;
+
+        switch (node->appearKind) {
+            case DialogueAppearKind::FadeIn:
+                spriteAlpha = static_cast<std::uint8_t>(std::round(smoothT * 255.0F));
+                break;
+            case DialogueAppearKind::Flash: {
+                const float flashT = std::clamp(nodeElapsed / 0.35F, 0.0F, 1.0F);
+                flashOverlayAlpha = static_cast<std::uint8_t>(std::round((1.0F - flashT) * 215.0F));
+                break;
+            }
+            case DialogueAppearKind::SlideLeft:
+                animOffX -= static_cast<int>(std::round((1.0F - smoothT) * 80.0F));
+                spriteAlpha = static_cast<std::uint8_t>(std::round(80.0F + smoothT * 175.0F));
+                break;
+            case DialogueAppearKind::SlideRight:
+                animOffX += static_cast<int>(std::round((1.0F - smoothT) * 80.0F));
+                spriteAlpha = static_cast<std::uint8_t>(std::round(80.0F + smoothT * 175.0F));
+                break;
+            case DialogueAppearKind::ZoomPop:
+                zoomScale = 0.60F + 0.40F * smoothT;
+                spriteAlpha = static_cast<std::uint8_t>(std::round(smoothT * 255.0F));
+                break;
+            case DialogueAppearKind::Instant:
+            default:
+                break;
+        }
+
+        const int maxBoxH = innerStage.height - 4;
+        const float aspect = static_cast<float>(speakerSprite->imageWidth) /
+                             static_cast<float>(std::max(1, speakerSprite->imageHeight));
+        const int drawH = std::max(32, static_cast<int>(std::round(static_cast<float>(maxBoxH + sizeDelta * 2) * zoomScale)));
+        const int drawW = std::max(32, static_cast<int>(std::round(static_cast<float>(drawH) * aspect)));
+        const int drawX = innerStage.posX + (innerStage.width - drawW) / 2 + animOffX;
+        const int drawY = innerStage.posY + innerStage.height - drawH + animOffY;
+        canvas.BlitImageScaled(drawX, drawY, drawW, drawH, *speakerSprite, false,
+                               ColorRGBA{255, 255, 255, spriteAlpha});
+        if (flashOverlayAlpha > 0U) {
+            canvas.FillRect(innerStage, ColorRGBA{255, 255, 255, flashOverlayAlpha});
+        }
+    }
+    canvas.ResetClipRect();
+
+    // EN: Wide bottom metallic-framed dialogue box matching the reference layout
+    // ES: Caja inferior ancha de diálogo con marco metálico siguiendo el diseño de referencia
+    const RectInt dialogBox{28, 224, kCanvasWidth - 56, 124};
+    drawMetallicBevelFrame(dialogBox, ColorRGBA{186, 190, 194, 252});
+
+    // Speaker tag at top-left of dialogue box
+    const std::string speakerBanner = node->speakerName + "  •  " +
+        std::string(PickLangText(lang, node->roleEs, node->roleEn));
+    const int nameW = std::max(120, canvas.MeasureTextWidth(speakerBanner, 1) + 20);
+    const RectInt namePlate{dialogBox.posX + 14, dialogBox.posY - 10, std::min(dialogBox.width - 28, nameW), 18};
+    canvas.FillRoundedRect(namePlate, ColorRGBA{24, 34, 28, 245});
+    canvas.DrawRoundedRect(namePlate, ColorRGBA{190, 196, 202, 255});
+    DrawSnesShadowText(canvas, namePlate.posX + 10, namePlate.posY + 5, speakerBanner,
+                       ColorRGBA{168, 250, 198, 255});
+
     const bool lineComplete = engine.IsCurrentLineFullyRevealed(lang);
     const bool hasChoices = !node->choices.empty();
+
+    // Revealed typewriter text in crisp dark ink on brushed silver-gray surface
+    const std::string revealedText = engine.GetRevealedText(lang);
+    canvas.DrawWrappedText(dialogBox.posX + 24, dialogBox.posY + 18,
+                           dialogBox.width - 48, revealedText,
+                           ColorRGBA{18, 20, 24, 255}, 4);
+
     if (hasChoices && lineComplete) {
         const int choiceCount = static_cast<int>(node->choices.size());
-        constexpr int kChoiceW = 360;
-        constexpr int kChoiceH = 24;
-        constexpr int kChoiceGap = 5;
-        const int startChoiceY = 224 - choiceCount * (kChoiceH + kChoiceGap);
-        const int choiceX = (kCanvasWidth - kChoiceW) / 2;
-
+        const int btnGap = 6;
+        const int totalBtnW = dialogBox.width - 36;
+        const int btnW = (totalBtnW - (choiceCount - 1) * btnGap) / std::max(1, choiceCount);
+        const int btnY = dialogBox.posY + dialogBox.height - 32;
         for (int idx = 0; idx < choiceCount; ++idx) {
             const auto& opt = node->choices[static_cast<std::size_t>(idx)];
-            const RectInt choiceRect{choiceX, startChoiceY + idx * (kChoiceH + kChoiceGap), kChoiceW, kChoiceH};
+            const RectInt choiceRect{dialogBox.posX + 18 + idx * (btnW + btnGap), btnY, btnW, 22};
             const bool cHover = choiceRect.Contains(mousePos.posX, mousePos.posY);
-            canvas.FillRoundedRect(choiceRect, cHover ? kActiveBlue : ColorRGBA{15, 23, 42, 235});
-            canvas.DrawRoundedRect(choiceRect, cHover ? kYellowWidget : kSkyPillBorder);
-
-            std::string choiceLabel = "[" + std::to_string(idx + 1) + "] " +
+            canvas.FillRoundedRect(choiceRect, cHover ? ColorRGBA{38, 138, 82, 255} : ColorRGBA{34, 42, 48, 245});
+            canvas.DrawRoundedRect(choiceRect, cHover ? ColorRGBA{148, 250, 184, 255} : ColorRGBA{214, 220, 226, 255});
+            std::string choiceLabel = std::to_string(idx + 1) + ". " +
                 std::string(PickLangText(lang, opt.textEs, opt.textEn));
             if (opt.moneyReward > 0) {
                 choiceLabel += " (+$" + std::to_string(opt.moneyReward) + ")";
             }
-            canvas.DrawText(choiceRect.posX + 10, choiceRect.posY + 8,
-                            TruncateLabel(choiceLabel, 54),
+            const std::size_t maxChars = static_cast<std::size_t>(std::max(10, (btnW - 12) / 6));
+            canvas.DrawText(choiceRect.posX + 6, choiceRect.posY + 7,
+                            TruncateLabel(choiceLabel, maxChars),
                             ColorRGBA{255, 255, 255, 255}, 1);
             hitBoxes.push_back(UiHitBox{choiceRect, UiHitTargetKind::DialogueSelectChoice, idx});
         }
-    }
-
-    // EN: Visual Novel bottom dialogue box with speaker nameplate and Skip/Next button
-    // ES: Caja inferior de diálogo estilo novela visual con etiqueta de hablante y botón Saltar/Siguiente
-    const RectInt dialogBox{18, 232, kCanvasWidth - 36, 114};
-    canvas.FillRoundedRect(dialogBox, ColorRGBA{15, 23, 42, 242});
-    canvas.DrawRoundedRect(dialogBox, kYellowWidget);
-    canvas.DrawRoundedRect(RectInt{dialogBox.posX + 2, dialogBox.posY + 2,
-                                   dialogBox.width - 4, dialogBox.height - 4},
-                           ColorRGBA{56, 189, 248, 120});
-
-    // Speaker nameplate
-    const std::string speakerBanner = node->speakerName + "  •  " +
-        std::string(PickLangText(lang, node->roleEs, node->roleEn));
-    const int nameW = std::max(140, canvas.MeasureTextWidth(speakerBanner, 1) + 24);
-    const RectInt namePlate{dialogBox.posX + 14, dialogBox.posY - 12, nameW, 20};
-    canvas.FillRoundedRect(namePlate, playerSpeaking ? kActiveBlue : ColorRGBA{180, 83, 9, 255});
-    canvas.DrawRoundedRect(namePlate, kYellowWidget);
-    canvas.DrawText(namePlate.posX + 12, namePlate.posY + 6, speakerBanner,
-                    ColorRGBA{255, 255, 255, 255}, 1);
-
-    // Revealed typewriter text
-    const std::string revealedText = engine.GetRevealedText(lang);
-    canvas.DrawWrappedText(dialogBox.posX + 16, dialogBox.posY + 18,
-                           dialogBox.width - 32, revealedText,
-                           ColorRGBA{248, 250, 252, 255}, 3);
-
-    // Bottom-right Advance / Complete Line button
-    if (!hasChoices || !lineComplete) {
+    } else {
         const RectInt nextBtn{dialogBox.posX + dialogBox.width - 134,
-                              dialogBox.posY + dialogBox.height - 28, 120, 20};
+                              dialogBox.posY + dialogBox.height - 28, 118, 19};
         const bool nextHover = nextBtn.Contains(mousePos.posX, mousePos.posY);
-        canvas.FillRoundedRect(nextBtn, nextHover ? kActiveBlueHover : kActiveBlue);
-        canvas.DrawRoundedRect(nextBtn, kYellowWidget);
+        canvas.FillRoundedRect(nextBtn, nextHover ? ColorRGBA{38, 138, 82, 255} : ColorRGBA{34, 42, 48, 245});
+        canvas.DrawRoundedRect(nextBtn, ColorRGBA{214, 220, 226, 255});
         const std::string_view nextLabel = !lineComplete
             ? PickLangText(lang, "Completar [Esp]", "Finish [Space]")
             : (node->nextNodeIndex < 0
@@ -1260,11 +1846,6 @@ void GameRenderer::RenderVisualDialogue(PixelCanvas& canvas, const SupportGame& 
         canvas.DrawText(nextBtn.posX + (nextBtn.width - nextW) / 2, nextBtn.posY + 6,
                         nextLabel, ColorRGBA{255, 255, 255, 255}, 1);
         hitBoxes.push_back(UiHitBox{dialogBox, UiHitTargetKind::DialogueAdvanceBtn, 0});
-    } else {
-        const std::string_view promptReply = PickLangText(
-            lang, "Elige una respuesta arriba (1-3)...", "Choose a reply above (1-3)...");
-        canvas.DrawText(dialogBox.posX + 16, dialogBox.posY + dialogBox.height - 20,
-                        promptReply, kYellowWidget, 1);
     }
 }
 
@@ -1523,9 +2104,14 @@ void GameRenderer::RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
 
     if (!onFloorsTab) {
         const auto catalog = GetHomeCatalog();
+        int cardIdx = 0;
         for (std::size_t idx = 0; idx < catalog.size(); ++idx) {
             const HomeCatalogItem& item = catalog[idx];
-            const int cardY = shopPanel.posY + 32 + static_cast<int>(idx) * 42;
+            if (item.itemKind == HomeItemKind::WovenRug || item.itemKind == HomeItemKind::NightWindow) {
+                continue;
+            }
+            const int cardY = shopPanel.posY + 32 + cardIdx * 42;
+            ++cardIdx;
             const RectInt itemRect{shopPanel.posX + 12, cardY, shopPanel.width - 24, 36};
             const bool isOwned = game.IsHomeItemOwned(item.itemKind);
             const bool canAfford = game.GetPlayerMoney() >= item.priceDollars;
@@ -4607,6 +5193,171 @@ void GameRenderer::RenderCheatConsoleOverlay(PixelCanvas& canvas, const SupportG
     canvas.DrawText(consoleRect.posX + 10, consoleRect.posY + 68,
                     "Enter: Run | Esc: Close | Cmd: realmode",
                     ColorRGBA{148, 163, 184, 255}, 1);
+}
+
+void GameRenderer::EnsureCustomCharacterFrames(const CharacterAppearance& appearance) const {
+    if (hasCachedCustomAppearance_ &&
+        cachedCustomAppearance_.gender == appearance.gender &&
+        cachedCustomAppearance_.bodyShape == appearance.bodyShape &&
+        cachedCustomAppearance_.skinTone == appearance.skinTone &&
+        cachedCustomAppearance_.hairStyle == appearance.hairStyle &&
+        cachedCustomAppearance_.hairColor == appearance.hairColor &&
+        cachedCustomAppearance_.outfitStyle == appearance.outfitStyle &&
+        cachedCustomAppearance_.outfitColor == appearance.outfitColor &&
+        cachedCustomAppearance_.pantsColor == appearance.pantsColor &&
+        cachedCustomAppearance_.eyeColor == appearance.eyeColor) {
+        return;
+    }
+    cachedCustomAppearance_ = appearance;
+    hasCachedCustomAppearance_ = true;
+
+    struct RampStops {
+        ColorRGBA shadow;
+        ColorRGBA mid;
+        ColorRGBA highlight;
+    };
+    static constexpr std::array<RampStops, 27> kPaperDollRamps = {{
+        // 0..4: Skin tones (warm shadow -> mid -> highlight)
+        {{164, 112, 92, 255}, {252, 214, 186, 255}, {255, 238, 224, 255}},
+        {{148, 92, 72, 255},  {240, 188, 146, 255}, {255, 222, 192, 255}},
+        {{124, 72, 48, 255},  {210, 148, 102, 255}, {238, 184, 140, 255}},
+        {{98, 52, 34, 255},   {172, 110, 68, 255},  {206, 144, 102, 255}},
+        {{64, 34, 22, 255},   {118, 68, 42, 255},   {152, 96, 66, 255}},
+        // 5..9: Eye iris colors
+        {{36, 20, 12, 255},   {72, 44, 28, 255},    {124, 82, 54, 255}},
+        {{20, 68, 142, 255},  {48, 148, 240, 255},  {124, 206, 255, 255}},
+        {{18, 86, 48, 255},   {48, 178, 108, 255},  {118, 230, 162, 255}},
+        {{88, 56, 18, 255},   {176, 124, 46, 255},  {224, 178, 86, 255}},
+        {{62, 74, 88, 255},   {132, 148, 168, 255}, {192, 206, 222, 255}},
+        // 10..15: Hair colors
+        {{18, 20, 26, 255},   {42, 44, 54, 255},    {82, 86, 104, 255}},
+        {{58, 30, 18, 255},   {118, 68, 40, 255},   {168, 108, 68, 255}},
+        {{148, 104, 28, 255}, {234, 186, 76, 255},  {255, 228, 134, 255}},
+        {{114, 34, 22, 255},  {198, 72, 44, 255},   {242, 122, 82, 255}},
+        {{24, 72, 142, 255},  {52, 140, 224, 255},  {118, 198, 255, 255}},
+        {{138, 146, 162, 255},{224, 230, 240, 255}, {252, 254, 255, 255}},
+        // 16..21: Outfit top colors
+        {{24, 68, 138, 255},  {54, 134, 220, 255},  {112, 186, 255, 255}},
+        {{124, 28, 36, 255},  {214, 62, 72, 255},   {250, 124, 132, 255}},
+        {{22, 92, 54, 255},   {52, 174, 106, 255},  {112, 226, 158, 255}},
+        {{76, 40, 136, 255},  {146, 90, 218, 255},  {196, 152, 255, 255}},
+        {{138, 68, 16, 255},  {234, 134, 38, 255},  {255, 186, 96, 255}},
+        {{58, 66, 80, 255},   {116, 130, 150, 255}, {176, 190, 210, 255}},
+        // 22..26: Pants colors
+        {{28, 48, 92, 255},   {58, 96, 162, 255},   {104, 148, 214, 255}},
+        {{20, 22, 30, 255},   {42, 46, 58, 255},    {78, 84, 102, 255}},
+        {{124, 104, 76, 255}, {204, 180, 140, 255}, {238, 218, 180, 255}},
+        {{20, 34, 68, 255},   {42, 68, 118, 255},   {78, 112, 172, 255}},
+        {{58, 64, 76, 255},   {110, 118, 134, 255}, {162, 172, 190, 255}},
+    }};
+
+    const int skinRow = std::clamp(appearance.skinTone, 0, 4);
+    const int eyeRow = 5 + std::clamp(appearance.eyeColor, 0, 4);
+    const int hairRow = 10 + std::clamp(appearance.hairColor, 0, 5);
+    const int topRow = 16 + std::clamp(appearance.outfitColor, 0, 5);
+    const int pantsRow = 22 + std::clamp(appearance.pantsColor, 0, 4);
+
+    const int hairBankIdx = (appearance.hairStyle == 4) ? -1 : std::clamp(appearance.hairStyle, 0, 3);
+    const int outfitBankIdx = (appearance.outfitStyle == 1) ? 0 : ((appearance.outfitStyle == 0) ? 1 : 2);
+
+    auto sampleRamp = [](const int rowIdx, const float normLum) noexcept -> ColorRGBA {
+        const RampStops& ramp = kPaperDollRamps[static_cast<std::size_t>(rowIdx)];
+        const float clampedL = std::clamp(normLum, 0.02F, 0.98F);
+        auto lerpByte = [](const std::uint8_t a, const std::uint8_t b, const float t) noexcept -> std::uint8_t {
+            return static_cast<std::uint8_t>(std::clamp(static_cast<int>(
+                std::lround(static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t)), 0, 255));
+        };
+        if (clampedL < 0.68F) {
+            const float t = clampedL / 0.68F;
+            return ColorRGBA{
+                lerpByte(ramp.shadow.red, ramp.mid.red, t),
+                lerpByte(ramp.shadow.green, ramp.mid.green, t),
+                lerpByte(ramp.shadow.blue, ramp.mid.blue, t),
+                255U
+            };
+        }
+        const float t = (clampedL - 0.68F) / 0.32F;
+        return ColorRGBA{
+            lerpByte(ramp.mid.red, ramp.highlight.red, t),
+            lerpByte(ramp.mid.green, ramp.highlight.green, t),
+            lerpByte(ramp.mid.blue, ramp.highlight.blue, t),
+            255U
+        };
+    };
+    auto pixelLumNorm = [](const ColorRGBA px) noexcept -> float {
+        return (static_cast<float>(px.red) * 0.299F +
+                static_cast<float>(px.green) * 0.587F +
+                static_cast<float>(px.blue) * 0.114F) / 255.0F;
+    };
+
+    for (std::size_t frameIdx = 0; frameIdx < 16U; ++frameIdx) {
+        const PixelImage& unifiedImg = customUnifiedOutfitFrames_[static_cast<std::size_t>(outfitBankIdx)][frameIdx];
+        if (!unifiedImg.IsValid()) {
+            continue;
+        }
+        PixelImage& outImg = customPlayerWalkFrames_[frameIdx];
+        outImg.imageWidth = unifiedImg.imageWidth;
+        outImg.imageHeight = unifiedImg.imageHeight;
+        outImg.pixelData.resize(unifiedImg.pixelData.size());
+
+        // EN: 1. Unified Body+Outfit sheet with 5-zone alpha encoding (255=Skin/Eye, 254=Pants, 253=Top, 252=Neutral/Shoes)
+        // ES: 1. Hoja unificada Cuerpo+Ropa con 5 zonas en alfa (255=Piel/Ojos, 254=Pantalón, 253=Prenda, 252=Neutro/Zapatos)
+        for (std::size_t pxIdx = 0; pxIdx < unifiedImg.pixelData.size(); ++pxIdx) {
+            const ColorRGBA px = unifiedImg.pixelData[pxIdx];
+            if (px.alpha < 128U) {
+                outImg.pixelData[pxIdx] = ColorRGBA{0, 0, 0, 0};
+                continue;
+            }
+            const float lum = pixelLumNorm(px);
+            if (px.alpha >= 255U) {
+                if (static_cast<int>(px.blue) > static_cast<int>(px.red) + 25 &&
+                    static_cast<int>(px.blue) > static_cast<int>(px.green) + 15) {
+                    outImg.pixelData[pxIdx] = sampleRamp(eyeRow, lum);
+                } else if (px.red > 235U && px.green > 235U && px.blue > 235U) {
+                    outImg.pixelData[pxIdx] = px; // White sclera
+                } else {
+                    outImg.pixelData[pxIdx] = sampleRamp(skinRow, lum);
+                }
+            } else if (px.alpha == 254U) {
+                outImg.pixelData[pxIdx] = sampleRamp(pantsRow, lum + 0.16F);
+            } else if (px.alpha == 253U) {
+                outImg.pixelData[pxIdx] = sampleRamp(topRow, lum);
+            } else {
+                outImg.pixelData[pxIdx] = ColorRGBA{px.red, px.green, px.blue, 255U};
+            }
+        }
+
+        // EN: 2. Hair layer tinted with selected hair color (unless bald)
+        // ES: 2. Capa de pelo teñida con el color elegido (salvo rapado)
+        if (hairBankIdx >= 0) {
+            const PixelImage& hairImg = customHairFrames_[static_cast<std::size_t>(hairBankIdx)][frameIdx];
+            if (hairImg.IsValid() && hairImg.pixelData.size() == outImg.pixelData.size()) {
+                for (std::size_t pxIdx = 0; pxIdx < hairImg.pixelData.size(); ++pxIdx) {
+                    const ColorRGBA px = hairImg.pixelData[pxIdx];
+                    if (px.alpha < 128U) {
+                        continue;
+                    }
+                    const float lum = pixelLumNorm(px);
+                    if (lum >= 0.28F) {
+                        outImg.pixelData[pxIdx] = sampleRamp(hairRow, lum);
+                    } else {
+                        const ColorRGBA baseDark = sampleRamp(hairRow, 0.04F);
+                        outImg.pixelData[pxIdx] = ColorRGBA{
+                            static_cast<std::uint8_t>((baseDark.red * 55) / 100),
+                            static_cast<std::uint8_t>((baseDark.green * 55) / 100),
+                            static_cast<std::uint8_t>((baseDark.blue * 55) / 100),
+                            255U
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    for (std::size_t dirIdx = 0; dirIdx < 4U; ++dirIdx) {
+        customPlayerIdleFrames_[dirIdx] = customPlayerWalkFrames_[dirIdx * 4U + 1U];
+    }
+    atlasDirty_ = true;
 }
 
 } // namespace PixelDesk

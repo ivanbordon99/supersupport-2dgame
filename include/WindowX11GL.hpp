@@ -43,7 +43,10 @@ enum class KeyCode : std::uint8_t {
     LayerUp,
     ZoomIn,
     ZoomOut,
-    Space
+    Space,
+    ToolMove,
+    ToolPan,
+    ToggleObjectBoundsOverlay
 };
 
 // EN: Input event translated from X11 to canvas coordinates
@@ -104,7 +107,10 @@ public:
                  const CityMapOverlayState* cityMapOverlay = nullptr,
                  int roomCenterOffsetX = 0,
                  std::span<const GpuAtlasQuadCmd> gpuAtlasQuads = {},
-                 std::span<const PixelImage* const> atlasSourceSprites = {});
+                 std::span<const PixelImage* const> atlasSourceSprites = {},
+                 bool forceAtlasRebuild = false,
+                 int roomCenterOffsetY = 0,
+                 int roomClipLeftPx = 0);
 
     // EN: Toggle EWMH fullscreen state or resize the X11 window dynamically
     // ES: Alterna pantalla completa EWMH o redimensiona la ventana X11 dinámicamente

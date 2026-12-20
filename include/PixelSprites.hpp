@@ -106,7 +106,8 @@ enum class BuilderToolbarIconKind : std::uint8_t {
     ResetCycle = 13,
     CloseCross = 14,
     BuildWall = 15,
-    PaintBrush = 16
+    PaintBrush = 16,
+    PanHand = 17
 };
 
 // EN: Draw a 12x12 2D pixel-art toolbar icon using a primary ink color and optional accent tones
