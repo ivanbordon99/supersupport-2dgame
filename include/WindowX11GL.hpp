@@ -46,7 +46,8 @@ enum class KeyCode : std::uint8_t {
     Space,
     ToolMove,
     ToolPan,
-    ToggleObjectBoundsOverlay
+    ToggleObjectBoundsOverlay,
+    ToggleUiTheme
 };
 
 // EN: Input event translated from X11 to canvas coordinates

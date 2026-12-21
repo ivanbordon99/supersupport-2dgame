@@ -81,6 +81,10 @@ private:
     PixelImage titleBgImage_;
     PixelImage pressStartBgImage_;
     PixelImage cleanLogoImage_;
+    PixelImage titleIconLogoImage_;
+    PixelImage titleAgentMaleImage_;
+    PixelImage titleAgentFemaleImage_;
+    std::array<PixelImage, 5> titleMenuIcons_;
     PixelImage zCorpLogo24_;
     PixelImage zCorpLogo48_;
     std::array<PixelImage, 2> desktopWallpapers_;
@@ -129,6 +133,12 @@ private:
     std::array<PixelImage, kTileFloorKindCount - 1U> homeFloorTileSprites_;
     std::array<PixelImage, 15U> homeFloorThumbSprites_;
     std::array<PixelImage, 6> homeObjectThumbs_;
+    std::array<PixelImage, 7> editToolIcons_;
+    int editToolIconsAtlasBaseId_{-1};
+    std::array<PixelImage, 4> southDockIcons_;
+    int southDockIconsAtlasBaseId_{-1};
+    std::array<PixelImage, 6> titleCardArt_;
+    int titleCardArtAtlasBaseId_{-1};
     std::array<PixelImage, 6> cityCarSprites_;
     std::array<PixelImage, 3> flagEnFrames_;
     std::array<PixelImage, 3> flagEsFrames_;

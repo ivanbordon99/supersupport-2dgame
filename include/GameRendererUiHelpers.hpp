@@ -13,6 +13,35 @@
 
 namespace PixelDesk::RendererUi {
 
+// EN: Active UI theme style synced from SupportGame each frame
+// ES: Estilo de interfaz activo sincronizado desde SupportGame en cada frame
+inline UiThemeStyle gActiveUiThemeStyle{UiThemeStyle::Glassmorphism2};
+
+// EN: Draw a rich aurora gradient backdrop (indigo -> teal -> warm coral) for Glassmorphism 2.0 menus
+// ES: Dibuja un fondo aurora degradado (índigo -> turquesa -> coral cálido) para menús Glassmorphism 2.0
+inline void DrawAuroraGlassBackdrop(PixelCanvas& canvas) {
+    const int w = canvas.GetWidth();
+    const int h = canvas.GetHeight();
+    for (int py = 0; py < h; ++py) {
+        const float ty = static_cast<float>(py) / static_cast<float>(std::max(1, h - 1));
+        for (int px = 0; px < w; ++px) {
+            const float tx = static_cast<float>(px) / static_cast<float>(std::max(1, w - 1));
+            // Smooth multi-stop aurora blend: deep indigo-violet + cyan-teal center + warm coral-amber right
+            const float tealGlow = std::max(0.0F, 1.0F - std::abs(tx - 0.56F) * 2.2F) * (1.0F - ty * 0.55F);
+            const float coralGlow = std::max(0.0F, (tx - 0.45F) * 1.8F) * std::max(0.0F, (ty - 0.15F) * 1.2F);
+            const float redF = 24.0F + tx * 34.0F + ty * 28.0F + coralGlow * 165.0F + tealGlow * 18.0F;
+            const float greenF = 26.0F + tealGlow * 125.0F + coralGlow * 86.0F + (1.0F - ty) * 22.0F;
+            const float blueF = 68.0F + (1.0F - tx) * 48.0F + tealGlow * 96.0F - coralGlow * 18.0F;
+            canvas.PutPixel(px, py, ColorRGBA{
+                static_cast<std::uint8_t>(std::clamp(static_cast<int>(redF), 0, 255)),
+                static_cast<std::uint8_t>(std::clamp(static_cast<int>(greenF), 0, 255)),
+                static_cast<std::uint8_t>(std::clamp(static_cast<int>(blueF), 0, 255)),
+                255
+            });
+        }
+    }
+}
+
 // EN: Unified SNES blue-globe UI color palette shared across renderer modules
 // ES: Paleta de colores unificada SNES del globo azul compartida entre módulos de renderizado
 inline constexpr ColorRGBA kNavySidebar{22, 39, 81, 255};
@@ -140,8 +169,62 @@ inline void DrawWindowCloseButton(PixelCanvas& canvas, const RectInt bounds, con
                                specCol, lightCol, baseCol, midCol, kSnesGlobeDeepShade);
 }
 
+// EN: Glassmorphism 2.0 frosted translucent panel combining NES/SNES dithered texture with glass transparency
+// ES: Panel translúcido Glassmorphism 2.0 que combina la textura tramada NES/SNES con transparencia cristal
+inline void DrawGlass2Panel(PixelCanvas& canvas, const RectInt bounds,
+                            const ColorRGBA tintColor, const bool hasTint,
+                            const bool isHovered) {
+    if (bounds.width < 4 || bounds.height < 4) {
+        canvas.FillRoundedRect(bounds, hasTint ? tintColor : ColorRGBA{71, 171, 219, 165});
+        return;
+    }
+    // Soft ambient shadow
+    canvas.FillRoundedRect(RectInt{bounds.posX + 2, bounds.posY + 2, bounds.width, bounds.height},
+                           ColorRGBA{10, 14, 28, 72});
+
+    const int innerLeft = bounds.posX + 1;
+    const int innerRight = bounds.posX + bounds.width - 1;
+    const int innerTop = bounds.posY + 1;
+    const int innerBottom = bounds.posY + bounds.height - 1;
+    const int innerH = std::max(1, innerBottom - innerTop);
+
+    const ColorRGBA lifted = isHovered ? AdjustSnesTone(tintColor, 0.16F) : tintColor;
+    const ColorRGBA specCol = AdjustSnesTone(lifted, 0.58F);
+    const ColorRGBA lightCol = AdjustSnesTone(lifted, 0.28F);
+    const ColorRGBA midCol = AdjustSnesTone(lifted, -0.26F);
+    const ColorRGBA deepCol = AdjustSnesTone(lifted, -0.52F);
+
+    for (int posY = innerTop; posY < innerBottom; ++posY) {
+        for (int posX = innerLeft; posX < innerRight; ++posX) {
+            if ((posY == innerTop || posY == innerBottom - 1) &&
+                (posX == innerLeft || posX == innerRight - 1)) {
+                continue;
+            }
+            ColorRGBA texCol = hasTint
+                ? SampleSnesRampPixel(posX, posY, innerLeft, innerTop, innerH,
+                                      specCol, lightCol, lifted, midCol, deepCol)
+                : SampleSnesGlobePixel(posX, posY, innerLeft, innerTop, innerH, isHovered);
+            texCol.alpha = isHovered ? 202 : 168;
+            canvas.PutPixel(posX, posY, texCol);
+        }
+    }
+    // Refractive inner rim highlight (top & left edge)
+    const ColorRGBA rimBright{255, 255, 255, isHovered ? static_cast<std::uint8_t>(185) : static_cast<std::uint8_t>(135)};
+    canvas.DrawLine(bounds.posX + 2, bounds.posY + 1, bounds.posX + bounds.width - 3, bounds.posY + 1, rimBright);
+    canvas.DrawLine(bounds.posX + 1, bounds.posY + 2, bounds.posX + 1, bounds.posY + bounds.height - 3, rimBright);
+    // Outer translucent glass border
+    const ColorRGBA borderCol = isHovered
+        ? ColorRGBA{255, 255, 255, 225}
+        : ColorRGBA{218, 244, 255, 165};
+    canvas.DrawRoundedRect(bounds, borderCol);
+}
+
 inline void DrawSnesTintedPanel(PixelCanvas& canvas, const RectInt bounds,
                                 const ColorRGBA baseColor, const bool isHovered) {
+    if (gActiveUiThemeStyle == UiThemeStyle::Glassmorphism2) {
+        DrawGlass2Panel(canvas, bounds, baseColor, true, isHovered);
+        return;
+    }
     if (bounds.width < 4 || bounds.height < 4) {
         canvas.FillRoundedRect(bounds, baseColor);
         return;
@@ -179,6 +262,10 @@ inline void DrawSnesTintedPanel(PixelCanvas& canvas, const RectInt bounds,
 }
 
 inline void DrawSnesGlobePanel(PixelCanvas& canvas, const RectInt bounds, const bool isHovered) {
+    if (gActiveUiThemeStyle == UiThemeStyle::Glassmorphism2) {
+        DrawGlass2Panel(canvas, bounds, ColorRGBA{255, 255, 255, 255}, false, isHovered);
+        return;
+    }
     canvas.FillRoundedRect(RectInt{bounds.posX + 2, bounds.posY + 2, bounds.width, bounds.height},
                            ColorRGBA{12, 20, 48, 165});
     const int innerLeft = bounds.posX + 1;

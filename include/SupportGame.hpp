@@ -4,6 +4,7 @@
 #include "CaseGenerator.hpp"
 #include "CustomerAI.hpp"
 #include "DialogueEngine.hpp"
+#include "MainMenuState.hpp"
 #include "MapEngine.hpp"
 #include "PaletteShader.hpp"
 #include "PhoneAudio.hpp"
@@ -105,6 +106,15 @@ public:
     void OpenFreeModeSetup();
     void OpenStoryMode();
     void ReturnToTitleScreen();
+    [[nodiscard]] const MainMenuState& GetMainMenuState() const noexcept { return mainMenuState_; }
+    void HandleMainMenuMouseMove(const PointInt cursorCanvasPos) { mainMenuState_.HandleMouseMove(cursorCanvasPos); }
+    void HandleMainMenuMouseDown(const PointInt cursorCanvasPos) { mainMenuState_.HandleMouseDown(cursorCanvasPos); }
+    [[nodiscard]] bool HandleMainMenuMouseUp(const PointInt cursorCanvasPos) {
+        return mainMenuState_.HandleMouseUp(cursorCanvasPos);
+    }
+    [[nodiscard]] bool HandleMainMenuKeyPressed(const KeyCode keyCode) {
+        return mainMenuState_.HandleKeyPressed(keyCode);
+    }
     void OpenPlayerHome();
     void OpenCityLocationView(CityLocationKind locationKind);
     void OpenRoomBuilderFromTitle(BuilderBaseKind baseKind = BuilderBaseKind::EmptyMap);
@@ -609,6 +619,15 @@ public:
     [[nodiscard]] VideoAspectMode GetVideoAspectMode() const noexcept { return videoAspectMode_; }
     [[nodiscard]] bool IsSmoothVideoFilter() const noexcept { return smoothVideoFilter_; }
     [[nodiscard]] bool IsVsyncEnabled() const noexcept { return vsyncEnabled_; }
+    [[nodiscard]] UiThemeStyle GetUiThemeStyle() const noexcept { return uiThemeStyle_; }
+    void CycleUiThemeStyle() {
+        uiThemeStyle_ = (uiThemeStyle_ == UiThemeStyle::Glassmorphism2)
+            ? UiThemeStyle::SnesGlobe
+            : UiThemeStyle::Glassmorphism2;
+        SetFeedback(std::string(uiThemeStyle_ == UiThemeStyle::Glassmorphism2
+            ? PickLangText(language_, "Estilo UI: Glassmorphism 2.0 (F6)", "UI Style: Glassmorphism 2.0 (F6)")
+            : PickLangText(language_, "Estilo UI: SNES Globo Retro (F6)", "UI Style: SNES Globe Retro (F6)")), true);
+    }
     [[nodiscard]] int GetDifficultyLevel() const noexcept { return difficultyLevel_; }
     [[nodiscard]] bool IsAutoSaveEnabled() const noexcept { return autoSaveEnabled_; }
     [[nodiscard]] bool IsRequireActionToClose() const noexcept { return requireActionToClose_; }
@@ -679,6 +698,7 @@ private:
     VideoAspectMode videoAspectMode_{VideoAspectMode::FillWindow};
     bool smoothVideoFilter_{false};
     bool vsyncEnabled_{true};
+    UiThemeStyle uiThemeStyle_{UiThemeStyle::Glassmorphism2};
     int difficultyLevel_{1};
     bool autoSaveEnabled_{true};
     bool requireActionToClose_{false};
@@ -686,6 +706,7 @@ private:
     bool highContrastUi_{false};
     bool compactHud_{false};
     bool showToastAlerts_{true};
+    MainMenuState mainMenuState_{};
     GameScreenState homeReturnState_{GameScreenState::TitleScreen};
     GameScreenState shopReturnState_{GameScreenState::TitleScreen};
     GameScreenState saveReturnState_{GameScreenState::TitleScreen};

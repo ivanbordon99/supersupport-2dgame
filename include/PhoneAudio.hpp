@@ -43,6 +43,14 @@ public:
     // ES: Reproduce un sonido de papel y basurero al cerrar/archivar un chat
     void PlayTrashCloseSound();
 
+    // EN: Play a subtle retro console cursor tick when navigating menu items
+    // ES: Reproduce un sutil clic de consola retro al navegar opciones del menú
+    void PlayMenuMoveTone();
+
+    // EN: Play a crisp retro console chime when confirming a menu selection
+    // ES: Reproduce un tono nítido de consola retro al confirmar una opción del menú
+    void PlayMenuConfirmTone();
+
     // EN: Speak a Spanish customer line via espeak-ng with pitch variation per caller
     // ES: Pronuncia una línea del cliente en español con espeak-ng variando el tono
     void SpeakCustomerLine(std::string spokenText, int voiceVariant);
@@ -66,6 +74,8 @@ private:
         HangupBeep,
         BubblePop,
         TrashClose,
+        MenuMove,
+        MenuConfirm,
         SpeakVoice
     };
 
@@ -90,6 +100,8 @@ private:
     std::string hangupToneWavPath_;
     std::string bubbleToneWavPath_;
     std::string trashToneWavPath_;
+    std::string menuMoveWavPath_;
+    std::string menuConfirmWavPath_;
     std::string micCaptureWavPath_;
 
     void WorkerLoop();

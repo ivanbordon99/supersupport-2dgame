@@ -430,6 +430,10 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
         game.ToggleObjectBoundsOverlay();
         return;
     }
+    if (keyCode == KeyCode::ToggleUiTheme) {
+        game.CycleUiThemeStyle();
+        return;
+    }
 
     if (!game.IsCheatConsoleOpen() &&
         game.GetScreenState() == GameScreenState::RoomBuilder &&
@@ -478,6 +482,12 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
     if (game.GetScreenState() == GameScreenState::PressAnyKey) {
         game.DismissPressAnyKey();
         return;
+    }
+
+    if (game.GetScreenState() == GameScreenState::TitleScreen) {
+        if (game.HandleMainMenuKeyPressed(keyCode)) {
+            return;
+        }
     }
 
     if (game.GetScreenState() == GameScreenState::VisualDialogue) {
@@ -767,6 +777,11 @@ int main(int argc, char* argv[]) {
                         dispatch.Cancel();
                     }
 
+                    if (!dispatch.cancelled && game.GetScreenState() == GameScreenState::TitleScreen) {
+                        game.HandleMainMenuMouseDown(event.canvasPos);
+                        dispatch.StopPropagation();
+                    }
+
                     const RectInt homeRoomPanel{kHomeRoomPanelX, kHomeRoomPanelY, kHomeRoomPanelW, kHomeRoomPanelH};
                     const bool isIsoRoom = IsIsoRoomScreenState(game.GetScreenState());
                     const bool wasFileMenuOpen = game.IsBuilderFileMenuOpen();
@@ -855,6 +870,9 @@ int main(int argc, char* argv[]) {
                         game.ToggleDesktopMenuAt(event.canvasPos);
                     }
                 } else if (event.kind == InputEvent::Kind::MouseMoved) {
+                    if (game.GetScreenState() == GameScreenState::TitleScreen) {
+                        game.HandleMainMenuMouseMove(event.canvasPos);
+                    }
                     game.HandleMapMouseMove(event.canvasPos, event.leftButtonDown);
                     if (event.leftButtonDown && isPanningHomeStage) {
                         game.PanHomeStage(event.canvasPos.posX - lastHomePanMouse.posX,
@@ -892,6 +910,9 @@ int main(int argc, char* argv[]) {
                         }
                     }
                 } else if (event.kind == InputEvent::Kind::MouseRelease) {
+                    if (game.GetScreenState() == GameScreenState::TitleScreen) {
+                        (void)game.HandleMainMenuMouseUp(event.canvasPos);
+                    }
                     isPanningHomeStage = false;
                     game.EndPaintStroke();
                     game.EndEditToolStroke();

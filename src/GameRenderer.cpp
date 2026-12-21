@@ -22,6 +22,16 @@ GameRenderer::GameRenderer()
       titleBgImage_(PixelCanvas::LoadFromPng("assets/images/title_bg.png")),
       pressStartBgImage_(PixelCanvas::LoadFromPng("assets/images/press_start_bg.png")),
       cleanLogoImage_(PixelCanvas::LoadFromPng("assets/images/supersupport_logo_clean.png")),
+      titleIconLogoImage_(PixelCanvas::LoadFromPng("assets/images/supersupport_icon_only.png")),
+      titleAgentMaleImage_(PixelCanvas::LoadFromPng("assets/images/title_agent_male.png")),
+      titleAgentFemaleImage_(PixelCanvas::LoadFromPng("assets/images/title_agent_female.png")),
+      titleMenuIcons_{{
+          PixelCanvas::LoadFromPng("assets/images/menu_icon_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/menu_icon_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/menu_icon_2.png"),
+          PixelCanvas::LoadFromPng("assets/images/menu_icon_3.png"),
+          PixelCanvas::LoadFromPng("assets/images/menu_icon_4.png")
+      }},
       zCorpLogo24_(PixelCanvas::LoadFromPng("assets/images/z_corp_logo_24.png")),
       zCorpLogo48_(PixelCanvas::LoadFromPng("assets/images/z_corp_logo_48.png")),
       desktopWallpapers_{{
@@ -602,6 +612,53 @@ GameRenderer::GameRenderer()
         atlasSourceSprites_.push_back(&frame);
     }
 
+    // EN: Load Nano Banana 16x16 editing tool sprites and register into GPU atlas
+    // ES: Carga los sprites 16x16 de herramientas de edición (Nano Banana) y los registra en el atlas GPU
+    static constexpr std::array<std::string_view, 7> kEditToolPaths = {{
+        "assets/images/tool_move.png",
+        "assets/images/tool_pan.png",
+        "assets/images/tool_rotate.png",
+        "assets/images/tool_duplicate.png",
+        "assets/images/tool_delete.png",
+        "assets/images/tool_undo.png",
+        "assets/images/tool_redo.png"
+    }};
+    editToolIconsAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (std::size_t toolIdx = 0U; toolIdx < kEditToolPaths.size(); ++toolIdx) {
+        editToolIcons_[toolIdx] = PixelCanvas::LoadFromPng(kEditToolPaths[toolIdx]);
+        atlasSourceSprites_.push_back(&editToolIcons_[toolIdx]);
+    }
+
+    // EN: Load Nano Banana 16x16 Play Mode South Dock sprites and register into GPU atlas
+    // ES: Carga los sprites 16x16 del panel sur (Nano Banana) y los registra en el atlas GPU
+    static constexpr std::array<std::string_view, 4> kSouthDockPaths = {{
+        "assets/images/dock_missions.png",
+        "assets/images/dock_character.png",
+        "assets/images/dock_edit_home.png",
+        "assets/images/dock_options.png"
+    }};
+    southDockIconsAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (std::size_t dockIdx = 0U; dockIdx < kSouthDockPaths.size(); ++dockIdx) {
+        southDockIcons_[dockIdx] = PixelCanvas::LoadFromPng(kSouthDockPaths[dockIdx]);
+        atlasSourceSprites_.push_back(&southDockIcons_[dockIdx]);
+    }
+
+    // EN: Load Nano Banana title screen bento card illustrations and register into GPU atlas
+    // ES: Carga las ilustraciones de tarjetas del menú principal (Nano Banana) y las registra en el atlas GPU
+    static constexpr std::array<std::string_view, 6> kTitleCardArtPaths = {{
+        "assets/images/title_card_newgame.png",
+        "assets/images/title_card_load.png",
+        "assets/images/title_card_builder.png",
+        "assets/images/title_card_creation.png",
+        "assets/images/title_card_options.png",
+        "assets/images/title_icon_exit.png"
+    }};
+    titleCardArtAtlasBaseId_ = static_cast<int>(atlasSourceSprites_.size());
+    for (std::size_t cardIdx = 0U; cardIdx < kTitleCardArtPaths.size(); ++cardIdx) {
+        titleCardArt_[cardIdx] = PixelCanvas::LoadFromPng(kTitleCardArtPaths[cardIdx]);
+        atlasSourceSprites_.push_back(&titleCardArt_[cardIdx]);
+    }
+
     // EN: Load modular 4x4 grayscale custom character sheets (body, hair, outfit)
     // ES: Carga hojas modulares 4x4 en escala de grises del personaje (cuerpo, pelo, ropa)
     auto sliceSheet4x4 = [](const std::string_view assetPath, std::array<PixelImage, 16>& outFrames) {
@@ -825,6 +882,7 @@ const PixelImage& GameRenderer::GetCompanyLogo32(const ServiceVertical vertical)
 std::vector<UiHitBox> GameRenderer::Render(PixelCanvas& canvas,
                                            const SupportGame& game,
                                            const PointInt mouseCanvasPos) const {
+    RendererUi::gActiveUiThemeStyle = game.GetUiThemeStyle();
     std::vector<UiHitBox> hitBoxes;
     const auto& stack = game.GetWindowStack();
     if (stack.empty()) {
@@ -1057,11 +1115,18 @@ void GameRenderer::RenderLanguageSelect(PixelCanvas& canvas, const SupportGame& 
 void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& game,
                                      const PointInt mousePos,
                                      std::vector<UiHitBox>& hitBoxes) const {
-    // EN: Draw Omega City skyline background and animate vehicles along its two road lanes
-    // ES: Dibuja el fondo de Omega City y anima los vehículos circulando por sus dos carriles
+    (void)mousePos;
+    const MainMenuState& menuState = game.GetMainMenuState();
+    const MainMenuLayout& layout = menuState.GetLayout();
+    const GameLanguage lang = game.GetLanguage();
+    const float clockSec = game.GetAnimationClockSeconds();
+
+    // =========================================================================
+    // EN: LEFT BLOCK (61.8%) — Panoramic night city, traffic, logo, and busts
+    // ES: BLOQUE IZQUIERDO (61.8%) — Ciudad nocturna, tráfico, logo y bustos
+    // =========================================================================
     if (titleBgImage_.IsValid()) {
         canvas.BlitImage(0, 0, titleBgImage_);
-        const float clockSec = game.GetAnimationClockSeconds();
         constexpr float kLoopSpan = static_cast<float>(kCanvasWidth + 140);
 
         struct LaneCarSpec {
@@ -1072,12 +1137,12 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
             int wheelBaseY;
         };
         static constexpr std::array<LaneCarSpec, 6> kTraffic = {{
-            {0, false, 58.0F,   0.0F, 333}, // Red car (upper lane, right-to-left)
-            {1, false, 72.0F, 360.0F, 333}, // Police (upper lane, right-to-left)
-            {4, true,  62.0F,  20.0F, 353}, // Taxi (lower lane, left-to-right)
-            {3, true,  54.0F, 210.0F, 353}, // Ambulance (lower lane, left-to-right)
-            {5, true,  68.0F, 410.0F, 353}, // Green car (lower lane, left-to-right)
-            {2, true,  78.0F, 590.0F, 353}  // Police (lower lane, left-to-right)
+            {0, false, 58.0F,   0.0F, 333},
+            {1, false, 72.0F, 360.0F, 333},
+            {4, true,  62.0F,  20.0F, 353},
+            {3, true,  54.0F, 210.0F, 353},
+            {5, true,  68.0F, 410.0F, 353},
+            {2, true,  78.0F, 590.0F, 353}
         }};
 
         for (const LaneCarSpec& car : kTraffic) {
@@ -1093,77 +1158,154 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
             canvas.BlitImage(carX, carY, carImg);
         }
     } else {
-        PixelSprites::DrawTitleBackdropScene(canvas, game.GetAnimationClockSeconds());
+        PixelSprites::DrawTitleBackdropScene(canvas, clockSec);
     }
 
-    constexpr int kMenuBaseX = 28;
-    constexpr int kMenuBaseY = 66;
-    constexpr int kCollapsedW = 172;
-    constexpr int kExpandedW = 256;
-    constexpr int kBtnH = 31;
-    constexpr int kBtnGap = 6;
-    constexpr int kMenuTotalH = 6 * kBtnH + 5 * kBtnGap;
-    constexpr int kMenuCenterY = kMenuBaseY + kMenuTotalH / 2;
-
-    // EN: Floating transparent SuperSupport logo to the right of options, vertically centered with them
-    // ES: Logo flotante de SuperSupport a la derecha de las opciones, centrado en su mismo eje Y
+    // EN: Top-third centered SuperSupport logo inside left 61.8% block with clean top air margin
+    // ES: Logo SuperSupport centrado en el tercio superior del bloque izquierdo (61.8%) con margen superior
     if (cleanLogoImage_.IsValid()) {
-        canvas.BlitImage(356, kMenuCenterY - cleanLogoImage_.imageHeight / 2, cleanLogoImage_);
-    } else if (logoImage_.IsValid()) {
-        canvas.BlitImage(356, kMenuCenterY - logoImage_.imageHeight / 2, logoImage_);
+        const int maxLogoH = std::min(114, layout.logoZoneRect.height);
+        const int logoW = (cleanLogoImage_.imageWidth * maxLogoH) / std::max(1, cleanLogoImage_.imageHeight);
+        const int logoX = layout.leftStageRect.posX + (layout.leftStageRect.width - logoW) / 2;
+        const int logoY = layout.logoZoneRect.posY;
+        canvas.BlitImageScaled(logoX, logoY, logoW, maxLogoH, cleanLogoImage_);
     } else {
-        PixelSprites::DrawSuperSupportLogo(canvas, 460, kMenuCenterY - 40, game.GetAnimationClockSeconds());
+        PixelSprites::DrawSuperSupportLogo(
+            canvas, layout.leftStageRect.width / 2, layout.logoZoneRect.posY + 4, clockSec);
     }
 
-    // EN: Left-aligned menu options styled with the SNES pixel-art blue-globe texture from the logo
-    // ES: Opciones de menú con textura pixel-art tipo SNES del globo azul del logo
-    struct TitleMenuOption {
-        std::string_view spanishTitle;
-        std::string_view englishTitle;
-        std::string_view spanishSubtitle;
-        std::string_view englishSubtitle;
-        UiHitTargetKind targetKind;
-    };
-    static constexpr std::array<TitleMenuOption, 6> kMenuOptions = {{
-        {"NUEVA PARTIDA",  "NEW GAME",       "Modo Libre o Modo Historia",     "Free Mode or Story Mode",      UiHitTargetKind::OpenNewGameMenu},
-        {"CARGAR PARTIDA", "LOAD GAME",      "Elige entre tus snapshots",      "Choose from your snapshots",   UiHitTargetKind::OpenSaveSlots},
-        {"CONSTRUCTOR",    "BUILDER",        "Crear lugares, parques y salas", "Build places, parks & rooms",  UiHitTargetKind::OpenRoomBuilder},
-        {"MODO CREACIÓN",  "CREATION MODE",  "Mi Casa, Tienda y escenarios",   "Home, Shop and scenarios",     UiHitTargetKind::OpenCreationMode},
-        {"OPCIONES",       "OPTIONS",        "Audio y ajustes del sistema",    "Audio and system settings",    UiHitTargetKind::OpenOptionsMenu},
-        {"SALIR",          "QUIT",           "Cerrar SuperSupport",            "Close SuperSupport",           UiHitTargetKind::QuitGameBtn}
-    }};
+    // EN: Foreground technical support agent busts anchored at bottom, cleanly below yellow logo text
+    // ES: Bustos de agentes de soporte en primer plano abajo, con separación limpia bajo el texto amarillo
+    if (titleAgentMaleImage_.IsValid()) {
+        const int maleX = layout.leftCharacterRect.posX +
+            std::max(0, (layout.leftCharacterRect.width - titleAgentMaleImage_.imageWidth) / 2);
+        const int maleY = kCanvasHeight - titleAgentMaleImage_.imageHeight;
+        canvas.BlitImage(maleX, maleY, titleAgentMaleImage_);
+    }
+    if (titleAgentFemaleImage_.IsValid()) {
+        const int femaleX = layout.rightCharacterRect.posX +
+            std::max(0, (layout.rightCharacterRect.width - titleAgentFemaleImage_.imageWidth) / 2);
+        const int femaleY = kCanvasHeight - titleAgentFemaleImage_.imageHeight;
+        canvas.BlitImage(femaleX, femaleY, titleAgentFemaleImage_);
+    }
 
-    const GameLanguage lang = game.GetLanguage();
+    // =========================================================================
+    // EN: RIGHT BLOCK (38.2%) — Metallic 9-slice panel subdivided 61.8% / 38.2%
+    // ES: BLOQUE DERECHO (38.2%) — Panel metálico 9-slice subdividido 61.8% / 38.2%
+    // =========================================================================
+    canvas.FillRect(layout.rightPanelRect, ColorRGBA{6, 12, 28, 138});
+    PixelSprites::DrawMetallicBevelPanel(
+        canvas, layout.menuPanelFrameRect, ColorRGBA{10, 20, 46, 224}, false);
 
-    for (std::size_t idx = 0; idx < kMenuOptions.size(); ++idx) {
-        const TitleMenuOption& opt = kMenuOptions[idx];
-        const std::string_view titleText = PickLangText(lang, opt.spanishTitle, opt.englishTitle);
-        const std::string_view subText = PickLangText(lang, opt.spanishSubtitle, opt.englishSubtitle);
-        const int btnY = kMenuBaseY + static_cast<int>(idx) * (kBtnH + kBtnGap);
-        const RectInt collapsedRect{kMenuBaseX, btnY, kCollapsedW, kBtnH};
-        const RectInt expandedRect{kMenuBaseX, btnY, kExpandedW, kBtnH};
-        const bool isHovered = expandedRect.Contains(mousePos.posX, mousePos.posY);
-        const RectInt drawRect = isHovered ? expandedRect : collapsedRect;
+    // EN: Subtle horizontal metallic divider between the 61.8% buttons zone and 38.2% description box
+    // ES: Divisor metálico horizontal sutil entre la zona de botones (61.8%) y la caja de descripción (38.2%)
+    const int dividerY = layout.buttonsZoneRect.posY + layout.buttonsZoneRect.height + 3;
+    canvas.DrawLine(layout.menuPanelFrameRect.posX + 8, dividerY,
+                    layout.menuPanelFrameRect.posX + layout.menuPanelFrameRect.width - 9, dividerY,
+                    ColorRGBA{84, 118, 168, 180});
+    canvas.DrawLine(layout.menuPanelFrameRect.posX + 8, dividerY + 1,
+                    layout.menuPanelFrameRect.posX + layout.menuPanelFrameRect.width - 9, dividerY + 1,
+                    ColorRGBA{24, 38, 72, 220});
 
-        DrawSnesGlobePanel(canvas, drawRect, isHovered);
-
-        constexpr int kCapHeight = 8;
-        constexpr int kSubGap = 3;
-        const int titleW = canvas.MeasureTextWidth(titleText, 1);
-        const int titleX = drawRect.posX + (drawRect.width - titleW) / 2;
-        if (isHovered) {
-            constexpr int kHoverBlockH = kCapHeight * 2 + kSubGap;
-            const int blockTopY = drawRect.posY + (drawRect.height - kHoverBlockH) / 2;
-            const int subW = canvas.MeasureTextWidth(subText, 1);
-            const int subX = drawRect.posX + (drawRect.width - subW) / 2;
-            DrawSnesShadowText(canvas, titleX, blockTopY, titleText, ColorRGBA{255, 255, 255, 255});
-            DrawSnesShadowText(canvas, subX, blockTopY + kCapHeight + kSubGap, subText, ColorRGBA{226, 244, 255, 255});
-        } else {
-            const int singleLineY = drawRect.posY + (drawRect.height - kCapHeight) / 2;
-            DrawSnesShadowText(canvas, titleX, singleLineY, titleText, ColorRGBA{255, 255, 255, 255});
+    // EN: Helper to draw crisp pixel-art lateral selection arrows (▶ / ◀) without font artifacts
+    // ES: Auxiliar para dibujar flechas laterales nítidas en pixel art (▶ / ◀)
+    auto drawPixelTriangleArrow = [&](const int originX, const int centerY, const bool pointRight,
+                                      const ColorRGBA arrowColor) {
+        const int dir = pointRight ? 1 : -1;
+        for (int rowOffset = -3; rowOffset <= 3; ++rowOffset) {
+            const int span = 3 - std::abs(rowOffset);
+            for (int step = 0; step <= span; ++step) {
+                canvas.PutPixel(originX + (dir * step), centerY + rowOffset, arrowColor);
+            }
         }
-        hitBoxes.push_back(UiHitBox{drawRect, opt.targetKind, 0});
+    };
+
+    const auto& buttons = menuState.GetButtons();
+    const bool pulseArrowBright = std::fmod(clockSec, 0.8F) < 0.45F;
+
+    for (std::size_t buttonIndex = 0U; buttonIndex < kMainMenuButtonCount; ++buttonIndex) {
+        const RectInt& btnRect = layout.buttonRects[buttonIndex];
+        const MainMenuButtonVisualState visualState = menuState.GetButtonVisualState(buttonIndex);
+        const bool isHoverSelected = (visualState == MainMenuButtonVisualState::HoverSelected);
+        const bool isPressed = (visualState == MainMenuButtonVisualState::Pressed);
+
+        PixelSprites::DrawMetallicBevelButton(canvas, btnRect, isHoverSelected, isPressed);
+
+        const int pressShiftY = isPressed ? 1 : 0;
+        const int contentCenterY = btnRect.posY + (btnRect.height / 2) + pressShiftY;
+
+        // EN: Left 18x18 pixel-art icon
+        // ES: Icono pixel art 18x18 a la izquierda
+        const std::size_t iconIdx = buttons[buttonIndex].iconIndex;
+        if (iconIdx < titleMenuIcons_.size() && titleMenuIcons_[iconIdx].IsValid()) {
+            const PixelImage& iconImg = titleMenuIcons_[iconIdx];
+            const int iconX = btnRect.posX + 9;
+            const int iconY = contentCenterY - (iconImg.imageHeight / 2);
+            canvas.BlitImage(iconX, iconY, iconImg);
+        }
+
+        // EN: Crisp white button label with hard 1px dark shadow
+        // ES: Etiqueta blanca nítida del botón con sombra dura de 1px
+        const std::string_view labelText = PickLangText(
+            lang, buttons[buttonIndex].labelSpanish, buttons[buttonIndex].labelEnglish);
+        const ColorRGBA textColor = isHoverSelected
+            ? ColorRGBA{235, 252, 255, 255}
+            : ColorRGBA{222, 232, 248, 255};
+        const int labelX = btnRect.posX + 33;
+        const int labelY = contentCenterY - 3;
+        DrawSnesShadowText(canvas, labelX, labelY, labelText, textColor);
+
+        // EN: Active/selected lateral indicators (▶ ◀) in bright cyan-yellow console style
+        // ES: Indicadores laterales activos (▶ ◀) en cian/amarillo estilo consola clásica
+        if (isHoverSelected) {
+            const ColorRGBA arrowColor = pulseArrowBright
+                ? ColorRGBA{250, 224, 72, 255}
+                : ColorRGBA{94, 238, 255, 255};
+            drawPixelTriangleArrow(btnRect.posX + 4, contentCenterY, true, arrowColor);
+            drawPixelTriangleArrow(btnRect.posX + btnRect.width - 5, contentCenterY, false, arrowColor);
+        }
+
+        UiHitTargetKind targetKind = UiHitTargetKind::OpenNewGameMenu;
+        switch (buttons[buttonIndex].buttonId) {
+            case MainMenuButtonId::NewGame:
+                targetKind = UiHitTargetKind::OpenNewGameMenu;
+                break;
+            case MainMenuButtonId::LoadGame:
+                targetKind = UiHitTargetKind::OpenSaveSlots;
+                break;
+            case MainMenuButtonId::CreationMode:
+                targetKind = UiHitTargetKind::OpenCreationMode;
+                break;
+            case MainMenuButtonId::Options:
+                targetKind = UiHitTargetKind::OpenOptionsMenu;
+                break;
+            case MainMenuButtonId::Exit:
+                targetKind = UiHitTargetKind::QuitGameBtn;
+                break;
+        }
+        hitBoxes.push_back(UiHitBox{btnRect, targetKind, static_cast<int>(buttonIndex)});
     }
+
+    // EN: Lower 38.2% dynamic description box with thin cyan-silver border
+    // ES: Caja inferior (38.2%) de descripción dinámica con borde fino cian-plateado
+    const RectInt& descRect = layout.descriptionBoxRect;
+    canvas.FillRect(descRect, ColorRGBA{7, 14, 34, 240});
+    canvas.DrawRect(descRect, ColorRGBA{92, 204, 246, 220});
+    canvas.DrawLine(descRect.posX + 1, descRect.posY + 1,
+                    descRect.posX + descRect.width - 2, descRect.posY + 1,
+                    ColorRGBA{196, 238, 255, 160});
+
+    const std::string_view headerLabel = PickLangText(lang, "DESCRIPCIÓN", "DESCRIPTION");
+    DrawSnesShadowText(canvas, descRect.posX + 8, descRect.posY + 7,
+                       headerLabel, ColorRGBA{112, 234, 255, 255});
+    canvas.DrawLine(descRect.posX + 8, descRect.posY + 16,
+                    descRect.posX + descRect.width - 9, descRect.posY + 16,
+                    ColorRGBA{56, 128, 178, 170});
+
+    const std::string_view activeDesc = menuState.GetActiveDescription(lang);
+    canvas.DrawWrappedText(descRect.posX + 8, descRect.posY + 22,
+                           std::max(60, descRect.width - 16),
+                           activeDesc, ColorRGBA{234, 242, 255, 255}, 3);
 }
 
 void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& game,
@@ -2532,9 +2674,13 @@ void GameRenderer::RenderCreationMode(PixelCanvas& canvas, const SupportGame& ga
 void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& game,
                                      const PointInt mousePos,
                                      std::vector<UiHitBox>& hitBoxes) const {
-    canvas.Clear(ColorRGBA{15, 23, 42, 255});
-    for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
-        canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
+    if (RendererUi::gActiveUiThemeStyle == UiThemeStyle::Glassmorphism2) {
+        RendererUi::DrawAuroraGlassBackdrop(canvas);
+    } else {
+        canvas.Clear(ColorRGBA{15, 23, 42, 255});
+        for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
+            canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
+        }
     }
 
     const GameLanguage lang = game.GetLanguage();
@@ -2702,6 +2848,12 @@ void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& gam
                            : PickLangText(lang, "SILENCIADAS", "OFF")),
                        game.IsShowToastAlerts() ? kGreenOnline : ColorRGBA{71, 85, 105, 255},
                        SystemOptionKind::ShowToastAlerts);
+
+        const bool isGlass2 = (game.GetUiThemeStyle() == UiThemeStyle::Glassmorphism2);
+        drawSettingRow(2, PickLangText(lang, "Estilo de Interfaz [F6]:", "UI Style [F6]:"),
+                       std::string(isGlass2 ? "GLASS 2.0" : "SNES RETRO"),
+                       isGlass2 ? kActiveBlue : ColorRGBA{71, 85, 105, 255},
+                       SystemOptionKind::UiThemeStyle);
 
         const int aiRowY = panelRect.posY + 12 + 2 * 38;
         const RectInt aiBox{panelRect.posX + 14, aiRowY, panelRect.width - 28, 32};

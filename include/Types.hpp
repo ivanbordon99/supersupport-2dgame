@@ -1284,7 +1284,15 @@ enum class SystemOptionKind : std::uint8_t {
     ShowToastAlerts = 11,
     VideoAspectMode = 12,
     VideoFilterMode = 13,
-    VSyncEnabled = 14
+    VSyncEnabled = 14,
+    UiThemeStyle = 15
+};
+
+// EN: Selectable UI visual theme styles (SNES Globe vs Glassmorphism 2.0)
+// ES: Estilos visuales de interfaz seleccionables (SNES Globo vs Glassmorphism 2.0)
+enum class UiThemeStyle : std::uint8_t {
+    SnesGlobe = 0,
+    Glassmorphism2 = 1
 };
 
 // EN: Video aspect-ratio scaling modes applied to the OpenGL presentation viewport

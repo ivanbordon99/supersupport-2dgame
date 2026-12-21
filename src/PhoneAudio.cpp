@@ -122,6 +122,8 @@ PhoneAudio::PhoneAudio(const bool audioEnabled)
       hangupToneWavPath_(BuildTempWavPath("supersupport_hangup.wav")),
       bubbleToneWavPath_(BuildTempWavPath("supersupport_bubble.wav")),
       trashToneWavPath_(BuildTempWavPath("supersupport_trash.wav")),
+      menuMoveWavPath_(BuildTempWavPath("supersupport_menu_move.wav")),
+      menuConfirmWavPath_(BuildTempWavPath("supersupport_menu_confirm.wav")),
       micCaptureWavPath_(BuildTempWavPath("supersupport_mic.wav")) {
     if (audioEnabled_.load()) {
         PrepareToneWavFiles();
@@ -217,6 +219,36 @@ void PhoneAudio::PrepareToneWavFiles() {
         trashSamples.push_back(std::sin(thudPhase) * 0.45F * thudEnv);
     }
     WriteMonoWavFile(trashToneWavPath_, trashSamples);
+
+    // EN: Synthesize subtle retro console cursor-move tick (36ms, crisp soft triangle-sine blip)
+    // ES: Sintetiza un sutil clic retro de cursor al mover selección en el menú (36ms)
+    std::vector<float> moveSamples;
+    const int moveCount = static_cast<int>(0.036F * static_cast<float>(kSampleRateHz));
+    moveSamples.reserve(static_cast<std::size_t>(moveCount));
+    float movePhase = 0.0F;
+    for (int sampleIdx = 0; sampleIdx < moveCount; ++sampleIdx) {
+        const float progress = static_cast<float>(sampleIdx) / static_cast<float>(moveCount);
+        const float freq = 760.0F + 210.0F * progress;
+        movePhase += kTwoPi * freq / static_cast<float>(kSampleRateHz);
+        const float env = std::min(1.0F, static_cast<float>(sampleIdx) / 60.0F) * std::exp(-progress * 5.2F);
+        moveSamples.push_back(std::sin(movePhase) * 0.22F * env);
+    }
+    WriteMonoWavFile(menuMoveWavPath_, moveSamples);
+
+    // EN: Synthesize crisp two-note console confirmation chime (96ms)
+    // ES: Sintetiza un tono doble nítido de confirmación estilo consola retro (96ms)
+    std::vector<float> confirmSamples;
+    const int confirmCount = static_cast<int>(0.096F * static_cast<float>(kSampleRateHz));
+    confirmSamples.reserve(static_cast<std::size_t>(confirmCount));
+    float confirmPhase = 0.0F;
+    for (int sampleIdx = 0; sampleIdx < confirmCount; ++sampleIdx) {
+        const float progress = static_cast<float>(sampleIdx) / static_cast<float>(confirmCount);
+        const float freq = (progress < 0.42F) ? 660.0F : 990.0F;
+        confirmPhase += kTwoPi * freq / static_cast<float>(kSampleRateHz);
+        const float env = std::min(1.0F, static_cast<float>(sampleIdx) / 70.0F) * std::exp(-progress * 3.8F);
+        confirmSamples.push_back(std::sin(confirmPhase) * 0.28F * env);
+    }
+    WriteMonoWavFile(menuConfirmWavPath_, confirmSamples);
 }
 
 void PhoneAudio::PlayDialRingTone() {
@@ -260,6 +292,28 @@ void PhoneAudio::PlayTrashCloseSound() {
     {
         std::lock_guard<std::mutex> lockGuard(queueMutex_);
         commandQueue_.push_back(AudioCommand{AudioCommandKind::TrashClose, {}, 0});
+    }
+    queueCondition_.notify_one();
+}
+
+void PhoneAudio::PlayMenuMoveTone() {
+    if (!audioEnabled_.load()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lockGuard(queueMutex_);
+        commandQueue_.push_back(AudioCommand{AudioCommandKind::MenuMove, {}, 0});
+    }
+    queueCondition_.notify_one();
+}
+
+void PhoneAudio::PlayMenuConfirmTone() {
+    if (!audioEnabled_.load()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lockGuard(queueMutex_);
+        commandQueue_.push_back(AudioCommand{AudioCommandKind::MenuConfirm, {}, 0});
     }
     queueCondition_.notify_one();
 }
@@ -449,6 +503,22 @@ void PhoneAudio::WorkerLoop() {
 #else
             char binArg[] = "paplay";
             char* argvList[] = {binArg, trashToneWavPath_.data(), nullptr};
+            RunChildProcessAndWait("paplay", argvList);
+#endif
+        } else if (currentCommand.commandKind == AudioCommandKind::MenuMove) {
+#if defined(_WIN32)
+            PlaySoundA(menuMoveWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
+            char binArg[] = "paplay";
+            char* argvList[] = {binArg, menuMoveWavPath_.data(), nullptr};
+            RunChildProcessAndWait("paplay", argvList);
+#endif
+        } else if (currentCommand.commandKind == AudioCommandKind::MenuConfirm) {
+#if defined(_WIN32)
+            PlaySoundA(menuConfirmWavPath_.c_str(), nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+#else
+            char binArg[] = "paplay";
+            char* argvList[] = {binArg, menuConfirmWavPath_.data(), nullptr};
             RunChildProcessAndWait("paplay", argvList);
 #endif
         } else if (currentCommand.commandKind == AudioCommandKind::SpeakVoice) {

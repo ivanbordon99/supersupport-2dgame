@@ -39,6 +39,18 @@ SupportGame::SupportGame(const std::uint32_t randomSeed)
     (void)LoadRoomFromLocation(CityLocationKind::PlayerHome);
     playerHomeSceneData_ = CaptureActiveRoomSceneData();
     ResetSessionEphemeralState(true);
+
+    // EN: Wire Golden Ratio MainMenuState callbacks and subtle console navigation sounds
+    // ES: Vincular callbacks de MainMenuState (proporción áurea) y sonidos sutiles de navegación
+    mainMenuState_.ConfigureCallbacks(MainMenuCallbacks{
+        [this]() { OpenNewGameMenu(); },
+        [this]() { OpenSaveSlots(); },
+        [this]() { OpenCreationMode(); },
+        [this]() { OpenOptionsMenu(); },
+        [this]() { RequestQuit(); },
+        [this]() { phoneAudio_.PlayMenuMoveTone(); },
+        [this]() { phoneAudio_.PlayMenuConfirmTone(); }
+    });
 }
 
 void SupportGame::ResetSessionEphemeralState(const bool seedInitialInbox) {
@@ -1329,6 +1341,7 @@ void SupportGame::ReturnToTitleScreen() {
     cityLocationSceneData_ = IsoRoomSceneData{};
     builderSceneData_ = IsoRoomSceneData{};
     ResetSessionEphemeralState(false);
+    mainMenuState_.ResetInteractionState();
     TransitionToScreen(GameScreenState::TitleScreen);
 }
 
@@ -1586,6 +1599,9 @@ void SupportGame::CycleSystemOption(const SystemOptionKind optionKind) {
             SetFeedback(std::string(vsyncEnabled_
                 ? PickLangText(language_, "VSync activado", "VSync enabled")
                 : PickLangText(language_, "VSync desactivado", "VSync disabled")), true);
+            break;
+        case SystemOptionKind::UiThemeStyle:
+            CycleUiThemeStyle();
             break;
         case SystemOptionKind::DifficultyMode:
             difficultyLevel_ = (difficultyLevel_ + 1) % 3;

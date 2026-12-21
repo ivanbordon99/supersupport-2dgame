@@ -2169,6 +2169,19 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         std::string hoveredItemTip;
         int curY = kFolderBodyY + 8;
 
+        auto drawCatalogCardFrame = [&](const RectInt card, const bool selected, const bool hov) {
+            if (selected) {
+                DrawSnesTintedPanel(canvas, card, kSnesGlobeSpecular, true);
+                canvas.DrawRoundedRect(card, ColorRGBA{250, 204, 21, 255});
+                canvas.DrawRect(RectInt{card.posX + 1, card.posY + 1, card.width - 2, card.height - 2},
+                                ColorRGBA{255, 240, 150, 220});
+            } else if (hov) {
+                DrawSnesTintedPanel(canvas, card, kSnesGlobeCardHover, true);
+            } else {
+                DrawSnesTintedPanel(canvas, card, kSnesGlobeCardBg, false);
+            }
+        };
+
         if (buildMode) {
             // 3 sub-category tabs inside Construir: Estr. | Tapiz | Suelo
             const HomeBuildCategory activeCat = game.GetHomeBuildCategory();
@@ -2201,8 +2214,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 if (hov) {
                     hoveredItemTip = tipTitle;
                 }
-                canvas.FillRoundedRect(card, selected ? kSnesGlobeSpecular : (hov ? kSnesGlobeCardHover : kSnesGlobeCardBg));
-                canvas.DrawRoundedRect(card, selected ? ColorRGBA{250, 204, 21, 255} : kSnesGlobeRoyalMid);
+                drawCatalogCardFrame(card, selected, hov);
                 drawThumbFn(card.posX + 12, card.posY + 4);
                 const std::string shortLbl = TruncateLabel(tipTitle, 6);
                 const int lw = canvas.MeasureTextWidth(shortLbl, 1);
@@ -2227,8 +2239,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                     if (hov) {
                         hoveredItemTip = tipTitle;
                     }
-                    canvas.FillRoundedRect(card, selected ? kSnesGlobeSpecular : (hov ? kSnesGlobeCardHover : kSnesGlobeCardBg));
-                    canvas.DrawRoundedRect(card, selected ? ColorRGBA{250, 204, 21, 255} : kSnesGlobeRoyalMid);
+                    drawCatalogCardFrame(card, selected, hov);
                     const int tx = card.posX + 12;
                     const int ty = card.posY + 4;
                     const int propIdx = WallPropOverlayIndex(entry.wallKind);
@@ -2343,8 +2354,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 if (hov) {
                     hoveredItemTip = title;
                 }
-                canvas.FillRoundedRect(card, selected ? kSnesGlobeSpecular : (hov ? kSnesGlobeCardHover : kSnesGlobeCardBg));
-                canvas.DrawRoundedRect(card, selected ? ColorRGBA{250, 204, 21, 255} : kSnesGlobeRoyalMid);
+                drawCatalogCardFrame(card, selected, hov);
                 if (fi.thumbIdx < homeObjectThumbs_.size() && homeObjectThumbs_[fi.thumbIdx].IsValid()) {
                     canvas.BlitImageScaled(card.posX + 11, card.posY + 4, 24, 24, homeObjectThumbs_[fi.thumbIdx]);
                 }
@@ -2367,7 +2377,8 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         int bx = editDock.posX + 8;
         const int by = editDock.posY + 5;
 
-        auto drawBottomIconBtn = [&](const PixelSprites::BuilderToolbarIconKind iconKind,
+        auto drawBottomIconBtn = [&](const std::size_t spriteIdx,
+                                     const PixelSprites::BuilderToolbarIconKind fallbackIcon,
                                      const UiHitTargetKind tgt, const int payload,
                                      const bool isSelected, const bool isEnabled,
                                      const std::string_view tip) {
@@ -2382,10 +2393,17 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             } else {
                 DrawSnesTintedPanel(canvas, r, isEnabled ? kSnesGlobeSlotFill : kSnesGlobeCardBg, hov);
             }
-            const ColorRGBA ink = isSelected
-                ? ColorRGBA{15, 23, 42, 255}
-                : (isEnabled ? ColorRGBA{248, 250, 252, 255} : ColorRGBA{120, 134, 156, 255});
-            PixelSprites::DrawBuilderIcon12(canvas, r.posX + 3, r.posY + 3, iconKind, ink, false);
+            if (spriteIdx < editToolIcons_.size() && editToolIcons_[spriteIdx].IsValid()) {
+                const ColorRGBA tintCol = isEnabled
+                    ? ColorRGBA{255, 255, 255, 255}
+                    : ColorRGBA{150, 164, 186, 150};
+                canvas.BlitImageScaled(r.posX + 1, r.posY + 1, 16, 16, editToolIcons_[spriteIdx], false, tintCol);
+            } else {
+                const ColorRGBA ink = isSelected
+                    ? ColorRGBA{15, 23, 42, 255}
+                    : (isEnabled ? ColorRGBA{248, 250, 252, 255} : ColorRGBA{120, 134, 156, 255});
+                PixelSprites::DrawBuilderIcon12(canvas, r.posX + 3, r.posY + 3, fallbackIcon, ink, false);
+            }
             if (isEnabled) {
                 hitBoxes.push_back(UiHitBox{r, tgt, payload});
             }
@@ -2413,23 +2431,23 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
 
         const BuilderEditTool activeTool = game.GetBuilderEditTool();
         const bool isEditToolHighlight = editMode || activeTool == BuilderEditTool::Pan;
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::MoveArrows,
+        drawBottomIconBtn(0U, PixelSprites::BuilderToolbarIconKind::MoveArrows,
                           UiHitTargetKind::BuilderSelectEditTool, static_cast<int>(BuilderEditTool::Move),
                           isEditToolHighlight && activeTool == BuilderEditTool::Move, true,
                           PickLangText(lang, "Mover [M]", "Move [M]"));
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::PanHand,
+        drawBottomIconBtn(1U, PixelSprites::BuilderToolbarIconKind::PanHand,
                           UiHitTargetKind::BuilderSelectEditTool, static_cast<int>(BuilderEditTool::Pan),
                           activeTool == BuilderEditTool::Pan, true,
                           PickLangText(lang, "Arrastrar [H]", "Drag [H]"));
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::RotateArrow,
+        drawBottomIconBtn(2U, PixelSprites::BuilderToolbarIconKind::RotateArrow,
                           UiHitTargetKind::BuilderSelectEditTool, static_cast<int>(BuilderEditTool::Rotate),
                           isEditToolHighlight && activeTool == BuilderEditTool::Rotate, true,
                           PickLangText(lang, "Rotar [R]", "Rotate [R]"));
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::DuplicatePlus,
+        drawBottomIconBtn(3U, PixelSprites::BuilderToolbarIconKind::DuplicatePlus,
                           UiHitTargetKind::BuilderDuplicateObject, 0,
                           false, true,
                           PickLangText(lang, "Duplicar [Ctrl+D]", "Duplicate [Ctrl+D]"));
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::HammerDelete,
+        drawBottomIconBtn(4U, PixelSprites::BuilderToolbarIconKind::HammerDelete,
                           UiHitTargetKind::BuilderSelectEditTool, static_cast<int>(BuilderEditTool::Delete),
                           isEditToolHighlight && activeTool == BuilderEditTool::Delete, true,
                           PickLangText(lang, "Eliminar [Del]", "Delete [Del]"));
@@ -2437,11 +2455,11 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
         canvas.FillRect(RectInt{bx, by + 2, 1, 14}, kSnesGlobeRoyalMid);
         bx += 4;
 
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::UndoArrow,
+        drawBottomIconBtn(5U, PixelSprites::BuilderToolbarIconKind::UndoArrow,
                           UiHitTargetKind::BuilderUndo, 0,
                           false, game.CanUndoRoomCommand(),
                           PickLangText(lang, "Deshacer [Ctrl+Z]", "Undo [Ctrl+Z]"));
-        drawBottomIconBtn(PixelSprites::BuilderToolbarIconKind::RedoArrow,
+        drawBottomIconBtn(6U, PixelSprites::BuilderToolbarIconKind::RedoArrow,
                           UiHitTargetKind::BuilderRedo, 0,
                           false, game.CanRedoRoomCommand(),
                           PickLangText(lang, "Rehacer [Ctrl+Y]", "Redo [Ctrl+Y]"));
@@ -2519,29 +2537,16 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             if (item.isActive || hovered) {
                 DrawSnesGlobePanel(canvas, btnRect, true);
             } else {
-                canvas.FillRoundedRect(btnRect, kSnesGlobeSlotFill);
-                canvas.DrawRoundedRect(btnRect, kSnesGlobeOutline);
+                DrawSnesTintedPanel(canvas, btnRect, kSnesGlobeSlotFill, false);
             }
-            const int cx = btnRect.posX + btnRect.width / 2;
-            const int cy = btnRect.posY + btnRect.height / 2;
-            if (item.iconKind == 0) {
-                // Missions & objectives: crisp golden scroll/badge icon
-                canvas.FillRect(RectInt{cx - 4, cy - 5, 8, 10}, ColorRGBA{250, 204, 21, 255});
-                canvas.DrawRect(RectInt{cx - 4, cy - 5, 8, 10}, kSnesGlobeOutline);
-                canvas.FillRect(RectInt{cx - 2, cy - 2, 4, 1}, kSnesGlobeOutline);
-                canvas.FillRect(RectInt{cx - 2, cy + 1, 4, 1}, kSnesGlobeOutline);
-            } else if (item.iconKind == 1) {
-                // Character options: crisp person head + shoulders icon
-                canvas.FillRect(RectInt{cx - 2, cy - 5, 5, 5}, ColorRGBA{242, 196, 158, 255});
-                canvas.FillRect(RectInt{cx - 4, cy + 1, 9, 4}, ColorRGBA{96, 165, 250, 255});
-            } else if (item.iconKind == 2) {
-                // Edit house: crisp roof + house body icon
-                canvas.FillRect(RectInt{cx - 5, cy - 2, 11, 2}, ColorRGBA{248, 113, 113, 255});
-                canvas.FillRect(RectInt{cx - 3, cy - 4, 7, 2}, ColorRGBA{248, 113, 113, 255});
-                canvas.FillRect(RectInt{cx - 4, cy, 9, 5}, ColorRGBA{226, 232, 240, 255});
-                canvas.FillRect(RectInt{cx - 1, cy + 2, 3, 3}, ColorRGBA{148, 92, 52, 255});
+            const std::size_t dockIconIdx = static_cast<std::size_t>(item.iconKind);
+            if (dockIconIdx < southDockIcons_.size() && southDockIcons_[dockIconIdx].IsValid()) {
+                canvas.BlitImageScaled(btnRect.posX + (btnRect.width - 16) / 2,
+                                       btnRect.posY + (btnRect.height - 16) / 2,
+                                       16, 16, southDockIcons_[dockIconIdx]);
             } else {
-                // Match options: three crisp dots (...)
+                const int cx = btnRect.posX + btnRect.width / 2;
+                const int cy = btnRect.posY + btnRect.height / 2;
                 for (int dotOff = -5; dotOff <= 5; dotOff += 5) {
                     canvas.FillRect(RectInt{cx + dotOff - 1, cy - 1, 3, 3}, ColorRGBA{255, 255, 255, 255});
                 }

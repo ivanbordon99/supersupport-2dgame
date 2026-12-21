@@ -31,6 +31,7 @@ CORE_SRCS := \
 	src/DialogueEngine.cpp \
 	src/PhoneAudio.cpp \
 	src/SaveSystem.cpp \
+	src/MainMenuState.cpp \
 	src/SupportGame.cpp \
 	src/SupportGameBuilder.cpp \
 	src/GameRenderer.cpp \

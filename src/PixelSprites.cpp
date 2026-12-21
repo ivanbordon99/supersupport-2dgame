@@ -1,4 +1,5 @@
 #include "PixelSprites.hpp"
+#include "GameRendererUiHelpers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -2496,6 +2497,127 @@ void DrawBuilderIcon12(PixelCanvas& canvas, const int originPosX, const int orig
             }
             canvas.PutPixel(originPosX + colX, originPosY + rowY, pixelColor);
         }
+    }
+}
+
+void DrawMetallicBevelPanel(PixelCanvas& canvas, const RectInt panelRect,
+                            const ColorRGBA interiorFill, const bool highlightCyanEdge) {
+    if (panelRect.width < 8 || panelRect.height < 8) {
+        return;
+    }
+
+    const int leftX = panelRect.posX;
+    const int topY = panelRect.posY;
+    const int rightX = panelRect.posX + panelRect.width - 1;
+    const int bottomY = panelRect.posY + panelRect.height - 1;
+
+    // EN: Fill translucent dark-navy interior inside the 3px 9-slice metallic frame
+    // ES: Rellenar el interior azul marino translúcido dentro del marco metálico 9-slice de 3px
+    canvas.FillRect(RectInt{leftX + 3, topY + 3, panelRect.width - 6, panelRect.height - 6}, interiorFill);
+
+    constexpr ColorRGBA kOuterSteelInk{16, 24, 42, 255};
+    const ColorRGBA topLeftHighlight = highlightCyanEdge
+        ? ColorRGBA{142, 244, 255, 255}
+        : ColorRGBA{214, 228, 248, 255};
+    const ColorRGBA topLeftMid = highlightCyanEdge
+        ? ColorRGBA{72, 212, 245, 255}
+        : ColorRGBA{152, 174, 206, 255};
+    const ColorRGBA bottomRightMid = highlightCyanEdge
+        ? ColorRGBA{38, 134, 176, 255}
+        : ColorRGBA{74, 94, 128, 255};
+    const ColorRGBA bottomRightDeep = ColorRGBA{34, 46, 72, 255};
+    const ColorRGBA innerGroove = highlightCyanEdge
+        ? ColorRGBA{56, 216, 255, 210}
+        : ColorRGBA{38, 54, 84, 235};
+
+    // EN: 9-slice horizontal and vertical straight edges (corners kept fixed 3x3)
+    // ES: Bordes rectos 9-slice horizontales y verticales (esquinas fijas de 3x3)
+    canvas.DrawLine(leftX + 2, topY, rightX - 2, topY, kOuterSteelInk);
+    canvas.DrawLine(leftX + 2, bottomY, rightX - 2, bottomY, kOuterSteelInk);
+    canvas.DrawLine(leftX, topY + 2, leftX, bottomY - 2, kOuterSteelInk);
+    canvas.DrawLine(rightX, topY + 2, rightX, bottomY - 2, kOuterSteelInk);
+
+    canvas.DrawLine(leftX + 2, topY + 1, rightX - 2, topY + 1, topLeftHighlight);
+    canvas.DrawLine(leftX + 1, topY + 2, leftX + 1, bottomY - 2, topLeftHighlight);
+    canvas.DrawLine(leftX + 2, bottomY - 1, rightX - 2, bottomY - 1, bottomRightDeep);
+    canvas.DrawLine(rightX - 1, topY + 2, rightX - 1, bottomY - 2, bottomRightDeep);
+
+    canvas.DrawLine(leftX + 2, topY + 2, rightX - 3, topY + 2, topLeftMid);
+    canvas.DrawLine(leftX + 2, topY + 2, leftX + 2, bottomY - 3, topLeftMid);
+    canvas.DrawLine(leftX + 3, bottomY - 2, rightX - 2, bottomY - 2, bottomRightMid);
+    canvas.DrawLine(rightX - 2, topY + 3, rightX - 2, bottomY - 2, bottomRightMid);
+
+    canvas.DrawRect(RectInt{leftX + 3, topY + 3, panelRect.width - 6, panelRect.height - 6}, innerGroove);
+
+    // EN: Fixed 3x3 pixel-art chamfered metallic corner rivets (never stretched)
+    // ES: Esquinas biseladas fijas de 3x3 píxeles con remaches metálicos (sin deformación)
+    canvas.PutPixel(leftX + 1, topY + 1, kOuterSteelInk);
+    canvas.PutPixel(rightX - 1, topY + 1, kOuterSteelInk);
+    canvas.PutPixel(leftX + 1, bottomY - 1, kOuterSteelInk);
+    canvas.PutPixel(rightX - 1, bottomY - 1, kOuterSteelInk);
+
+    canvas.PutPixel(leftX + 2, topY + 2, topLeftHighlight);
+    canvas.PutPixel(rightX - 2, topY + 2, topLeftMid);
+    canvas.PutPixel(leftX + 2, bottomY - 2, bottomRightMid);
+    canvas.PutPixel(rightX - 2, bottomY - 2, bottomRightDeep);
+}
+
+void DrawMetallicBevelButton(PixelCanvas& canvas, const RectInt buttonRect,
+                             const bool isHoverSelected, const bool isPressed) {
+    if (buttonRect.width < 10 || buttonRect.height < 10) {
+        return;
+    }
+
+    // EN: Subtle outer cyan-silver glow halo when button is hovered or keyboard-selected
+    // ES: Halo sutil exterior cian-plateado cuando el botón está seleccionado o con hover
+    if (isHoverSelected && !isPressed) {
+        const RectInt glowRect{buttonRect.posX - 1, buttonRect.posY - 1,
+                               buttonRect.width + 2, buttonRect.height + 2};
+        canvas.DrawRect(glowRect, ColorRGBA{84, 232, 255, 185});
+    }
+
+    // EN: Draw 9-slice metallic silver bevel frame with transparent interior, then fill SNES blue glass
+    // ES: Dibujar marco metálico plateado 9-slice y rellenar con azul SNES textura glass translúcida
+    DrawMetallicBevelPanel(canvas, buttonRect, ColorRGBA{0, 0, 0, 0}, isHoverSelected);
+
+    const int innerLeft = buttonRect.posX + 3;
+    const int innerTop = buttonRect.posY + 3;
+    const int innerRight = buttonRect.posX + buttonRect.width - 3;
+    const int innerBottom = buttonRect.posY + buttonRect.height - 3;
+    const int innerH = std::max(1, innerBottom - innerTop);
+    const std::uint8_t glassAlpha = isPressed
+        ? static_cast<std::uint8_t>(224)
+        : (isHoverSelected ? static_cast<std::uint8_t>(208) : static_cast<std::uint8_t>(174));
+
+    for (int posY = innerTop; posY < innerBottom; ++posY) {
+        for (int posX = innerLeft; posX < innerRight; ++posX) {
+            ColorRGBA glassTex = RendererUi::SampleSnesGlobePixel(
+                posX, posY, innerLeft, innerTop, innerH, isHoverSelected && !isPressed);
+            if (isPressed) {
+                glassTex = RendererUi::AdjustSnesTone(glassTex, -0.18F);
+            }
+            glassTex.alpha = glassAlpha;
+            canvas.PutPixel(posX, posY, glassTex);
+        }
+    }
+
+    // EN: Crisp refractive glass specular highlight along the inner top/left edge
+    // ES: Brillo especular refractario del cristal en el borde interior superior/izquierdo
+    const std::uint8_t specAlpha = isPressed
+        ? static_cast<std::uint8_t>(70)
+        : (isHoverSelected ? static_cast<std::uint8_t>(185) : static_cast<std::uint8_t>(130));
+    canvas.DrawLine(innerLeft, innerTop, innerRight - 1, innerTop, ColorRGBA{232, 248, 255, specAlpha});
+    canvas.DrawLine(innerLeft, innerTop, innerLeft, innerBottom - 1, ColorRGBA{214, 242, 255, specAlpha});
+
+    if (isPressed) {
+        // EN: Invert top/left bevel highlight to dark steel when pressed down
+        // ES: Invertir el brillo superior/izquierdo a acero oscuro cuando está presionado
+        canvas.DrawLine(buttonRect.posX + 2, buttonRect.posY + 1,
+                        buttonRect.posX + buttonRect.width - 3, buttonRect.posY + 1,
+                        ColorRGBA{42, 58, 88, 255});
+        canvas.DrawLine(buttonRect.posX + 1, buttonRect.posY + 2,
+                        buttonRect.posX + 1, buttonRect.posY + buttonRect.height - 3,
+                        ColorRGBA{42, 58, 88, 255});
     }
 }
 

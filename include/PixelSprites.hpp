@@ -116,4 +116,14 @@ void DrawBuilderIcon12(PixelCanvas& canvas, int originPosX, int originPosY,
                        BuilderToolbarIconKind iconKind, ColorRGBA inkColor,
                        bool drawHalo = false);
 
+// EN: Render a crisp 9-slice pixel-art silver metallic beveled panel without stretching corners
+// ES: Renderiza un panel metálico plateado biselado estilo 9-slice pixel art sin deformar esquinas
+void DrawMetallicBevelPanel(PixelCanvas& canvas, RectInt panelRect,
+                            ColorRGBA interiorFill, bool highlightCyanEdge = false);
+
+// EN: Render a crisp 9-slice beveled metallic menu button for Normal, HoverSelected, or Pressed states
+// ES: Renderiza un botón metálico biselado 9-slice para los estados Normal, HoverSelected o Pressed
+void DrawMetallicBevelButton(PixelCanvas& canvas, RectInt buttonRect,
+                             bool isHoverSelected, bool isPressed);
+
 } // namespace PixelDesk::PixelSprites

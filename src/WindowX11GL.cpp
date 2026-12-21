@@ -736,6 +736,8 @@ std::vector<InputEvent> WindowX11GL::PollEvents() {
                 } else if (isControlHeld && (keySym == XK_5 || keySym == XK_KP_5 ||
                                              rawKeySym == XK_5 || rawKeySym == XK_KP_5)) {
                     translatedCode = KeyCode::ToggleObjectBoundsOverlay;
+                } else if (keySym == XK_F6 || rawKeySym == XK_F6) {
+                    translatedCode = KeyCode::ToggleUiTheme;
                 } else if (keySym == XK_Delete) {
                     translatedCode = KeyCode::Delete;
                 } else if (!isControlHeld && (keySym == XK_r || keySym == XK_R)) {
