@@ -397,10 +397,11 @@ enum class WallpaperStyleKind : std::uint8_t {
     SunsetGradient = 11,
     VintagePlaid = 12,
     StoneCastle = 13,
-    LavenderStripes = 14
+    LavenderStripes = 14,
+    OfficePanel = 15
 };
 
-inline constexpr std::size_t kWallpaperStyleCount = 15;
+inline constexpr std::size_t kWallpaperStyleCount = 16;
 
 // EN: Per-cell floor tile styles paintable in House Build Mode
 // ES: Estilos de baldosa por celda pintables en el Modo Construcción de Casa
@@ -426,10 +427,11 @@ enum class TileFloorKind : std::uint8_t {
     Sandstone = 18,
     CheckeredCafe = 19,
     MossyStone = 20,
-    RoyalCarpet = 21
+    RoyalCarpet = 21,
+    OfficeCarpet = 22
 };
 
-inline constexpr std::size_t kTileFloorKindCount = 22;
+inline constexpr std::size_t kTileFloorKindCount = 23;
 
 // EN: Active tool category in House Build Mode
 // ES: Categoría de herramienta activa en el Modo Construcción de Casa
@@ -586,13 +588,14 @@ struct TileFloorCatalogItem {
         {WallpaperStyleKind::SunsetGradient,  "Atardecer",       "Sunset Ombre",   16},
         {WallpaperStyleKind::VintagePlaid,    "Cuadros Retro",   "Vintage Plaid",  19},
         {WallpaperStyleKind::StoneCastle,     "Piedra Castillo", "Castle Stone",   21},
-        {WallpaperStyleKind::LavenderStripes, "Rayas Lavanda",   "Lavender",       15}
+        {WallpaperStyleKind::LavenderStripes, "Rayas Lavanda",   "Lavender",       15},
+        {WallpaperStyleKind::OfficePanel,     "Panel Oficina",   "Office Panel",   18}
     }};
 }
 
 [[nodiscard]] constexpr std::array<TileFloorCatalogItem, kTileFloorKindCount> GetTileFloorCatalog() noexcept {
-    // EN: First 15 entries are sprite-based floor tiles shown in the UI selector
-    // ES: Las primeras 15 entradas son baldosas con sprite mostradas en el selector
+    // EN: First 16 entries are sprite-based floor tiles shown in the UI selector
+    // ES: Las primeras 16 entradas son baldosas con sprite mostradas en el selector
     return {{
         {TileFloorKind::OakWood,            "Madera Roble",    "Oak Wood",      8},
         {TileFloorKind::MarbleTile,         "Mármol",          "Marble",       12},
@@ -609,6 +612,7 @@ struct TileFloorCatalogItem {
         {TileFloorKind::CheckeredCafe,      "Retro Menta",     "Retro Diner",  12},
         {TileFloorKind::MossyStone,         "Piedra Musgo",    "Mossy Stone",  13},
         {TileFloorKind::RoyalCarpet,        "Alfombra Real",   "Royal Velvet", 18},
+        {TileFloorKind::OfficeCarpet,       "Moqueta Oficina", "Office Carpet",14},
         {TileFloorKind::PlushCarpet,        "Alfombra",        "Carpet",       10},
         {TileFloorKind::GrassTurf,          "Césped",          "Grass",        10},
         {TileFloorKind::StadiumTrack,       "Cancha/Pista",    "Track/Court",  18},

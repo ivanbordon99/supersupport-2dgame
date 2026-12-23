@@ -131,7 +131,7 @@ private:
     PixelImage homeWallColumnImg_;
     PixelImage homeWallColumnBrickImg_;
     std::array<PixelImage, kTileFloorKindCount - 1U> homeFloorTileSprites_;
-    std::array<PixelImage, 15U> homeFloorThumbSprites_;
+    std::array<PixelImage, 16U> homeFloorThumbSprites_;
     std::array<PixelImage, 6> homeObjectThumbs_;
     std::array<PixelImage, 7> editToolIcons_;
     int editToolIconsAtlasBaseId_{-1};
@@ -140,6 +140,9 @@ private:
     std::array<PixelImage, 6> titleCardArt_;
     int titleCardArtAtlasBaseId_{-1};
     std::array<PixelImage, 6> cityCarSprites_;
+    std::array<PixelImage, 3> nightCloudSprites_;
+    PixelImage skyAirplaneSprite_;
+    PixelImage skyHelicopterSprite_;
     std::array<PixelImage, 3> flagEnFrames_;
     std::array<PixelImage, 3> flagEsFrames_;
     mutable PixelCanvas scratchOutlineCanvas_;
@@ -173,6 +176,9 @@ private:
 
     void RenderLanguageSelect(PixelCanvas& canvas, const SupportGame& game,
                               PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;
+
+    void RenderAnimatedCityBackdrop(PixelCanvas& canvas, float clockSeconds,
+                                    bool dimForSubmenu) const;
 
     void RenderTitleScreen(PixelCanvas& canvas, const SupportGame& game,
                            PointInt mousePos, std::vector<UiHitBox>& hitBoxes) const;

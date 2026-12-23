@@ -51,6 +51,19 @@ SupportGame::SupportGame(const std::uint32_t randomSeed)
         [this]() { phoneAudio_.PlayMenuMoveTone(); },
         [this]() { phoneAudio_.PlayMenuConfirmTone(); }
     });
+
+    // EN: Load or generate Sounder "Omega City" smooth noir-jazz main theme and start menu playback
+    // ES: Cargar o generar el tema principal "Omega City" con Sounder e iniciar reproducción en el menú
+    SounderSongPattern omegaCitySong = CreateOmegaCityThemeSong();
+    std::error_code audioDirErr;
+    std::filesystem::create_directories("assets/audio", audioDirErr);
+    if (!LoadSongPatternFromJson("assets/audio/omega_city.json", omegaCitySong)) {
+        (void)SaveSongPatternToJson(omegaCitySong, "assets/audio/omega_city.json");
+    }
+    if (menuMusicEngine_.InitializeAudio()) {
+        menuMusicEngine_.LoadSong(omegaCitySong);
+        SyncMenuThemePlayback();
+    }
 }
 
 void SupportGame::ResetSessionEphemeralState(const bool seedInitialInbox) {
@@ -215,6 +228,21 @@ void SupportGame::ActivateScreenScene(const GameScreenState targetScreen) {
     screenState_ = targetScreen;
     gameMode_ = GetGameModeForScreen(
         targetScreen, hasActiveSession_ ? GameMode::Playing : GameMode::MainMenu);
+    SyncMenuThemePlayback();
+}
+
+void SupportGame::SyncMenuThemePlayback() {
+    if (!menuMusicEngine_.IsAudioReady()) {
+        return;
+    }
+    const bool onMenuThemeScreen =
+        screenState_ == GameScreenState::PressAnyKey ||
+        screenState_ == GameScreenState::TitleScreen ||
+        screenState_ == GameScreenState::NewGameMenu ||
+        screenState_ == GameScreenState::CreationMode ||
+        screenState_ == GameScreenState::OptionsMenu ||
+        (screenState_ == GameScreenState::SaveSlots && saveReturnState_ == GameScreenState::TitleScreen);
+    menuMusicEngine_.SetPlaying(phoneAudio_.IsAudioEnabled() && onMenuThemeScreen);
 }
 
 void SupportGame::PushWindow(const GameScreenState targetScreen) {
@@ -334,6 +362,8 @@ void SupportGame::AdvanceToNextDay() {
 
 void SupportGame::DismissPressAnyKey() {
     if (screenState_ == GameScreenState::PressAnyKey) {
+        titleIntroActive_ = true;
+        titleIntroElapsedSeconds_ = 0.0F;
         TransitionToScreen(GameScreenState::TitleScreen);
     }
 }
@@ -349,6 +379,12 @@ void SupportGame::SelectLanguage(const GameLanguage language) {
 
 void SupportGame::Update(const float deltaSeconds) {
     animationClockSeconds_ += deltaSeconds;
+    if (titleIntroActive_) {
+        titleIntroElapsedSeconds_ += std::max(0.0F, deltaSeconds);
+        if (titleIntroElapsedSeconds_ >= 2.45F) {
+            titleIntroActive_ = false;
+        }
+    }
     if (homeEditLoadingSeconds_ > 0.0F) {
         homeEditLoadingSeconds_ = std::max(0.0F, homeEditLoadingSeconds_ - std::max(0.0F, deltaSeconds));
     }
@@ -1342,6 +1378,7 @@ void SupportGame::ReturnToTitleScreen() {
     builderSceneData_ = IsoRoomSceneData{};
     ResetSessionEphemeralState(false);
     mainMenuState_.ResetInteractionState();
+    titleIntroActive_ = false;
     TransitionToScreen(GameScreenState::TitleScreen);
 }
 
@@ -1421,7 +1458,56 @@ void SupportGame::CloseHomeShop() {
 }
 
 void SupportGame::OpenNewGameMenu() {
+    newGameSelectedIndex_ = 0;
     TransitionToScreen(GameScreenState::NewGameMenu);
+}
+
+void SupportGame::HandleNewGameMouseMove(const PointInt cursorCanvasPos,
+                                         const RectInt storyRect,
+                                         const RectInt freeRect,
+                                         const RectInt quickRect) {
+    int hitIndex = -1;
+    if (storyRect.Contains(cursorCanvasPos.posX, cursorCanvasPos.posY)) {
+        hitIndex = 0;
+    } else if (freeRect.Contains(cursorCanvasPos.posX, cursorCanvasPos.posY)) {
+        hitIndex = 1;
+    } else if (quickRect.Contains(cursorCanvasPos.posX, cursorCanvasPos.posY)) {
+        hitIndex = 2;
+    }
+    if (hitIndex >= 0 && hitIndex != newGameSelectedIndex_) {
+        newGameSelectedIndex_ = hitIndex;
+        phoneAudio_.PlayMenuMoveTone();
+    }
+}
+
+bool SupportGame::HandleNewGameKeyPressed(const KeyCode keyCode) {
+    if (keyCode == KeyCode::Up) {
+        newGameSelectedIndex_ = (newGameSelectedIndex_ + 2) % 3;
+        phoneAudio_.PlayMenuMoveTone();
+        return true;
+    }
+    if (keyCode == KeyCode::Down) {
+        newGameSelectedIndex_ = (newGameSelectedIndex_ + 1) % 3;
+        phoneAudio_.PlayMenuMoveTone();
+        return true;
+    }
+    if (keyCode == KeyCode::Enter) {
+        phoneAudio_.PlayMenuConfirmTone();
+        if (newGameSelectedIndex_ == 0) {
+            OpenStoryMode();
+        } else if (newGameSelectedIndex_ == 1) {
+            OpenFreeModeSetup();
+        } else {
+            StartQuickMatch();
+        }
+        return true;
+    }
+    if (keyCode == KeyCode::Escape) {
+        phoneAudio_.PlayMenuMoveTone();
+        ReturnToTitleScreen();
+        return true;
+    }
+    return false;
 }
 
 void SupportGame::StartQuickMatch() {
@@ -1540,6 +1626,7 @@ void SupportGame::ToggleAudioEnabled() {
     if (!nextState) {
         phoneAudio_.StopAllAudio();
     }
+    SyncMenuThemePlayback();
     SetFeedback(std::string(nextState
         ? PickLangText(language_, "Audio y voz activados!", "Audio & voice enabled!")
         : PickLangText(language_, "Audio silenciado.", "Audio muted.")), true);

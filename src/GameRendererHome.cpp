@@ -1111,21 +1111,52 @@ void GameRenderer::DrawSortedHomeObjects(PixelCanvas& canvas,
         } else if (entry.customSpriteObjectIndex >= 0) {
             const CustomSpriteObjectPlacement& customObj =
                 customObjects[static_cast<std::size_t>(entry.customSpriteObjectIndex)];
-            if (const PixelImage* customImg = game.GetCustomSpriteImage(customObj.spriteId)) {
+            bool flipCustomDir = false;
+            if (const PixelImage* customImg = game.GetCustomSpriteImage(
+                    customObj.spriteId, customObj.rotationStep, flipCustomDir)) {
                 const int hiScale = isHiRes ? 2 : 1;
                 const HomeFootprint singleTile{1, 1};
                 const PointInt centerPt = IsoFootprintToRoomCenter(
                     customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
                 const PointInt frontCornerPt = IsoFootprintToFrontCorner(
                     customObj.tileU, customObj.tileV, singleTile, gridW, gridD);
-                const int destW = std::clamp(
-                    (customImg->imageWidth * customObj.scalePercent) / 100, 18, 48) * hiScale;
-                const int destH = std::max(18 * hiScale,
+                const std::string_view spName = game.GetCustomSpriteName(customObj.spriteId);
+                float baseLogicalW = 22.0F;
+                if (spName.find("pen_holder") != std::string_view::npos) {
+                    baseLogicalW = 6.5F;
+                } else if (spName.find("corded_phone") != std::string_view::npos) {
+                    baseLogicalW = 9.5F;
+                } else if (spName.find("trash_bin") != std::string_view::npos) {
+                    baseLogicalW = 10.0F;
+                } else if (spName.find("pc_monitor") != std::string_view::npos) {
+                    baseLogicalW = 13.5F;
+                } else if (spName.find("industrial_printer") != std::string_view::npos) {
+                    baseLogicalW = 20.0F;
+                } else if (spName.find("printer") != std::string_view::npos) {
+                    baseLogicalW = 14.0F;
+                } else if (spName.find("chair") != std::string_view::npos) {
+                    baseLogicalW = 16.5F;
+                } else if (spName.find("office_tv") != std::string_view::npos) {
+                    baseLogicalW = 20.0F;
+                } else if (spName.find("whiteboard") != std::string_view::npos) {
+                    baseLogicalW = 23.0F;
+                } else if (spName.find("table") != std::string_view::npos) {
+                    baseLogicalW = 28.0F;
+                } else if (spName.find("desk") != std::string_view::npos) {
+                    baseLogicalW = 30.0F;
+                } else if (spName.find("cubicle") != std::string_view::npos) {
+                    baseLogicalW = 32.0F;
+                }
+                const float tileScale = static_cast<float>(kHomeGridTiles) /
+                                        static_cast<float>(std::max(4, std::max(gridW, gridD)));
+                const int destW = std::max(5, static_cast<int>(std::lround(
+                    baseLogicalW * tileScale * (static_cast<float>(customObj.scalePercent) / 100.0F)))) * hiScale;
+                const int destH = std::max(5 * hiScale,
                     (destW * customImg->imageHeight) / std::max(1, customImg->imageWidth));
                 const int drawX = roomOriginX * hiScale + centerPt.posX * hiScale - destW / 2;
                 const int drawY = roomOriginY * hiScale + frontCornerPt.posY * hiScale - destH;
                 canvas.BlitImageScaled(drawX, drawY, destW, destH, *customImg,
-                                       (customObj.rotationStep & 1) != 0, customObj.tintColor);
+                                       flipCustomDir, customObj.tintColor);
                 if (entry.customSpriteObjectIndex == game.GetSelectedCustomObjectIndex()) {
                     canvas.DrawRect(RectInt{drawX - 1, drawY - 1, destW + 2, destH + 2}, kSnesGlobeSpecular);
                 }
@@ -2307,7 +2338,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
                 }
             } else {
                 const auto catalog = GetTileFloorCatalog();
-                const std::size_t visibleCount = std::min<std::size_t>(catalog.size(), 15U);
+                const std::size_t visibleCount = std::min<std::size_t>(catalog.size(), 16U);
                 for (std::size_t idx = 0U; idx < visibleCount; ++idx) {
                     drawGridCard(idx, PickLangText(lang, catalog[idx].titleEs, catalog[idx].titleEn),
                                  game.GetSelectedTileFloor() == catalog[idx].tileKind,
@@ -2992,7 +3023,7 @@ void GameRenderer::RenderPlayerHome(PixelCanvas& canvas, const SupportGame& game
             // EN: Show all 15 sprite-based floor tiles with front-facing square thumbnails
             // ES: Muestra las 15 baldosas basadas en sprites con miniaturas cuadradas de frente
             constexpr int kColWidth = 122;
-            constexpr std::size_t kSpriteTileCount = 15U;
+            constexpr std::size_t kSpriteTileCount = 16U;
             const std::size_t visibleCount = std::min(catalog.size(), kSpriteTileCount);
             for (std::size_t idx = 0; idx < visibleCount; ++idx) {
                 const auto& entry = catalog[idx];
@@ -3803,7 +3834,7 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
                     {ColorRGBA{56, 156, 214, 255},  ColorRGBA{136, 216, 248, 255}, ColorRGBA{38, 120, 176, 255}, 3},
                     {ColorRGBA{140, 144, 152, 255}, ColorRGBA{164, 168, 176, 255}, ColorRGBA{112, 116, 124, 255},1}
                 }};
-                constexpr std::size_t kSpriteTileCount = 15U;
+                constexpr std::size_t kSpriteTileCount = 16U;
                 const std::size_t visibleCount = std::min(catalog.size(), kSpriteTileCount);
                 for (std::size_t idx = 0; idx < visibleCount; ++idx) {
                     const int colIdx = static_cast<int>(idx % 4U);
@@ -3863,7 +3894,7 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
                 }
                 gridTopY += 17;
 
-                const int spriteCount = std::min(game.GetCustomSpriteCount(), 12);
+                const int spriteCount = std::min(game.GetCustomSpriteCount(), 16);
                 for (int slotIdx = 1; slotIdx <= spriteCount; ++slotIdx) {
                     const int cellIdx = slotIdx - 1;
                     const int colIdx = cellIdx % 4;
@@ -3944,18 +3975,51 @@ void GameRenderer::RenderSimsBuilderHud(PixelCanvas& canvas, const SupportGame& 
                 objEntries.push_back({itemTip, itemPayload});
             }
 
+            // EN: Include custom office & user sprites directly in the Builder Objects catalog
+            // ES: Incluir sprites de oficina y personalizados directamente en el catálogo de Objetos
+            const int customCount = game.GetCustomSpriteCount();
+            for (int spriteId = 1; spriteId <= customCount; ++spriteId) {
+                const std::string_view spName = game.GetCustomSpriteName(spriteId);
+                SupportGame::BuilderObjectCategory spCat = SupportGame::BuilderObjectCategory::Decor;
+                if (spName.find("monitor") != std::string_view::npos ||
+                    spName.find("phone") != std::string_view::npos ||
+                    spName.find("printer") != std::string_view::npos ||
+                    spName.find("office_tv") != std::string_view::npos) {
+                    spCat = SupportGame::BuilderObjectCategory::Electronics;
+                } else if (spName.find("cubicle") != std::string_view::npos ||
+                           spName.find("desk") != std::string_view::npos ||
+                           spName.find("table") != std::string_view::npos ||
+                           spName.find("chair") != std::string_view::npos ||
+                           spName.find("whiteboard") != std::string_view::npos) {
+                    spCat = SupportGame::BuilderObjectCategory::Furniture;
+                }
+                if (activeObjCat == SupportGame::BuilderObjectCategory::All || activeObjCat == spCat) {
+                    objEntries.push_back({std::string(spName), 1000 + spriteId});
+                }
+            }
+
             const int gridTopY = leftCatalogDock.posY + 47;
-            const int maxObj = std::min<int>(static_cast<int>(objEntries.size()), 16);
+            const int maxObj = std::min<int>(static_cast<int>(objEntries.size()), 20);
             for (int idx = 0; idx < maxObj; ++idx) {
                 const int colIdx = idx % 4;
                 const int rowIdx = idx / 4;
                 const RectInt cardRect{catX + colIdx * 46, gridTopY + rowIdx * 33, 43, 30};
                 const int objPayload = objEntries[static_cast<std::size_t>(idx)].payload;
                 const std::string_view objTip = objEntries[static_cast<std::size_t>(idx)].tooltip;
-                drawThumbCard(cardRect, objTip, heldObject == objPayload,
+                const bool isSelCard = (objPayload >= 1000)
+                    ? (game.GetSelectedCustomSpriteId() == (objPayload - 1000) &&
+                       game.GetSelectedCustomSpriteTarget() == CustomSpriteApplyTarget::FreeObject)
+                    : (heldObject == objPayload);
+                drawThumbCard(cardRect, objTip, isSelCard,
                               UiHitTargetKind::BuilderSelectCatalogObject, objPayload,
                               [&](const int tx, const int ty) {
-                    drawObjectThumb20(objPayload, tx, ty);
+                    if (objPayload >= 1000) {
+                        if (const PixelImage* thumb = game.GetCustomSpriteImage(objPayload - 1000)) {
+                            canvas.BlitImageScaled(tx, ty, 20, 20, *thumb);
+                        }
+                    } else {
+                        drawObjectThumb20(objPayload, tx, ty);
+                    }
                 });
             }
         }

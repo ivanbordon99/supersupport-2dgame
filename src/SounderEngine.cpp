@@ -96,10 +96,10 @@ SounderSongPattern CreateDefaultSounderSong() {
     song.channels[3].layerVolume = 0.82F;
 
     // BASE Layer (shared across all pattern blocks A/B/C/D): Chords + Bass + Core Drums
-    song.baseLayer[1][0].midiNotes = {57, 60, 64};  // Am
-    song.baseLayer[1][4].midiNotes = {53, 57, 60};  // F
-    song.baseLayer[1][8].midiNotes = {48, 52, 55};  // C
-    song.baseLayer[1][12].midiNotes = {55, 59, 62}; // G
+    song.baseLayer[1][0].midiNotes = {57, 60, 64, -1};  // Am
+    song.baseLayer[1][4].midiNotes = {53, 57, 60, -1};  // F
+    song.baseLayer[1][8].midiNotes = {48, 52, 55, -1};  // C
+    song.baseLayer[1][12].midiNotes = {55, 59, 62, -1}; // G
 
     const std::array<int, 16> bassNotesBase = {45, -1, 45, -1, 41, -1, 41, -1, 36, -1, 36, -1, 43, -1, 43, -1};
     for (std::size_t step = 0; step < 16U; ++step) {
@@ -153,6 +153,316 @@ SounderSongPattern CreateDefaultSounderSong() {
     return song;
 }
 
+SounderSongPattern CreateOmegaCityThemeSong() {
+    SounderSongPattern song{};
+    song.songTitle = "Omega_City";
+    song.tempoBpm = 66.0F;
+    song.stepCount = 32;
+    song.scaleKind = SounderScaleKind::Minor;
+    song.sfxLayerVolume = 0.72F;
+    song.playFullSongMode = true;
+    song.secondaryLayerEnabled = true;
+
+    // EN: Channel 0 — Distant rainy-night melancholic saxophone lead (slow bloom, long tail)
+    // ES: Canal 0 — Saxofón melancólico de noche lluviosa (ataque lento y cola larga)
+    song.channels[0].layerVolume = 0.54F;
+    song.channels[0].waveform = SounderWaveform::Saxophone;
+    song.channels[0].envelope = SounderAdsrEnvelope{0.085F, 0.30F, 0.50F, 0.72F};
+    song.channels[0].lowPassCutoffNorm = 0.34F;
+
+    // EN: Channel 1 — Deep shadowy ambient electric-piano pad (3-voice minor/maj7 voicings)
+    // ES: Canal 1 — Pad ambiental profundo de piano eléctrico (acordes menores/maj7)
+    song.channels[1].layerVolume = 0.50F;
+    song.channels[1].waveform = SounderWaveform::Sine;
+    song.channels[1].envelope = SounderAdsrEnvelope{0.140F, 0.40F, 0.74F, 0.90F};
+    song.channels[1].lowPassCutoffNorm = 0.21F;
+
+    // EN: Channel 2 — Deep mournful upright/sub-tech bassline
+    // ES: Canal 2 — Bajo profundo y nostálgico estilo contrabajo / sub-tech
+    song.channels[2].layerVolume = 0.66F;
+    song.channels[2].waveform = SounderWaveform::Triangle;
+    song.channels[2].envelope = SounderAdsrEnvelope{0.025F, 0.24F, 0.58F, 0.36F};
+    song.channels[2].lowPassCutoffNorm = 0.14F;
+
+    // EN: Channel 3 — Whisper-soft nocturnal brush kit (sparse, contemplative pulse)
+    // ES: Canal 3 — Batería con escobillas casi susurrante (pulso contemplativo)
+    song.channels[3].layerVolume = 0.28F;
+    song.channels[3].waveform = SounderWaveform::Square;
+    song.channels[3].envelope = SounderAdsrEnvelope{0.006F, 0.10F, 0.26F, 0.14F};
+
+    // EN: Shared Base Layer: sparse rainy-night brush ride & soft heartbeat kick
+    // ES: Capa Base compartida: ride suave espaciado y bombo sutil como latido nocturno
+    static constexpr std::array<int, 12> kRideSteps = {
+        0, 4, 7, 8, 12, 16, 20, 23, 24, 28, 30, 31
+    };
+    for (std::size_t idx = 0U; idx < kRideSteps.size(); ++idx) {
+        const int step = kRideSteps[idx];
+        song.baseLayer[3][static_cast<std::size_t>(step)].drumKind = SounderDrumKind::HiHat;
+        song.baseLayer[3][static_cast<std::size_t>(step)].velocity = ((idx % 3U) == 0U) ? 0.26F : 0.15F;
+    }
+    for (const int kickStep : {0, 14, 16}) {
+        song.baseLayer[3][static_cast<std::size_t>(kickStep)].drumKind = SounderDrumKind::Kick;
+        song.baseLayer[3][static_cast<std::size_t>(kickStep)].velocity = 0.38F;
+    }
+    for (const int snareStep : {8, 24}) {
+        song.baseLayer[3][static_cast<std::size_t>(snareStep)].drumKind = SounderDrumKind::Snare;
+        song.baseLayer[3][static_cast<std::size_t>(snareStep)].velocity = 0.19F;
+    }
+
+    auto setChord = [&](const std::size_t bank, const std::size_t step,
+                        const std::int8_t noteA, const std::int8_t noteB,
+                        const std::int8_t noteC, const std::int8_t noteD = -1,
+                        const float vel = 0.64F) {
+        song.patternBank[bank][1][step].midiNotes = {{noteA, noteB, noteC, noteD}};
+        song.patternBank[bank][1][step].velocity = vel;
+    };
+    auto setBass = [&](const std::size_t bank, const std::size_t step,
+                       const std::int8_t midiNote, const float vel = 0.70F) {
+        song.patternBank[bank][2][step].midiNotes[0] = midiNote;
+        song.patternBank[bank][2][step].velocity = vel;
+    };
+    auto setLead = [&](const std::size_t bank, const std::size_t step,
+                       const std::int8_t midiNote, const float vel = 0.66F) {
+        song.patternBank[bank][0][step].midiNotes[0] = midiNote;
+        song.patternBank[bank][0][step].velocity = vel;
+    };
+    auto setCounter = [&](const std::size_t bank, const std::size_t step,
+                          const std::int8_t midiNote, const float vel = 0.36F) {
+        song.secondaryBank[bank][0][step].midiNotes[0] = midiNote;
+        song.secondaryBank[bank][0][step].velocity = vel;
+    };
+
+    // EN: Pattern A (0): Am(add9) -> Fmaj9/A (4-note polyphonic jazz voicings)
+    // ES: Patrón A (0): Am(add9) -> Fmaj9/A (acordes jazz polifónicos de 4 voces)
+    setChord(0U, 0U,  48, 52, 59, 64, 0.64F);  // Am9: C3, E3, B3, E4
+    setChord(0U, 16U, 48, 53, 57, 64, 0.62F);  // Fmaj7: C3, F3, A3, E4
+
+    setBass(0U, 0U,  45, 0.74F);  // A2
+    setBass(0U, 12U, 40, 0.50F);  // E2
+    setBass(0U, 16U, 45, 0.70F);  // A2 pedal
+    setBass(0U, 26U, 43, 0.48F);  // G2 passing
+
+    setLead(0U, 2U,  64, 0.62F);  // E4
+    setLead(0U, 6U,  65, 0.66F);  // F4 (aching minor-6th sigh)
+    setLead(0U, 12U, 64, 0.60F);  // E4
+    setLead(0U, 19U, 60, 0.64F);  // C4
+    setLead(0U, 25U, 59, 0.58F);  // B3
+    setCounter(0U, 14U, 76, 0.34F); // E5 distant raindrop
+    setCounter(0U, 28U, 72, 0.32F); // C5 distant raindrop
+
+    // EN: Pattern B (1): Dm9 -> Bm7b5 -> E7b9 (deep longing & descending noir sigh)
+    // ES: Patrón B (1): Dm9 -> Bm7b5 -> E7b9 (anhelo profundo y descenso noir)
+    setChord(1U, 0U,  50, 53, 60, 64, 0.64F);  // Dm9: D3, F3, C4, E4
+    setChord(1U, 16U, 47, 53, 57, 62, 0.60F);  // Bm7b5: B2, F3, A3, D4
+    setChord(1U, 24U, 52, 56, 60, 62, 0.58F);  // E7b9: E3, G#3, C4, D4
+
+    setBass(1U, 0U,  38, 0.74F);  // D2
+    setBass(1U, 10U, 45, 0.52F);  // A2
+    setBass(1U, 16U, 47, 0.68F);  // B2
+    setBass(1U, 24U, 40, 0.72F);  // E2
+
+    setLead(1U, 2U,  69, 0.64F);  // A4
+    setLead(1U, 8U,  65, 0.62F);  // F4
+    setLead(1U, 14U, 64, 0.56F);  // E4
+    setLead(1U, 18U, 62, 0.64F);  // D4
+    setLead(1U, 26U, 60, 0.58F);  // C4
+    setCounter(1U, 12U, 77, 0.32F); // F5
+    setCounter(1U, 30U, 71, 0.30F); // B4
+
+    // EN: Pattern C (2): Fmaj7 -> Em7 -> Dm7 (falling rain-soaked chordal descent)
+    // ES: Patrón C (2): Fmaj7 -> Em7 -> Dm7 (descenso melancólico bajo la lluvia)
+    setChord(2U, 0U,  53, 57, 60, 64, 0.62F);  // Fmaj7: F3, A3, C4, E4
+    setChord(2U, 12U, 52, 55, 59, 62, 0.58F);  // Em7: E3, G3, B3, D4
+    setChord(2U, 22U, 50, 53, 57, 60, 0.60F);  // Dm7: D3, F3, A3, C4
+
+    setBass(2U, 0U,  41, 0.74F);  // F2
+    setBass(2U, 12U, 40, 0.68F);  // E2
+    setBass(2U, 22U, 38, 0.72F);  // D2
+
+    setLead(2U, 3U,  72, 0.64F);  // C5
+    setLead(2U, 9U,  71, 0.60F);  // B4
+    setLead(2U, 15U, 67, 0.62F);  // G4
+    setLead(2U, 24U, 65, 0.60F);  // F4
+    setLead(2U, 29U, 64, 0.54F);  // E4
+    setCounter(2U, 7U,  76, 0.34F); // E5
+    setCounter(2U, 26U, 74, 0.30F); // D5
+
+    // EN: Pattern D (3): Bbmaj7 -> E7b9 -> Am9 (bittersweet Phrygian-noir resolution)
+    // ES: Patrón D (3): Bbmaj7 -> E7b9 -> Am9 (resolución agridulce frigia-noir)
+    setChord(3U, 0U,  50, 53, 57, 65, 0.62F);  // Bbmaj7: D3, F3, A3, F4
+    setChord(3U, 10U, 52, 56, 60, 62, 0.58F);  // E7b9: E3, G#3, C4, D4
+    setChord(3U, 18U, 48, 52, 59, 64, 0.64F);  // Am9: C3, E3, B3, E4
+
+    setBass(3U, 0U,  46, 0.72F);  // Bb2
+    setBass(3U, 10U, 40, 0.70F);  // E2
+    setBass(3U, 18U, 45, 0.76F);  // A2
+
+    setLead(3U, 2U,  65, 0.62F);  // F4
+    setLead(3U, 11U, 64, 0.60F);  // E4
+    setLead(3U, 20U, 60, 0.64F);  // C4
+    setLead(3U, 26U, 59, 0.56F);  // B3
+    setCounter(3U, 22U, 76, 0.34F); // E5
+    setCounter(3U, 30U, 72, 0.30F); // C5
+
+    // EN: Section 4 (Outro): Fmaj7 -> E7alt -> Am9 (fading nocturnal closure)
+    // ES: Sección 4 (Outro): Fmaj7 -> E7alt -> Am9 (cierre nocturno suave)
+    setChord(4U, 0U,  53, 57, 60, 64, 0.58F);  // Fmaj7
+    setChord(4U, 12U, 52, 56, 60, 62, 0.54F);  // E7b9
+    setChord(4U, 20U, 48, 52, 59, 64, 0.60F);  // Am9
+
+    setBass(4U, 0U,  41, 0.66F);  // F2
+    setBass(4U, 12U, 40, 0.64F);  // E2
+    setBass(4U, 20U, 45, 0.70F);  // A2
+
+    setLead(4U, 2U,  64, 0.58F);  // E4
+    setLead(4U, 14U, 62, 0.54F);  // D4
+    setLead(4U, 22U, 60, 0.58F);  // C4
+    setCounter(4U, 26U, 69, 0.34F); // A4
+
+    song.songOrder = {0, 1, 1, 2, 2, 3, 2, 4};
+    song.songOrderLength = 8;
+    song.activeEditLayer = SounderLayerSlot::Main;
+    return song;
+}
+
+SounderSongPattern CreateBlankSounderSong() {
+    SounderSongPattern song{};
+    song.songTitle = "New_Track";
+    song.tempoBpm = 100.0F;
+    song.stepCount = 16;
+    song.scaleKind = SounderScaleKind::Minor;
+    song.sfxLayerVolume = 0.85F;
+    song.playFullSongMode = false;
+    song.secondaryLayerEnabled = true;
+
+    song.channels[0].layerVolume = 0.76F;
+    song.channels[0].waveform = SounderWaveform::Saxophone;
+    song.channels[0].envelope = SounderAdsrEnvelope{0.020F, 0.16F, 0.54F, 0.24F};
+
+    song.channels[1].layerVolume = 0.62F;
+    song.channels[1].waveform = SounderWaveform::ElectricGuitar;
+    song.channels[1].envelope = SounderAdsrEnvelope{0.025F, 0.20F, 0.60F, 0.32F};
+    song.channels[1].lowPassCutoffNorm = 0.32F;
+
+    song.channels[2].layerVolume = 0.80F;
+    song.channels[2].waveform = SounderWaveform::Triangle;
+    song.channels[2].envelope = SounderAdsrEnvelope{0.010F, 0.16F, 0.55F, 0.18F};
+    song.channels[2].lowPassCutoffNorm = 0.24F;
+
+    song.channels[3].layerVolume = 0.70F;
+    song.channels[3].waveform = SounderWaveform::Square;
+    song.channels[3].envelope = SounderAdsrEnvelope{0.004F, 0.08F, 0.35F, 0.10F};
+
+    song.songOrder = {0, 1, 2, 1, 3, 2, 4, 0};
+    song.songOrderLength = 7;
+    song.activeEditLayer = SounderLayerSlot::Main;
+    return song;
+}
+
+SounderSongPattern CreateLofiTechTemplateSong() {
+    SounderSongPattern song = CreateBlankSounderSong();
+    song.songTitle = "Lofi_Tech_Template";
+    song.tempoBpm = 82.0F;
+    song.stepCount = 16;
+    song.playFullSongMode = true;
+    song.channels[0].waveform = SounderWaveform::AcousticGuitar;
+    song.channels[1].waveform = SounderWaveform::Sine;
+    song.channels[1].lowPassCutoffNorm = 0.24F;
+    song.channels[2].waveform = SounderWaveform::Triangle;
+    song.channels[3].layerVolume = 0.52F;
+
+    // Gentle lo-fi beat in Base Layer
+    for (int st = 0; st < 16; st += 2) {
+        song.baseLayer[3][static_cast<std::size_t>(st)].drumKind = SounderDrumKind::HiHat;
+        song.baseLayer[3][static_cast<std::size_t>(st)].velocity = ((st % 4) == 0) ? 0.36F : 0.20F;
+    }
+    for (const int kSt : {0, 7, 10}) {
+        song.baseLayer[3][static_cast<std::size_t>(kSt)].drumKind = SounderDrumKind::Kick;
+        song.baseLayer[3][static_cast<std::size_t>(kSt)].velocity = 0.62F;
+    }
+    for (const int sSt : {4, 12}) {
+        song.baseLayer[3][static_cast<std::size_t>(sSt)].drumKind = SounderDrumKind::Snare;
+        song.baseLayer[3][static_cast<std::size_t>(sSt)].velocity = 0.42F;
+    }
+
+    // Intro (0) & Verso (1) & Coro (2) & Bridge (3) & Outro (4)
+    song.patternBank[0][1][0].midiNotes = {53, 57, 60, 64};  // Fmaj7
+    song.patternBank[0][2][0].midiNotes[0] = 41;
+    song.patternBank[1][1][0].midiNotes = {50, 53, 57, 60};  // Dm7
+    song.patternBank[1][1][8].midiNotes = {55, 59, 62, 65};  // G7
+    song.patternBank[1][2][0].midiNotes[0] = 38;
+    song.patternBank[1][2][8].midiNotes[0] = 43;
+    song.patternBank[1][0][2].midiNotes[0] = 69;
+    song.patternBank[1][0][6].midiNotes[0] = 65;
+    song.patternBank[1][0][10].midiNotes[0] = 64;
+    song.patternBank[2][1][0].midiNotes = {48, 52, 55, 59};  // Cmaj7
+    song.patternBank[2][1][8].midiNotes = {45, 48, 52, 55};  // Am7
+    song.patternBank[2][2][0].midiNotes[0] = 48;
+    song.patternBank[2][2][8].midiNotes[0] = 45;
+    song.patternBank[2][0][0].midiNotes[0] = 72;
+    song.patternBank[2][0][4].midiNotes[0] = 71;
+    song.patternBank[2][0][8].midiNotes[0] = 69;
+    song.patternBank[3][1][0].midiNotes = {52, 56, 59, 62};  // E7
+    song.patternBank[3][2][0].midiNotes[0] = 40;
+    song.patternBank[4][1][0].midiNotes = {45, 52, 55, 60};  // Am7
+    song.patternBank[4][2][0].midiNotes[0] = 45;
+
+    song.songOrder = {0, 1, 1, 2, 2, 3, 2, 4};
+    song.songOrderLength = 8;
+    return song;
+}
+
+SounderSongPattern CreateSynthwaveTemplateSong() {
+    SounderSongPattern song = CreateBlankSounderSong();
+    song.songTitle = "Synthwave_Night";
+    song.tempoBpm = 108.0F;
+    song.stepCount = 16;
+    song.playFullSongMode = true;
+    song.channels[0].waveform = SounderWaveform::ElectricGuitar;
+    song.channels[1].waveform = SounderWaveform::Sawtooth;
+    song.channels[1].lowPassCutoffNorm = 0.28F;
+    song.channels[2].waveform = SounderWaveform::Sawtooth;
+    song.channels[2].lowPassCutoffNorm = 0.22F;
+
+    for (int st = 0; st < 16; ++st) {
+        if ((st % 4) == 0) {
+            song.baseLayer[3][static_cast<std::size_t>(st)].drumKind = SounderDrumKind::Kick;
+            song.baseLayer[3][static_cast<std::size_t>(st)].velocity = 0.80F;
+        } else if ((st % 4) == 2) {
+            song.baseLayer[3][static_cast<std::size_t>(st)].drumKind = SounderDrumKind::HiHat;
+            song.baseLayer[3][static_cast<std::size_t>(st)].velocity = 0.45F;
+        }
+        if (st == 4 || st == 12) {
+            song.baseLayer[3][static_cast<std::size_t>(st)].drumKind = SounderDrumKind::Snare;
+            song.baseLayer[3][static_cast<std::size_t>(st)].velocity = 0.72F;
+        }
+    }
+    // Driving 8th bassline + retro pads across Intro..Outro
+    for (int st = 0; st < 16; st += 2) {
+        song.patternBank[0][2][static_cast<std::size_t>(st)].midiNotes[0] = 45;
+        song.patternBank[1][2][static_cast<std::size_t>(st)].midiNotes[0] = (st < 8) ? 45 : 41;
+        song.patternBank[2][2][static_cast<std::size_t>(st)].midiNotes[0] = (st < 8) ? 48 : 43;
+        song.patternBank[3][2][static_cast<std::size_t>(st)].midiNotes[0] = (st < 8) ? 38 : 40;
+        song.patternBank[4][2][static_cast<std::size_t>(st)].midiNotes[0] = 45;
+    }
+    song.patternBank[0][1][0].midiNotes = {57, 60, 64, -1};
+    song.patternBank[1][1][0].midiNotes = {57, 60, 64, -1};
+    song.patternBank[1][1][8].midiNotes = {53, 57, 60, -1};
+    song.patternBank[2][1][0].midiNotes = {60, 64, 67, -1};
+    song.patternBank[2][1][8].midiNotes = {55, 59, 62, -1};
+    song.patternBank[3][1][0].midiNotes = {50, 53, 57, -1};
+    song.patternBank[3][1][8].midiNotes = {52, 56, 59, -1};
+    song.patternBank[4][1][0].midiNotes = {57, 60, 64, -1};
+    song.patternBank[2][0][0].midiNotes[0] = 72;
+    song.patternBank[2][0][4].midiNotes[0] = 76;
+    song.patternBank[2][0][8].midiNotes[0] = 79;
+    song.patternBank[2][0][12].midiNotes[0] = 76;
+
+    song.songOrder = {0, 1, 1, 2, 2, 3, 2, 4};
+    song.songOrderLength = 8;
+    return song;
+}
+
 bool SaveSongPatternToJson(const SounderSongPattern& songPattern, const std::string_view filePath) {
     std::ofstream out(std::string(filePath), std::ios::trunc);
     if (!out.is_open()) {
@@ -197,6 +507,7 @@ bool SaveSongPatternToJson(const SounderSongPattern& songPattern, const std::str
                 out << "[" << static_cast<int>(cell.midiNotes[0]) << ","
                     << static_cast<int>(cell.midiNotes[1]) << ","
                     << static_cast<int>(cell.midiNotes[2]) << ","
+                    << static_cast<int>(cell.midiNotes[3]) << ","
                     << static_cast<int>(cell.drumKind) << "]";
                 if (st + 1U < 32U) {
                     out << ",";
@@ -245,7 +556,7 @@ bool LoadSongPatternFromJson(const std::string_view filePath, SounderSongPattern
             float fVal = 0.0F;
             if (ExtractJsonNumber(sub, "vol", fVal)) { parsed.channels[ch].layerVolume = std::clamp(fVal, 0.0F, 1.0F); }
             if (ExtractJsonNumber(sub, "muted", fVal)) { parsed.channels[ch].muted = (fVal >= 0.5F); }
-            if (ExtractJsonNumber(sub, "wave", fVal)) { parsed.channels[ch].waveform = static_cast<SounderWaveform>(std::clamp(static_cast<int>(fVal), 0, 3)); }
+            if (ExtractJsonNumber(sub, "wave", fVal)) { parsed.channels[ch].waveform = static_cast<SounderWaveform>(std::clamp(static_cast<int>(fVal), 0, kSounderWaveformCount - 1)); }
             if (ExtractJsonNumber(sub, "lpf", fVal)) { parsed.channels[ch].lowPassCutoffNorm = std::clamp(fVal, 0.05F, 1.0F); }
             if (ExtractJsonNumber(sub, "a", fVal)) { parsed.channels[ch].envelope.attackSeconds = std::clamp(fVal, 0.002F, 1.0F); }
             if (ExtractJsonNumber(sub, "d", fVal)) { parsed.channels[ch].envelope.decaySeconds = std::clamp(fVal, 0.01F, 1.0F); }
@@ -302,13 +613,22 @@ bool LoadSongPatternFromJson(const std::string_view filePath, SounderSongPattern
                     if (tupleStart == std::string::npos || tupleEnd == std::string::npos) {
                         break;
                     }
-                    int n0 = -1, n1 = -1, n2 = -1, drm = 0;
-                    if (std::sscanf(text.substr(tupleStart + 1U, tupleEnd - tupleStart - 1U).c_str(),
-                                    "%d,%d,%d,%d", &n0, &n1, &n2, &drm) == 4) {
+                    int n0 = -1, n1 = -1, n2 = -1, n3 = -1, drm = 0;
+                    const std::string tupleBody = text.substr(tupleStart + 1U, tupleEnd - tupleStart - 1U);
+                    if (std::sscanf(tupleBody.c_str(), "%d,%d,%d,%d,%d", &n0, &n1, &n2, &n3, &drm) == 5) {
                         parsed.patternBank[pat][ch][st].midiNotes = {
                             static_cast<std::int8_t>(std::clamp(n0, -1, 108)),
                             static_cast<std::int8_t>(std::clamp(n1, -1, 108)),
-                            static_cast<std::int8_t>(std::clamp(n2, -1, 108))
+                            static_cast<std::int8_t>(std::clamp(n2, -1, 108)),
+                            static_cast<std::int8_t>(std::clamp(n3, -1, 108))
+                        };
+                        parsed.patternBank[pat][ch][st].drumKind = static_cast<SounderDrumKind>(std::clamp(drm, 0, 3));
+                    } else if (std::sscanf(tupleBody.c_str(), "%d,%d,%d,%d", &n0, &n1, &n2, &drm) == 4) {
+                        parsed.patternBank[pat][ch][st].midiNotes = {
+                            static_cast<std::int8_t>(std::clamp(n0, -1, 108)),
+                            static_cast<std::int8_t>(std::clamp(n1, -1, 108)),
+                            static_cast<std::int8_t>(std::clamp(n2, -1, 108)),
+                            -1
                         };
                         parsed.patternBank[pat][ch][st].drumKind = static_cast<SounderDrumKind>(std::clamp(drm, 0, 3));
                     }
@@ -442,26 +762,41 @@ void MusicEngine::TriggerLiveDrum(const SounderDrumKind drumKind, const float ve
 
 void MusicEngine::TriggerVoice(SynthVoice* voiceArray, const std::size_t maxVoices,
                                const int midiNote, const float velocity, const float holdSeconds) {
-    if (midiNote < 0) {
+    if (midiNote < 0 || maxVoices == 0U) {
         return;
     }
     std::size_t chosen = 0U;
-    float lowestEnv = 99.0F;
+    bool foundFree = false;
+    float lowestReleaseEnv = 99.0F;
+    float lowestActiveEnv = 99.0F;
+    std::size_t releaseVictim = 0U;
+    bool foundReleasing = false;
+
     for (std::size_t idx = 0U; idx < maxVoices; ++idx) {
         if (!voiceArray[idx].active) {
             chosen = idx;
+            foundFree = true;
             break;
         }
-        if (voiceArray[idx].envLevel < lowestEnv) {
-            lowestEnv = voiceArray[idx].envLevel;
+        if (voiceArray[idx].stage == VoiceStage::Release && voiceArray[idx].envLevel < lowestReleaseEnv) {
+            lowestReleaseEnv = voiceArray[idx].envLevel;
+            releaseVictim = idx;
+            foundReleasing = true;
+        }
+        if (voiceArray[idx].envLevel < lowestActiveEnv) {
+            lowestActiveEnv = voiceArray[idx].envLevel;
             chosen = idx;
         }
+    }
+    if (!foundFree && foundReleasing) {
+        chosen = releaseVictim;
     }
     SynthVoice& v = voiceArray[chosen];
     v.active = true;
     v.midiNote = midiNote;
     v.frequencyHz = MidiToFreqHz(midiNote);
     v.phase = 0.0F;
+    v.envLevel = 0.0F;
     v.velocity = std::clamp(velocity, 0.05F, 1.0F);
     v.holdSeconds = holdSeconds;
     v.stage = VoiceStage::Attack;
@@ -506,17 +841,52 @@ void MusicEngine::AdvanceVoiceAdsr(SynthVoice& voice, const SounderAdsrEnvelope&
     }
 }
 
-float MusicEngine::SampleOscillator(const SounderWaveform waveform, const float phase) noexcept {
+float MusicEngine::SampleOscillator(const SounderWaveform waveform, const float phase,
+                                    const float voiceEnv) noexcept {
     const float wrapped = phase - std::floor(phase);
+    const float angle = wrapped * kTwoPi;
     switch (waveform) {
         case SounderWaveform::Square:
             return (wrapped < 0.5F) ? 0.65F : -0.65F;
         case SounderWaveform::Sawtooth:
             return 2.0F * wrapped - 1.0F;
         case SounderWaveform::Sine:
-            return std::sin(wrapped * kTwoPi);
+            return std::sin(angle);
         case SounderWaveform::Triangle:
             return (wrapped < 0.5F) ? (4.0F * wrapped - 1.0F) : (3.0F - 4.0F * wrapped);
+        case SounderWaveform::Saxophone: {
+            // EN: Warm reed-bore harmonic spectrum with gentle soft-clipping expression
+            // ES: Espectro armónico cálido de lengüeta de saxofón con saturación suave
+            const float bright = 0.45F + 0.55F * std::clamp(voiceEnv, 0.0F, 1.0F);
+            const float rawSax = std::sin(angle)
+                + 0.52F * bright * std::sin(2.0F * angle)
+                + 0.36F * bright * std::sin(3.0F * angle)
+                + 0.16F * bright * std::sin(4.0F * angle)
+                + 0.08F * bright * std::sin(5.0F * angle);
+            return std::tanh(rawSax * 0.72F);
+        }
+        case SounderWaveform::AcousticGuitar: {
+            // EN: Plucked acoustic/nylon string where upper overtones damp faster than fundamental
+            // ES: Cuerda pulsada de guitarra acústica cuyos armónicos agudos decaen más rápido
+            const float damp = std::clamp(voiceEnv * voiceEnv, 0.05F, 1.0F);
+            const float rawAc = std::sin(angle)
+                + 0.58F * std::clamp(voiceEnv, 0.15F, 1.0F) * std::sin(2.0F * angle)
+                + 0.30F * damp * std::sin(3.0F * angle)
+                + 0.14F * damp * std::sin(4.0F * angle)
+                + 0.06F * damp * std::sin(5.0F * angle);
+            return rawAc * 0.58F;
+        }
+        case SounderWaveform::ElectricGuitar: {
+            // EN: Semi-hollow / warm tube-amp electric guitar pickup harmonics
+            // ES: Guitarra eléctrica cálida con armónicos de pastilla y saturación valvular suave
+            const float bite = 0.35F + 0.65F * std::clamp(voiceEnv, 0.0F, 1.0F);
+            const float rawElec = std::sin(angle)
+                + 0.70F * bite * std::sin(2.0F * angle)
+                + 0.46F * bite * std::sin(3.0F * angle)
+                + 0.26F * bite * std::sin(4.0F * angle)
+                + 0.14F * bite * std::sin(5.0F * angle);
+            return std::tanh(rawElec * 1.15F) * 0.85F;
+        }
     }
     return 0.0F;
 }
@@ -545,9 +915,10 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 const int stepIdx = internalStepCursor_ % stepCount;
                 const int arrLen = std::clamp(activeSong_.songOrderLength, 1, static_cast<int>(SounderSongPattern::kMaxSongOrderLength));
                 const int arrSlot = internalArrCursor_ % arrLen;
+                constexpr int kMaxPatIdx = static_cast<int>(SounderSongPattern::kPatternBankCount) - 1;
                 const int patIdx = activeSong_.playFullSongMode
-                    ? std::clamp(static_cast<int>(activeSong_.songOrder[static_cast<std::size_t>(arrSlot)]), 0, 3)
-                    : std::clamp(activeSong_.activeEditPattern, 0, 3);
+                    ? std::clamp(static_cast<int>(activeSong_.songOrder[static_cast<std::size_t>(arrSlot)]), 0, kMaxPatIdx)
+                    : std::clamp(activeSong_.activeEditPattern, 0, kMaxPatIdx);
                 currentStepIndex_.store(stepIdx, std::memory_order_relaxed);
                 currentArrSlot_.store(arrSlot, std::memory_order_relaxed);
 
@@ -555,7 +926,7 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 const auto& activeSec = activeSong_.secondaryBank[static_cast<std::size_t>(patIdx)];
                 const bool useSec = activeSong_.secondaryLayerEnabled;
 
-                // Trigger Channel 1 (Lead, 2 voices): merge Base + Main + Secondary
+                // Trigger Channel 1 (Lead, 8-voice polyphony): merge Base + Main + Secondary
                 const std::array<const SounderStepCell*, 3> leadLayers = {
                     &activeSong_.baseLayer[0][static_cast<std::size_t>(stepIdx)],
                     &activePat[0][static_cast<std::size_t>(stepIdx)],
@@ -563,14 +934,14 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 };
                 for (const SounderStepCell* layerPtr : leadLayers) {
                     if (layerPtr == nullptr) { continue; }
-                    for (std::size_t vIdx = 0U; vIdx < 2U; ++vIdx) {
+                    for (std::size_t vIdx = 0U; vIdx < SounderStepCell::kMaxStepPolyphony; ++vIdx) {
                         if (layerPtr->midiNotes[vIdx] >= 0) {
                             TriggerVoice(leadVoices_.data(), leadVoices_.size(),
                                          layerPtr->midiNotes[vIdx], layerPtr->velocity, stepDurationSec * 0.78F);
                         }
                     }
                 }
-                // Trigger Channel 2 (Chords/Pad, 3 voices): Base + Main + Secondary
+                // Trigger Channel 2 (Chords/Pad, 12-voice polyphony): Base + Main + Secondary
                 const std::array<const SounderStepCell*, 3> padLayers = {
                     &activeSong_.baseLayer[1][static_cast<std::size_t>(stepIdx)],
                     &activePat[1][static_cast<std::size_t>(stepIdx)],
@@ -578,22 +949,24 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 };
                 for (const SounderStepCell* layerPtr : padLayers) {
                     if (layerPtr == nullptr) { continue; }
-                    for (std::size_t vIdx = 0U; vIdx < 3U; ++vIdx) {
+                    for (std::size_t vIdx = 0U; vIdx < SounderStepCell::kMaxStepPolyphony; ++vIdx) {
                         if (layerPtr->midiNotes[vIdx] >= 0) {
                             TriggerVoice(padVoices_.data(), padVoices_.size(),
                                          layerPtr->midiNotes[vIdx], layerPtr->velocity, stepDurationSec * 2.6F);
                         }
                     }
                 }
-                // Trigger Channel 3 (Bass, mono): Secondary > Main > Base priority
+                // Trigger Channel 3 (Bass, 4-voice polyphony): Secondary > Main > Base priority
                 const auto& baseBass = activeSong_.baseLayer[2][static_cast<std::size_t>(stepIdx)];
                 const auto& mainBass = activePat[2][static_cast<std::size_t>(stepIdx)];
                 const auto& secBass = activeSec[2][static_cast<std::size_t>(stepIdx)];
                 const SounderStepCell& chosenBass = (useSec && secBass.midiNotes[0] >= 0)
                     ? secBass : ((mainBass.midiNotes[0] >= 0) ? mainBass : baseBass);
-                if (chosenBass.midiNotes[0] >= 0) {
-                    TriggerVoice(bassVoices_.data(), bassVoices_.size(),
-                                 chosenBass.midiNotes[0], chosenBass.velocity, stepDurationSec * 0.85F);
+                for (std::size_t vIdx = 0U; vIdx < SounderStepCell::kMaxStepPolyphony; ++vIdx) {
+                    if (chosenBass.midiNotes[vIdx] >= 0) {
+                        TriggerVoice(bassVoices_.data(), bassVoices_.size(),
+                                     chosenBass.midiNotes[vIdx], chosenBass.velocity, stepDurationSec * 0.85F);
+                    }
                 }
                 // Trigger Channel 4 (Drums): Secondary > Main > Base priority
                 const auto& baseDrum = activeSong_.baseLayer[3][static_cast<std::size_t>(stepIdx)];
@@ -654,7 +1027,7 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 if (!v.active) { continue; }
                 v.phase += v.frequencyHz * dt;
                 AdvanceVoiceAdsr(v, activeSong_.channels[0].envelope, dt);
-                leadMix += SampleOscillator(activeSong_.channels[0].waveform, v.phase) * v.envLevel * v.velocity;
+                leadMix += SampleOscillator(activeSong_.channels[0].waveform, v.phase, v.envLevel) * v.envLevel * v.velocity;
             }
             leadMix *= 0.22F * activeSong_.channels[0].layerVolume * layerFades_[0].currentGain * duckEnvelope_;
         }
@@ -667,26 +1040,27 @@ void MusicEngine::RenderAudioFrames(float* outputStereo, const std::uint32_t fra
                 if (!v.active) { continue; }
                 v.phase += v.frequencyHz * dt;
                 AdvanceVoiceAdsr(v, activeSong_.channels[1].envelope, dt);
-                rawPad += SampleOscillator(activeSong_.channels[1].waveform, v.phase) * v.envLevel * v.velocity;
+                rawPad += SampleOscillator(activeSong_.channels[1].waveform, v.phase, v.envLevel) * v.envLevel * v.velocity;
             }
             const float alpha = std::clamp(activeSong_.channels[1].lowPassCutoffNorm, 0.04F, 0.95F);
             padFilterState_ += alpha * (rawPad - padFilterState_);
             padMix = padFilterState_ * 0.16F * activeSong_.channels[1].layerVolume * layerFades_[1].currentGain * duckEnvelope_;
         }
 
-        // Channel 3: Bass (Mono + LPF)
+        // Channel 3: Bass (4-voice polyphony + LPF)
         float bassMix = 0.0F;
         if (!activeSong_.channels[2].muted) {
             float rawBass = 0.0F;
-            if (bassVoices_[0].active) {
-                bassVoices_[0].phase += bassVoices_[0].frequencyHz * dt;
-                AdvanceVoiceAdsr(bassVoices_[0], activeSong_.channels[2].envelope, dt);
-                rawBass = SampleOscillator(activeSong_.channels[2].waveform, bassVoices_[0].phase) *
-                          bassVoices_[0].envLevel * bassVoices_[0].velocity;
+            for (SynthVoice& v : bassVoices_) {
+                if (!v.active) { continue; }
+                v.phase += v.frequencyHz * dt;
+                AdvanceVoiceAdsr(v, activeSong_.channels[2].envelope, dt);
+                rawBass += SampleOscillator(activeSong_.channels[2].waveform, v.phase, v.envLevel) *
+                           v.envLevel * v.velocity;
             }
             const float alpha = std::clamp(activeSong_.channels[2].lowPassCutoffNorm, 0.04F, 0.95F);
             bassFilterState_ += alpha * (rawBass - bassFilterState_);
-            bassMix = bassFilterState_ * 0.28F * activeSong_.channels[2].layerVolume * layerFades_[2].currentGain;
+            bassMix = bassFilterState_ * 0.25F * activeSong_.channels[2].layerVolume * layerFades_[2].currentGain;
         }
 
         // Channel 4: Drums (White/Pink noise + Kick pitch sweep)

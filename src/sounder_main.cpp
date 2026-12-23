@@ -30,6 +30,12 @@ enum class SounderActionKind : std::uint8_t {
     TriggerSfxDuck,
     SaveJson,
     LoadJson,
+    NewBlankSong,
+    OpenLoadModal,
+    OpenTemplatesModal,
+    CloseModal,
+    LoadFileEntry,
+    ApplyTemplateEntry,
     SelectChannel,
     ToggleMute,
     VolumeDown,
@@ -47,12 +53,40 @@ enum class SounderActionKind : std::uint8_t {
     ToggleSecondaryEnabled
 };
 
+enum class SounderModalKind : std::uint8_t {
+    None = 0,
+    LoadFile,
+    Templates
+};
+
 struct SounderHitBox {
     RectInt bounds{};
     SounderActionKind action{SounderActionKind::None};
     int paramA{0};
     int paramB{0};
 };
+
+[[nodiscard]] std::string_view SectionFullName(const int sectionIdx) noexcept {
+    switch (sectionIdx) {
+        case 0: return "INTRO";
+        case 1: return "VERSO";
+        case 2: return "CORO";
+        case 3: return "BRIDGE";
+        case 4: return "OUTRO";
+        default: return "INTRO";
+    }
+}
+
+[[nodiscard]] std::string_view SectionShortCode(const int sectionIdx) noexcept {
+    switch (sectionIdx) {
+        case 0: return "I";
+        case 1: return "V";
+        case 2: return "C";
+        case 3: return "B";
+        case 4: return "O";
+        default: return "I";
+    }
+}
 
 [[nodiscard]] std::string MidiNoteName(const int midiNote) {
     if (midiNote < 0) {
@@ -67,10 +101,13 @@ struct SounderHitBox {
 
 [[nodiscard]] std::string_view WaveformShortLabel(const SounderWaveform wave) noexcept {
     switch (wave) {
-        case SounderWaveform::Square:   return "SQ";
-        case SounderWaveform::Sawtooth: return "SAW";
-        case SounderWaveform::Sine:     return "SIN";
-        case SounderWaveform::Triangle: return "TRI";
+        case SounderWaveform::Square:         return "SQ";
+        case SounderWaveform::Sawtooth:       return "SAW";
+        case SounderWaveform::Sine:           return "SIN";
+        case SounderWaveform::Triangle:       return "TRI";
+        case SounderWaveform::Saxophone:      return "SAX";
+        case SounderWaveform::AcousticGuitar: return "GTR";
+        case SounderWaveform::ElectricGuitar: return "ELG";
     }
     return "SQ";
 }
@@ -132,7 +169,8 @@ int main() {
 
     MusicEngine musicEngine;
     const bool audioOk = musicEngine.InitializeAudio();
-    SounderSongPattern song = CreateDefaultSounderSong();
+    SounderSongPattern song = CreateOmegaCityThemeSong();
+    (void)LoadSongPatternFromJson("assets/audio/omega_city.json", song);
     musicEngine.LoadSong(song);
 
     WindowX11GL window("Sounder - 4.5-Channel Pixel Tracker", kCanvasWidth * 2, kCanvasHeight * 2);
@@ -153,7 +191,21 @@ int main() {
     std::string statusMessage = audioOk
         ? "Audio miniaudio listo (44.1kHz). Usa clic o teclado Z-M / Q-U."
         : "Aviso: dispositivo de audio no disponible.";
-    const std::string jsonPath = "assets/audio/sounder_track.json";
+    std::string jsonPath = "assets/audio/omega_city.json";
+    SounderModalKind activeModal = SounderModalKind::None;
+    std::vector<std::string> availableAudioFiles;
+
+    auto refreshAudioFilesList = [&]() {
+        availableAudioFiles.clear();
+        std::error_code fsErr;
+        std::filesystem::create_directories("assets/audio", fsErr);
+        for (const auto& entry : std::filesystem::directory_iterator("assets/audio", fsErr)) {
+            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+                availableAudioFiles.push_back(entry.path().string());
+            }
+        }
+        std::sort(availableAudioFiles.begin(), availableAudioFiles.end());
+    };
 
     PointInt mousePos{0, 0};
     auto prevTime = std::chrono::steady_clock::now();
@@ -244,6 +296,66 @@ int main() {
                                 statusMessage = "No existe " + jsonPath;
                             }
                             break;
+                        case SounderActionKind::NewBlankSong:
+                            musicEngine.SetPlaying(false);
+                            song = CreateBlankSounderSong();
+                            stepPage = 0;
+                            jsonPath = "assets/audio/new_track.json";
+                            musicEngine.LoadSong(song);
+                            statusMessage = "Nuevo proyecto en blanco (" + jsonPath + ")";
+                            break;
+                        case SounderActionKind::OpenLoadModal:
+                            refreshAudioFilesList();
+                            activeModal = (activeModal == SounderModalKind::LoadFile)
+                                ? SounderModalKind::None : SounderModalKind::LoadFile;
+                            break;
+                        case SounderActionKind::OpenTemplatesModal:
+                            activeModal = (activeModal == SounderModalKind::Templates)
+                                ? SounderModalKind::None : SounderModalKind::Templates;
+                            break;
+                        case SounderActionKind::CloseModal:
+                            activeModal = SounderModalKind::None;
+                            break;
+                        case SounderActionKind::LoadFileEntry: {
+                            const int fileIdx = it->paramA;
+                            if (fileIdx >= 0 && static_cast<std::size_t>(fileIdx) < availableAudioFiles.size()) {
+                                const std::string& chosenPath = availableAudioFiles[static_cast<std::size_t>(fileIdx)];
+                                if (LoadSongPatternFromJson(chosenPath, song)) {
+                                    jsonPath = chosenPath;
+                                    stepPage = 0;
+                                    musicEngine.LoadSong(song);
+                                    statusMessage = "Cargado: " + chosenPath;
+                                } else {
+                                    statusMessage = "Error al cargar: " + chosenPath;
+                                }
+                            }
+                            activeModal = SounderModalKind::None;
+                            break;
+                        }
+                        case SounderActionKind::ApplyTemplateEntry: {
+                            const int tplIdx = it->paramA;
+                            if (tplIdx == 0) {
+                                song = CreateOmegaCityThemeSong();
+                                jsonPath = "assets/audio/omega_city.json";
+                                statusMessage = "Template: Omega City (Noir Jazz)";
+                            } else if (tplIdx == 1) {
+                                song = CreateDefaultSounderSong();
+                                jsonPath = "assets/audio/chiptune_retro.json";
+                                statusMessage = "Template: Chiptune Retro (8-Bit)";
+                            } else if (tplIdx == 2) {
+                                song = CreateLofiTechTemplateSong();
+                                jsonPath = "assets/audio/lofi_tech.json";
+                                statusMessage = "Template: Lo-Fi Chill Tech";
+                            } else {
+                                song = CreateSynthwaveTemplateSong();
+                                jsonPath = "assets/audio/synthwave_night.json";
+                                statusMessage = "Template: Synthwave Night";
+                            }
+                            stepPage = 0;
+                            musicEngine.LoadSong(song);
+                            activeModal = SounderModalKind::None;
+                            break;
+                        }
                         case SounderActionKind::SelectChannel:
                             activeChannel = std::clamp(it->paramA, 0, 3);
                             break;
@@ -267,7 +379,7 @@ int main() {
                         }
                         case SounderActionKind::CycleWaveform: {
                             auto& cfg = song.channels[static_cast<std::size_t>(it->paramA)];
-                            cfg.waveform = static_cast<SounderWaveform>((static_cast<int>(cfg.waveform) + 1) % 4);
+                            cfg.waveform = static_cast<SounderWaveform>((static_cast<int>(cfg.waveform) + 1) % kSounderWaveformCount);
                             musicEngine.LoadSong(song);
                             break;
                         }
@@ -282,22 +394,44 @@ int main() {
                                     musicEngine.TriggerLiveDrum(cell.drumKind, 0.90F);
                                 }
                             } else if (ch == 1) {
-                                // Chords/Pad: toggle minor triad on click
+                                // Chords/Pad: toggle 4-note minor-7th chord on click
                                 if (cell.midiNotes[0] == selectedMidiNote) {
-                                    cell.midiNotes = {-1, -1, -1};
+                                    cell.midiNotes = {-1, -1, -1, -1};
                                 } else {
                                     cell.midiNotes = {
                                         static_cast<std::int8_t>(selectedMidiNote),
                                         static_cast<std::int8_t>(selectedMidiNote + 3),
-                                        static_cast<std::int8_t>(selectedMidiNote + 7)
+                                        static_cast<std::int8_t>(selectedMidiNote + 7),
+                                        static_cast<std::int8_t>(selectedMidiNote + 10)
                                     };
-                                    musicEngine.TriggerLiveNote(1, selectedMidiNote, 0.85F);
+                                    for (const std::int8_t chordNote : cell.midiNotes) {
+                                        musicEngine.TriggerLiveNote(1, chordNote, 0.72F);
+                                    }
                                 }
                             } else {
-                                if (cell.midiNotes[0] == selectedMidiNote) {
-                                    cell.midiNotes[0] = -1;
+                                // Lead / Bass: toggle selected note into up to 4 polyphonic slots
+                                std::size_t foundSlot = SounderStepCell::kMaxStepPolyphony;
+                                std::size_t emptySlot = SounderStepCell::kMaxStepPolyphony;
+                                for (std::size_t vIdx = 0U; vIdx < SounderStepCell::kMaxStepPolyphony; ++vIdx) {
+                                    if (cell.midiNotes[vIdx] == selectedMidiNote) {
+                                        foundSlot = vIdx;
+                                        break;
+                                    }
+                                    if (cell.midiNotes[vIdx] < 0 && emptySlot == SounderStepCell::kMaxStepPolyphony) {
+                                        emptySlot = vIdx;
+                                    }
+                                }
+                                if (foundSlot < SounderStepCell::kMaxStepPolyphony) {
+                                    cell.midiNotes[foundSlot] = -1;
+                                    for (std::size_t shiftIdx = foundSlot; shiftIdx + 1U < SounderStepCell::kMaxStepPolyphony; ++shiftIdx) {
+                                        cell.midiNotes[shiftIdx] = cell.midiNotes[shiftIdx + 1U];
+                                    }
+                                    cell.midiNotes[SounderStepCell::kMaxStepPolyphony - 1U] = -1;
+                                } else if (emptySlot < SounderStepCell::kMaxStepPolyphony) {
+                                    cell.midiNotes[emptySlot] = static_cast<std::int8_t>(selectedMidiNote);
+                                    musicEngine.TriggerLiveNote(ch, selectedMidiNote, 0.90F);
                                 } else {
-                                    cell.midiNotes[0] = static_cast<std::int8_t>(selectedMidiNote);
+                                    cell.midiNotes = {static_cast<std::int8_t>(selectedMidiNote), -1, -1, -1};
                                     musicEngine.TriggerLiveNote(ch, selectedMidiNote, 0.90F);
                                 }
                             }
@@ -319,10 +453,10 @@ int main() {
                             break;
                         }
                         case SounderActionKind::SelectEditPattern: {
-                            song.activeEditPattern = std::clamp(it->paramA, 0, 3);
+                            song.activeEditPattern = std::clamp(it->paramA, 0, 4);
                             musicEngine.LoadSong(song);
-                            statusMessage = std::string("Editando Bloque ") +
-                                            static_cast<char>('A' + song.activeEditPattern);
+                            statusMessage = std::string("Editando seccion: ") +
+                                            std::string(SectionFullName(song.activeEditPattern));
                             break;
                         }
                         case SounderActionKind::ToggleSongPlayMode: {
@@ -330,14 +464,14 @@ int main() {
                             musicEngine.LoadSong(song);
                             statusMessage = song.playFullSongMode
                                 ? "Modo: Reproducir Cancion Completa"
-                                : "Modo: Bucle de Patron Actual";
+                                : "Modo: Bucle de Seccion Actual";
                             break;
                         }
                         case SounderActionKind::ArrSlotCycle: {
                             const int slotIdx = it->paramA;
                             if (slotIdx >= 0 && slotIdx < song.songOrderLength) {
                                 std::uint8_t& val = song.songOrder[static_cast<std::size_t>(slotIdx)];
-                                val = static_cast<std::uint8_t>((val + 1U) % 4U);
+                                val = static_cast<std::uint8_t>((val + 1U) % 5U);
                                 musicEngine.LoadSong(song);
                             }
                             break;
@@ -391,10 +525,10 @@ int main() {
             canvas.FillRect(RectInt{0, gy, kCanvasWidth, 1}, ColorRGBA{20, 30, 56, 255});
         }
 
-        // 1. Top Transport & Status Bar
+        // 1. Top Transport & File/Template Bar
         const RectInt topBar{8, 4, kCanvasWidth - 16, 28};
         DrawSnesGlobePanel(canvas, topBar, false);
-        DrawSnesShadowText(canvas, 18, 14, "SOUNDER 4.5-CH", kSnesGlobeSpecular);
+        DrawSnesShadowText(canvas, 14, 14, "SOUNDER", kSnesGlobeSpecular);
 
         auto drawTopBtn = [&](const int bx, const int bw, const std::string_view lbl,
                               const SounderActionKind act, const bool active, const ColorRGBA accent) {
@@ -411,43 +545,51 @@ int main() {
         };
 
         const bool playing = musicEngine.IsPlaying();
-        drawTopBtn(122, 54, playing ? "STOP" : "PLAY", SounderActionKind::TogglePlay, playing, ColorRGBA{34, 139, 86, 255});
-        drawTopBtn(182, 18, "-", SounderActionKind::BpmDown, false, kSnesGlobeSlotFill);
-        const std::string bpmText = "BPM " + std::to_string(static_cast<int>(song.tempoBpm));
-        DrawSnesShadowText(canvas, 205, 14, bpmText, ColorRGBA{255, 255, 255, 255});
-        drawTopBtn(254, 18, "+", SounderActionKind::BpmUp, false, kSnesGlobeSlotFill);
+        drawTopBtn(70, 44, playing ? "STOP" : "PLAY", SounderActionKind::TogglePlay, playing, ColorRGBA{34, 139, 86, 255});
+        drawTopBtn(118, 16, "-", SounderActionKind::BpmDown, false, kSnesGlobeSlotFill);
+        const std::string bpmText = std::to_string(static_cast<int>(song.tempoBpm));
+        DrawSnesShadowText(canvas, 138, 14, bpmText, ColorRGBA{255, 255, 255, 255});
+        drawTopBtn(162, 16, "+", SounderActionKind::BpmUp, false, kSnesGlobeSlotFill);
 
-        drawTopBtn(280, 52, song.stepCount == 32 ? "32 ST" : "16 ST", SounderActionKind::ToggleStepCount,
+        drawTopBtn(182, 46, song.stepCount == 32 ? "32 ST" : "16 ST", SounderActionKind::ToggleStepCount,
                    song.stepCount == 32, ColorRGBA{56, 116, 200, 255});
         if (song.stepCount == 32) {
-            drawTopBtn(336, 44, stepPage == 0 ? "PG 1" : "PG 2", SounderActionKind::ToggleStepPage,
+            drawTopBtn(230, 36, stepPage == 0 ? "PG 1" : "PG 2", SounderActionKind::ToggleStepPage,
                        stepPage == 1, ColorRGBA{128, 78, 196, 255});
         }
 
         // Channel 4.5 SFX + Ducking Meter
-        drawTopBtn(390, 72, "SFX DUCK", SounderActionKind::TriggerSfxDuck,
+        drawTopBtn(270, 38, "SFX", SounderActionKind::TriggerSfxDuck,
                    musicEngine.GetCurrentDuckGain() < 0.96F, ColorRGBA{202, 138, 4, 255});
-        const RectInt duckBar{468, 12, 42, 12};
+        const RectInt duckBar{311, 12, 26, 12};
         canvas.FillRoundedRect(duckBar, kSnesGlobeDeepShade);
         canvas.DrawRoundedRect(duckBar, kSnesGlobeOutline);
-        const int duckFillW = std::max(2, static_cast<int>(38.0F * musicEngine.GetCurrentDuckGain()));
+        const int duckFillW = std::max(2, static_cast<int>(22.0F * musicEngine.GetCurrentDuckGain()));
         canvas.FillRect(RectInt{duckBar.posX + 2, duckBar.posY + 2, duckFillW, 8}, ColorRGBA{56, 189, 248, 255});
 
-        drawTopBtn(518, 52, "SAVE", SounderActionKind::SaveJson, false, kSnesGlobeSlotFill);
-        drawTopBtn(574, 52, "LOAD", SounderActionKind::LoadJson, false, kSnesGlobeSlotFill);
+        // File & Templates controls: NEW, SAVE, LOAD, TEMPLATES
+        drawTopBtn(344, 48, "NUEVO", SounderActionKind::NewBlankSong, false, kSnesGlobeSlotFill);
+        drawTopBtn(396, 62, "GUARDAR", SounderActionKind::SaveJson, false, kSnesGlobeSlotFill);
+        drawTopBtn(462, 58, "CARGAR", SounderActionKind::OpenLoadModal,
+                   activeModal == SounderModalKind::LoadFile, ColorRGBA{56, 116, 200, 255});
+        drawTopBtn(524, 98, "TEMPLATES", SounderActionKind::OpenTemplatesModal,
+                   activeModal == SounderModalKind::Templates, ColorRGBA{128, 78, 196, 255});
 
-        // 1.5 Full Song Viewer / Arranger (Pattern Bank A-D + Sequence Blocks)
+        // 1.5 Song Structure Bar (5 Panels: INTRO, VERSO, CORO, BRIDGE, OUTRO + Arrangement)
         const RectInt songBar{8, 35, kCanvasWidth - 16, 28};
         DrawSnesGlobePanel(canvas, songBar, false);
-        DrawSnesShadowText(canvas, 16, 45, "PAT:", kSnesGlobeSpecular);
-        static constexpr std::array<ColorRGBA, 4> kPatColors = {{
-            {56, 189, 248, 255},  // A
-            {168, 85, 247, 255},  // B
-            {34, 197, 94, 255},   // C
-            {249, 115, 22, 255}   // D
+        static constexpr std::array<ColorRGBA, 5> kPatColors = {{
+            {56, 189, 248, 255},  // INTRO
+            {168, 85, 247, 255},  // VERSO
+            {34, 197, 94, 255},   // CORO
+            {249, 115, 22, 255},  // BRIDGE
+            {244, 63, 94, 255}    // OUTRO
         }};
-        for (int pIdx = 0; pIdx < 4; ++pIdx) {
-            const RectInt pBtn{44 + pIdx * 20, 40, 18, 18};
+        static constexpr std::array<int, 5> kSecWidths = {40, 42, 36, 46, 40};
+        int secX = 14;
+        for (int pIdx = 0; pIdx < 5; ++pIdx) {
+            const int sw = kSecWidths[static_cast<std::size_t>(pIdx)];
+            const RectInt pBtn{secX, 40, sw, 18};
             const bool isSelP = (song.activeEditPattern == pIdx);
             if (isSelP) {
                 DrawSnesTintedPanel(canvas, pBtn, kPatColors[static_cast<std::size_t>(pIdx)],
@@ -455,28 +597,31 @@ int main() {
             } else {
                 DrawSnesGlobePanel(canvas, pBtn, pBtn.Contains(mousePos.posX, mousePos.posY));
             }
-            const std::string pLbl(1, static_cast<char>('A' + pIdx));
-            DrawSnesShadowText(canvas, pBtn.posX + 6, pBtn.posY + 5, pLbl, ColorRGBA{255, 255, 255, 255});
+            const std::string_view pLbl = SectionFullName(pIdx);
+            const int pLblW = canvas.MeasureTextWidth(pLbl, 1);
+            DrawSnesShadowText(canvas, pBtn.posX + (pBtn.width - pLblW) / 2, pBtn.posY + 5,
+                               pLbl, ColorRGBA{255, 255, 255, 255});
             hitBoxes.push_back(SounderHitBox{pBtn, SounderActionKind::SelectEditPattern, pIdx, 0});
+            secX += sw + 3;
         }
 
-        const RectInt modeBtn{130, 40, 72, 18};
+        const RectInt modeBtn{232, 40, 56, 18};
         const bool isSongMode = song.playFullSongMode;
         DrawSnesTintedPanel(canvas, modeBtn,
                             isSongMode ? ColorRGBA{34, 139, 86, 255} : ColorRGBA{51, 65, 85, 255},
                             modeBtn.Contains(mousePos.posX, mousePos.posY));
-        const std::string_view modeLbl = isSongMode ? "PLAY SONG" : "LOOP PAT";
+        const std::string_view modeLbl = isSongMode ? "SONG" : "LOOP";
         const int modeW = canvas.MeasureTextWidth(modeLbl, 1);
         DrawSnesShadowText(canvas, modeBtn.posX + (modeBtn.width - modeW) / 2, modeBtn.posY + 5,
                            modeLbl, ColorRGBA{255, 255, 255, 255});
         hitBoxes.push_back(SounderHitBox{modeBtn, SounderActionKind::ToggleSongPlayMode, 0, 0});
 
-        DrawSnesShadowText(canvas, 208, 45, "SONG:", kSnesGlobeSpecular);
         const int activeArrSlot = musicEngine.GetCurrentArrangementSlot();
-        for (int sIdx = 0; sIdx < static_cast<int>(SounderSongPattern::kMaxSongOrderLength); ++sIdx) {
-            const RectInt sRect{242 + sIdx * 21, 40, 19, 18};
+        constexpr int kVisibleArrSlots = 14;
+        for (int sIdx = 0; sIdx < kVisibleArrSlots; ++sIdx) {
+            const RectInt sRect{294 + sIdx * 20, 40, 18, 18};
             if (sIdx < song.songOrderLength) {
-                const int pVal = std::clamp(static_cast<int>(song.songOrder[static_cast<std::size_t>(sIdx)]), 0, 3);
+                const int pVal = std::clamp(static_cast<int>(song.songOrder[static_cast<std::size_t>(sIdx)]), 0, 4);
                 const bool isArrPlaying = playing && isSongMode && (activeArrSlot == sIdx);
                 const ColorRGBA baseP = kPatColors[static_cast<std::size_t>(pVal)];
                 canvas.FillRoundedRect(sRect, ColorRGBA{
@@ -486,7 +631,7 @@ int main() {
                     255
                 });
                 canvas.DrawRoundedRect(sRect, isArrPlaying ? ColorRGBA{250, 204, 21, 255} : baseP);
-                const std::string sLbl(1, static_cast<char>('A' + pVal));
+                const std::string_view sLbl = SectionShortCode(pVal);
                 DrawSnesShadowText(canvas, sRect.posX + 6, sRect.posY + 5, sLbl, ColorRGBA{255, 255, 255, 255});
                 hitBoxes.push_back(SounderHitBox{sRect, SounderActionKind::ArrSlotCycle, sIdx, 0});
             } else {
@@ -598,9 +743,18 @@ int main() {
                 DrawSnesShadowText(canvas, cellRect.posX + 3, cellRect.posY + 14, cellTxt,
                                    hasData ? ColorRGBA{255, 255, 255, 255}
                                            : (hasBaseGhost ? ColorRGBA{94, 164, 174, 255} : ColorRGBA{100, 116, 139, 255}));
-                if (ch == 1 && displayCell.midiNotes[1] >= 0) {
-                    DrawSnesShadowText(canvas, cellRect.posX + 3, cellRect.posY + 24, "3V",
-                                       hasData ? ColorRGBA{250, 204, 21, 255} : ColorRGBA{94, 164, 174, 255});
+                if (ch != 3) {
+                    int voiceCount = 0;
+                    for (const std::int8_t noteVal : displayCell.midiNotes) {
+                        if (noteVal >= 0) {
+                            ++voiceCount;
+                        }
+                    }
+                    if (voiceCount > 1) {
+                        DrawSnesShadowText(canvas, cellRect.posX + 3, cellRect.posY + 24,
+                                           std::to_string(voiceCount) + "V",
+                                           hasData ? ColorRGBA{250, 204, 21, 255} : ColorRGBA{94, 164, 174, 255});
+                    }
                 }
                 hitBoxes.push_back(SounderHitBox{cellRect, SounderActionKind::StepCellClick, ch, st});
             }
@@ -704,6 +858,63 @@ int main() {
 
         // Status bar at bottom
         DrawSnesShadowText(canvas, 14, kCanvasHeight - 16, statusMessage, ColorRGBA{148, 163, 184, 255});
+
+        // 4. Optional File Loader / Templates Modal Overlay
+        if (activeModal != SounderModalKind::None) {
+            hitBoxes.clear();
+            canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, ColorRGBA{6, 10, 24, 175});
+            const RectInt modalRect{130, 56, 380, 248};
+            DrawSnesGlobePanel(canvas, modalRect, false);
+
+            const std::string_view modalTitle = (activeModal == SounderModalKind::LoadFile)
+                ? "CARGAR ARCHIVO (.JSON)"
+                : "TEMPLATES DE CANCION";
+            DrawSnesShadowText(canvas, modalRect.posX + 14, modalRect.posY + 12,
+                               modalTitle, kSnesGlobeSpecular);
+
+            const RectInt closeBtn{modalRect.posX + modalRect.width - 66, modalRect.posY + 8, 56, 18};
+            DrawSnesTintedPanel(canvas, closeBtn, ColorRGBA{185, 56, 68, 255},
+                                closeBtn.Contains(mousePos.posX, mousePos.posY));
+            DrawSnesShadowText(canvas, closeBtn.posX + 10, closeBtn.posY + 5, "CERRAR", ColorRGBA{255, 255, 255, 255});
+            hitBoxes.push_back(SounderHitBox{closeBtn, SounderActionKind::CloseModal, 0, 0});
+
+            if (activeModal == SounderModalKind::LoadFile) {
+                if (availableAudioFiles.empty()) {
+                    DrawSnesShadowText(canvas, modalRect.posX + 20, modalRect.posY + 54,
+                                       "No hay archivos .json en assets/audio/",
+                                       ColorRGBA{203, 213, 225, 255});
+                } else {
+                    const std::size_t maxRows = std::min<std::size_t>(availableAudioFiles.size(), 7U);
+                    for (std::size_t fIdx = 0U; fIdx < maxRows; ++fIdx) {
+                        const RectInt rowBtn{modalRect.posX + 14, modalRect.posY + 38 + static_cast<int>(fIdx) * 28,
+                                             modalRect.width - 28, 24};
+                        DrawSnesGlobePanel(canvas, rowBtn, rowBtn.Contains(mousePos.posX, mousePos.posY));
+                        DrawSnesShadowText(canvas, rowBtn.posX + 10, rowBtn.posY + 8,
+                                           availableAudioFiles[fIdx], ColorRGBA{255, 255, 255, 255});
+                        hitBoxes.push_back(SounderHitBox{rowBtn, SounderActionKind::LoadFileEntry,
+                                                         static_cast<int>(fIdx), 0});
+                    }
+                }
+            } else {
+                static constexpr std::array<std::pair<const char*, const char*>, 4> kTemplates = {{
+                    {"OMEGA CITY (NOIR JAZZ)", "66 BPM | Saxofon + Pad + Bajo + Escobillas"},
+                    {"CHIPTUNE RETRO (8-BIT)", "118 BPM | Square + Sawtooth + Triangle"},
+                    {"LO-FI CHILL TECH", "82 BPM | Guitarra Acustica + Sine Pad"},
+                    {"SYNTHWAVE NIGHT", "108 BPM | Guitarra Electrica + Saw Bass"}
+                }};
+                for (std::size_t tIdx = 0U; tIdx < kTemplates.size(); ++tIdx) {
+                    const RectInt rowBtn{modalRect.posX + 14, modalRect.posY + 38 + static_cast<int>(tIdx) * 48,
+                                         modalRect.width - 28, 42};
+                    DrawSnesGlobePanel(canvas, rowBtn, rowBtn.Contains(mousePos.posX, mousePos.posY));
+                    DrawSnesShadowText(canvas, rowBtn.posX + 12, rowBtn.posY + 8,
+                                       kTemplates[tIdx].first, ColorRGBA{250, 204, 21, 255});
+                    DrawSnesShadowText(canvas, rowBtn.posX + 12, rowBtn.posY + 23,
+                                       kTemplates[tIdx].second, ColorRGBA{203, 213, 225, 255});
+                    hitBoxes.push_back(SounderHitBox{rowBtn, SounderActionKind::ApplyTemplateEntry,
+                                                     static_cast<int>(tIdx), 0});
+                }
+            }
+        }
 
         window.Present(canvas);
         std::this_thread::sleep_for(std::chrono::milliseconds(16));

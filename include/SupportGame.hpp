@@ -11,6 +11,7 @@
 #include "PixelCanvas.hpp"
 #include "RoomLayoutEngine.hpp"
 #include "SaveSystem.hpp"
+#include "SounderEngine.hpp"
 #include "Types.hpp"
 
 #include <algorithm>
@@ -115,6 +116,12 @@ public:
     [[nodiscard]] bool HandleMainMenuKeyPressed(const KeyCode keyCode) {
         return mainMenuState_.HandleKeyPressed(keyCode);
     }
+    [[nodiscard]] bool IsTitleIntroActive() const noexcept { return titleIntroActive_; }
+    [[nodiscard]] float GetTitleIntroElapsedSeconds() const noexcept { return titleIntroElapsedSeconds_; }
+    void SkipTitleIntro() noexcept { titleIntroActive_ = false; }
+    [[nodiscard]] int GetNewGameSelectedIndex() const noexcept { return newGameSelectedIndex_; }
+    void HandleNewGameMouseMove(PointInt cursorCanvasPos, RectInt storyRect, RectInt freeRect, RectInt quickRect);
+    [[nodiscard]] bool HandleNewGameKeyPressed(KeyCode keyCode);
     void OpenPlayerHome();
     void OpenCityLocationView(CityLocationKind locationKind);
     void OpenRoomBuilderFromTitle(BuilderBaseKind baseKind = BuilderBaseKind::EmptyMap);
@@ -289,6 +296,8 @@ public:
     }
     [[nodiscard]] std::string_view GetCustomSpriteName(int spriteId) const noexcept;
     [[nodiscard]] const PixelImage* GetCustomSpriteImage(int spriteId) const noexcept;
+    [[nodiscard]] const PixelImage* GetCustomSpriteImage(int spriteId, int rotationStep,
+                                                         bool& outFlipHoriz) const noexcept;
     [[nodiscard]] int GetSelectedCustomSpriteId() const noexcept { return selectedCustomSpriteId_; }
     [[nodiscard]] CustomSpriteApplyTarget GetSelectedCustomSpriteTarget() const noexcept {
         return selectedCustomSpriteTarget_;
@@ -605,7 +614,10 @@ public:
     [[nodiscard]] int GetPhoneCallTicketId() const noexcept { return phoneCallTicketId_; }
     [[nodiscard]] float GetPhoneCallSeconds() const noexcept { return phoneCallSeconds_; }
     [[nodiscard]] bool IsRecordingMic() const noexcept { return phoneAudio_.IsRecordingMic(); }
-    void SetAudioEnabled(const bool enabled) noexcept { phoneAudio_.SetAudioEnabled(enabled); }
+    void SetAudioEnabled(const bool enabled) noexcept {
+        phoneAudio_.SetAudioEnabled(enabled);
+        SyncMenuThemePlayback();
+    }
     [[nodiscard]] GameLanguage GetLanguage() const noexcept { return language_; }
 
     // EN: Categorized options menu tabs and system setting controls
@@ -683,6 +695,7 @@ private:
     // ES: Transición centralizada de máquina de estados que actualiza screenState_, gameMode_ y los datos de vista
     void TransitionToScreen(GameScreenState targetScreen);
     void ActivateScreenScene(GameScreenState targetScreen);
+    void SyncMenuThemePlayback();
     [[nodiscard]] IsoRoomSceneData CaptureActiveRoomSceneData() const;
     void ApplyRoomSceneData(const IsoRoomSceneData& sceneData);
     void SyncActiveRoomToStorage();
@@ -707,6 +720,9 @@ private:
     bool compactHud_{false};
     bool showToastAlerts_{true};
     MainMenuState mainMenuState_{};
+    int newGameSelectedIndex_{0};
+    bool titleIntroActive_{false};
+    float titleIntroElapsedSeconds_{0.0F};
     GameScreenState homeReturnState_{GameScreenState::TitleScreen};
     GameScreenState shopReturnState_{GameScreenState::TitleScreen};
     GameScreenState saveReturnState_{GameScreenState::TitleScreen};
@@ -827,6 +843,7 @@ private:
     ObjectClipboardEntry objectClipboard_{};
     std::vector<std::string> customSpriteNames_;
     std::vector<PixelImage> customSpriteImages_;
+    std::vector<std::array<PixelImage, 4>> customSpriteDirectionalFrames_;
     int selectedCustomSpriteId_{0};
     CustomSpriteApplyTarget selectedCustomSpriteTarget_{CustomSpriteApplyTarget::FreeObject};
     std::array<std::array<HomeWallSegment, kMaxHomeGridTiles>, kHomeWallEdgeLines> homeWallsU_{};
@@ -882,6 +899,7 @@ private:
     std::string cityArrivalMessage_;
     CustomerAI customerAi_{"assets/ai/qwen2.5-1.5b-instruct-abliterated-q4_k_m.gguf"};
     PhoneAudio phoneAudio_{true};
+    MusicEngine menuMusicEngine_{};
     std::string draftChatMessage_;
     std::mt19937 demandRng_;
     std::vector<SupportTicket> activeTickets_;

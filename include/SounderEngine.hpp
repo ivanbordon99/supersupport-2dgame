@@ -9,14 +9,18 @@
 
 namespace PixelDesk {
 
-// EN: Oscillator waveform types supported by melodic channels
-// ES: Formas de onda soportadas por los canales melódicos
+// EN: Oscillator waveform and instrument timbre types supported by melodic channels
+// ES: Formas de onda e instrumentos soportados por los canales melódicos
 enum class SounderWaveform : std::uint8_t {
     Square = 0,
     Sawtooth = 1,
     Sine = 2,
-    Triangle = 3
+    Triangle = 3,
+    Saxophone = 4,
+    AcousticGuitar = 5,
+    ElectricGuitar = 6
 };
+inline constexpr int kSounderWaveformCount = 7;
 
 // EN: Percussion hit types for Channel 4 (Drums/Noise)
 // ES: Tipos de percusión para el Canal 4 (Batería/Ruido)
@@ -45,10 +49,11 @@ struct SounderAdsrEnvelope {
     float releaseSeconds{0.18F};
 };
 
-// EN: Single sequencer step cell (up to 3 polyphonic MIDI notes for Chords/Pad, or 1 drum hit)
-// ES: Celda de paso del secuenciador (hasta 3 notas MIDI para Acordes/Pad, o 1 golpe de batería)
+// EN: Single sequencer step cell (up to 4 polyphonic MIDI notes per melodic step, or 1 drum hit)
+// ES: Celda de paso del secuenciador (hasta 4 notas MIDI polifónicas por paso o 1 golpe de batería)
 struct SounderStepCell {
-    std::array<std::int8_t, 3> midiNotes{{-1, -1, -1}};
+    static constexpr std::size_t kMaxStepPolyphony = 4U;
+    std::array<std::int8_t, kMaxStepPolyphony> midiNotes{{-1, -1, -1, -1}};
     SounderDrumKind drumKind{SounderDrumKind::None};
     float velocity{0.85F};
 };
@@ -71,10 +76,10 @@ enum class SounderLayerSlot : std::uint8_t {
     Secondary = 2
 };
 
-// EN: Complete 4.5-channel song/pattern document with Base + Main/Secondary per block (A-D)
-// ES: Documento completo con capa Base compartida + Pista Principal y Secundaria por bloque (A-D)
+// EN: Complete 4.5-channel song/pattern document with Base + Main/Secondary per section (Intro..Outro)
+// ES: Documento completo con capa Base compartida + Pista Principal y Secundaria por sección (Intro..Outro)
 struct SounderSongPattern {
-    static constexpr std::size_t kPatternBankCount = 4U;
+    static constexpr std::size_t kPatternBankCount = 5U;
     static constexpr std::size_t kMaxSongOrderLength = 16U;
 
     std::string songTitle{"PixelTheme"};
@@ -85,7 +90,7 @@ struct SounderSongPattern {
     std::array<std::array<SounderStepCell, 32>, 4> baseLayer{};
     std::array<std::array<std::array<SounderStepCell, 32>, 4>, kPatternBankCount> patternBank{};
     std::array<std::array<std::array<SounderStepCell, 32>, 4>, kPatternBankCount> secondaryBank{};
-    std::array<std::uint8_t, kMaxSongOrderLength> songOrder{{0, 0, 1, 1, 2, 0, 1, 3}};
+    std::array<std::uint8_t, kMaxSongOrderLength> songOrder{{0, 1, 1, 2, 2, 3, 2, 4}};
     int songOrderLength{8};
     int activeEditPattern{0};
     SounderLayerSlot activeEditLayer{SounderLayerSlot::Base};
@@ -94,9 +99,22 @@ struct SounderSongPattern {
     float sfxLayerVolume{0.90F};
 };
 
+// EN: Create a clean blank 4.5-channel song ready for composing from scratch
+// ES: Crea una canción en blanco de 4.5 canales lista para componer desde cero
+[[nodiscard]] SounderSongPattern CreateBlankSounderSong();
+
 // EN: Create a default 16-step 4.5-channel chiptune starter pattern
 // ES: Crea un patrón inicial de 16 pasos y 4.5 canales listo para reproducir
 [[nodiscard]] SounderSongPattern CreateDefaultSounderSong();
+
+// EN: Create the "Omega City" main theme (smooth noir-jazz & tech ambience at 66 BPM)
+// ES: Crea el tema principal "Omega City" (jazz suave, ambiente nocturno y tech a 66 BPM)
+[[nodiscard]] SounderSongPattern CreateOmegaCityThemeSong();
+
+// EN: Create Lo-Fi Chill Tech and Synthwave Night templates for Sounder
+// ES: Crea plantillas Lo-Fi Chill Tech y Synthwave Night para Sounder
+[[nodiscard]] SounderSongPattern CreateLofiTechTemplateSong();
+[[nodiscard]] SounderSongPattern CreateSynthwaveTemplateSong();
 
 // EN: Save/load song patterns in a lightweight, human-readable JSON format
 // ES: Guarda y carga canciones en un formato JSON ligero y legible
@@ -202,7 +220,7 @@ private:
     void TriggerVoice(SynthVoice* voiceArray, std::size_t maxVoices, int midiNote,
                       float velocity, float holdSeconds);
     void AdvanceVoiceAdsr(SynthVoice& voice, const SounderAdsrEnvelope& env, float dt);
-    [[nodiscard]] static float SampleOscillator(SounderWaveform waveform, float phase) noexcept;
+    [[nodiscard]] static float SampleOscillator(SounderWaveform waveform, float phase, float voiceEnv = 1.0F) noexcept;
     [[nodiscard]] static float MidiToFreqHz(int midiNote) noexcept;
 
     mutable std::mutex songMutex_;
@@ -213,9 +231,9 @@ private:
     std::atomic<int> currentArrSlot_{0};
     std::atomic<float> currentDuckGain_{1.0F};
 
-    std::array<SynthVoice, 2> leadVoices_{};   // Channel 1: 2-voice polyphony
-    std::array<SynthVoice, 3> padVoices_{};    // Channel 2: 3-voice polyphony
-    std::array<SynthVoice, 1> bassVoices_{};   // Channel 3: Monophonic
+    std::array<SynthVoice, 8> leadVoices_{};   // Channel 1: 8-voice polyphony
+    std::array<SynthVoice, 12> padVoices_{};   // Channel 2: 12-voice polyphony
+    std::array<SynthVoice, 4> bassVoices_{};   // Channel 3: 4-voice polyphony
     DrumVoice drumVoice_{};                    // Channel 4: Drums/Noise
     SfxVoice sfxVoice_{};                      // Channel 4.5: Event SFX
 

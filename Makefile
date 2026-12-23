@@ -1,7 +1,7 @@
 CXX := g++
-CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude -isystem third_party/stb
-LDFLAGS := -lX11 -lGL -lpthread -lz
-TEST_LDFLAGS := -lGL -lpthread -lz
+CXXFLAGS := -std=c++26 -O2 -Wall -Wextra -Wpedantic -Iinclude -isystem third_party/stb -isystem third_party/miniaudio
+LDFLAGS := -lX11 -lGL -lpthread -lz -ldl -lm
+TEST_LDFLAGS := -lGL -lpthread -lz -ldl -lm
 
 WITH_LLAMA ?= 1
 
@@ -30,6 +30,7 @@ CORE_SRCS := \
 	src/CustomerAI.cpp \
 	src/DialogueEngine.cpp \
 	src/PhoneAudio.cpp \
+	src/SounderEngine.cpp \
 	src/SaveSystem.cpp \
 	src/MainMenuState.cpp \
 	src/SupportGame.cpp \

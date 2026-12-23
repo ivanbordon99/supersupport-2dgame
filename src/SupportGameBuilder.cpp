@@ -1520,6 +1520,7 @@ void SupportGame::RefreshCustomSprites() {
 
     customSpriteNames_.clear();
     customSpriteImages_.clear();
+    customSpriteDirectionalFrames_.clear();
 
     std::vector<fs::path> discoveredPaths;
     for (const auto& dirEntry : fs::directory_iterator(customDir, fsErr)) {
@@ -1539,8 +1540,19 @@ void SupportGame::RefreshCustomSprites() {
     for (const fs::path& imgPath : discoveredPaths) {
         PixelImage loaded = PixelCanvas::LoadFromImageFile(imgPath.string());
         if (loaded.IsValid()) {
+            const std::string stemName = imgPath.stem().string();
+            std::array<PixelImage, 4> dirFrames{};
+            for (int dirIdx = 0; dirIdx < 4; ++dirIdx) {
+                const fs::path dirPath = fs::path("assets/images") /
+                    (stemName + "_" + std::to_string(dirIdx) + ".png");
+                if (fs::exists(dirPath, fsErr)) {
+                    dirFrames[static_cast<std::size_t>(dirIdx)] =
+                        PixelCanvas::LoadFromImageFile(dirPath.string());
+                }
+            }
             customSpriteNames_.push_back(imgPath.filename().string());
             customSpriteImages_.push_back(std::move(loaded));
+            customSpriteDirectionalFrames_.push_back(std::move(dirFrames));
         }
     }
 
@@ -1678,6 +1690,22 @@ std::string_view SupportGame::GetCustomSpriteName(const int spriteId) const noex
 const PixelImage* SupportGame::GetCustomSpriteImage(const int spriteId) const noexcept {
     if (spriteId >= 1 && static_cast<std::size_t>(spriteId) <= customSpriteImages_.size()) {
         return &customSpriteImages_[static_cast<std::size_t>(spriteId - 1)];
+    }
+    return nullptr;
+}
+
+const PixelImage* SupportGame::GetCustomSpriteImage(const int spriteId, const int rotationStep,
+                                                     bool& outFlipHoriz) const noexcept {
+    outFlipHoriz = false;
+    if (spriteId >= 1 && static_cast<std::size_t>(spriteId) <= customSpriteImages_.size()) {
+        const std::size_t idx = static_cast<std::size_t>(spriteId - 1);
+        const std::size_t dirIdx = static_cast<std::size_t>((rotationStep % 4 + 4) % 4);
+        if (idx < customSpriteDirectionalFrames_.size() &&
+            customSpriteDirectionalFrames_[idx][dirIdx].IsValid()) {
+            return &customSpriteDirectionalFrames_[idx][dirIdx];
+        }
+        outFlipHoriz = (rotationStep & 1) != 0;
+        return &customSpriteImages_[idx];
     }
     return nullptr;
 }
@@ -2304,6 +2332,20 @@ bool SupportGame::DispatchBuilderUiHitTarget(const UiHitBox& hitBox, const Point
             ResetHomePlacements();
             return true;
         case UiHitTargetKind::BuilderSelectCatalogObject:
+            if (hitBox.payloadValue >= 1000) {
+                const int spriteId = hitBox.payloadValue - 1000;
+                SelectCustomSpriteSlot(spriteId);
+                SelectCustomSpriteTarget(CustomSpriteApplyTarget::FreeObject);
+                isHomeEditMode_ = true;
+                isHomeBuildMode_ = true;
+                homeBuildCategory_ = HomeBuildCategory::CustomSprites;
+                SetFeedback(std::string(PickLangText(language_,
+                    "Sprite seleccionado: haz clic en el suelo para colocar.",
+                    "Sprite selected: click on the floor to place.")), true);
+                return true;
+            }
+            InteractWithHomeObject(hitBox.payloadValue);
+            return true;
         case UiHitTargetKind::HomeInteractObject:
             InteractWithHomeObject(hitBox.payloadValue);
             return true;

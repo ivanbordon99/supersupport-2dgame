@@ -485,7 +485,17 @@ void HandleKeyPress(SupportGame& game, const KeyCode keyCode) {
     }
 
     if (game.GetScreenState() == GameScreenState::TitleScreen) {
+        if (game.IsTitleIntroActive()) {
+            game.SkipTitleIntro();
+            return;
+        }
         if (game.HandleMainMenuKeyPressed(keyCode)) {
+            return;
+        }
+    }
+
+    if (game.GetScreenState() == GameScreenState::NewGameMenu) {
+        if (game.HandleNewGameKeyPressed(keyCode)) {
             return;
         }
     }
@@ -778,7 +788,11 @@ int main(int argc, char* argv[]) {
                     }
 
                     if (!dispatch.cancelled && game.GetScreenState() == GameScreenState::TitleScreen) {
-                        game.HandleMainMenuMouseDown(event.canvasPos);
+                        if (game.IsTitleIntroActive()) {
+                            game.SkipTitleIntro();
+                        } else {
+                            game.HandleMainMenuMouseDown(event.canvasPos);
+                        }
                         dispatch.StopPropagation();
                     }
 
@@ -872,6 +886,18 @@ int main(int argc, char* argv[]) {
                 } else if (event.kind == InputEvent::Kind::MouseMoved) {
                     if (game.GetScreenState() == GameScreenState::TitleScreen) {
                         game.HandleMainMenuMouseMove(event.canvasPos);
+                    } else if (game.GetScreenState() == GameScreenState::NewGameMenu) {
+                        RectInt storyRect{}, freeRect{}, quickRect{};
+                        for (const UiHitBox& hb : activeHitBoxes) {
+                            if (hb.targetKind == UiHitTargetKind::TitleOpenStoryMode) {
+                                storyRect = hb.bounds;
+                            } else if (hb.targetKind == UiHitTargetKind::TitleOpenFreeMode) {
+                                freeRect = hb.bounds;
+                            } else if (hb.targetKind == UiHitTargetKind::TitleStartQuickMatch) {
+                                quickRect = hb.bounds;
+                            }
+                        }
+                        game.HandleNewGameMouseMove(event.canvasPos, storyRect, freeRect, quickRect);
                     }
                     game.HandleMapMouseMove(event.canvasPos, event.leftButtonDown);
                     if (event.leftButtonDown && isPanningHomeStage) {

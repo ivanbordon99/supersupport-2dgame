@@ -109,6 +109,13 @@ GameRenderer::GameRenderer()
           PixelCanvas::LoadFromPng("assets/images/car_taxi_right.png"),
           PixelCanvas::LoadFromPng("assets/images/car_green_right.png")
       }},
+      nightCloudSprites_{{
+          PixelCanvas::LoadFromPng("assets/images/sky_cloud_0.png"),
+          PixelCanvas::LoadFromPng("assets/images/sky_cloud_1.png"),
+          PixelCanvas::LoadFromPng("assets/images/sky_cloud_2.png")
+      }},
+      skyAirplaneSprite_(PixelCanvas::LoadFromPng("assets/images/sky_airplane.png")),
+      skyHelicopterSprite_(PixelCanvas::LoadFromPng("assets/images/sky_helicopter.png")),
       flagEnFrames_{{
           PixelCanvas::LoadFromPng("assets/images/flag_en_0.png"),
           PixelCanvas::LoadFromPng("assets/images/flag_en_1.png"),
@@ -213,7 +220,8 @@ GameRenderer::GameRenderer()
         "assets/images/home_wp_sunset_thumb.png",
         "assets/images/home_wp_plaid_thumb.png",
         "assets/images/home_wp_castle_thumb.png",
-        "assets/images/home_wp_lavender_thumb.png"
+        "assets/images/home_wp_lavender_thumb.png",
+        "assets/images/home_wp_office_thumb.png"
     }};
     static constexpr std::array<std::string_view, kWallpaperStyleCount - 1U> kWallpaperPanelPaths = {{
         "assets/images/home_wp_skystripes.png",
@@ -229,7 +237,8 @@ GameRenderer::GameRenderer()
         "assets/images/home_wp_sunset.png",
         "assets/images/home_wp_plaid.png",
         "assets/images/home_wp_castle.png",
-        "assets/images/home_wp_lavender.png"
+        "assets/images/home_wp_lavender.png",
+        "assets/images/home_wp_office.png"
     }};
     for (std::size_t thumbIdx = 0U; thumbIdx < kWallpaperThumbPaths.size(); ++thumbIdx) {
         homeWallpaperThumbSprites_[thumbIdx] = PixelCanvas::LoadFromPng(kWallpaperThumbPaths[thumbIdx]);
@@ -419,9 +428,10 @@ GameRenderer::GameRenderer()
         "assets/images/home_floor_sandstone.png",   // 18: Sandstone
         "assets/images/home_floor_cafe.png",        // 19: CheckeredCafe
         "assets/images/home_floor_mossystone.png",  // 20: MossyStone
-        "assets/images/home_floor_royalcarpet.png"  // 21: RoyalCarpet
+        "assets/images/home_floor_royalcarpet.png", // 21: RoyalCarpet
+        "assets/images/home_floor_office.png"       // 22: OfficeCarpet
     }};
-    static constexpr std::array<std::string_view, 15U> kFloorThumbPaths = {{
+    static constexpr std::array<std::string_view, 16U> kFloorThumbPaths = {{
         "assets/images/home_floor_wood_thumb.png",
         "assets/images/home_floor_marble_thumb.png",
         "assets/images/home_floor_terracotta_thumb.png",
@@ -436,7 +446,8 @@ GameRenderer::GameRenderer()
         "assets/images/home_floor_sandstone_thumb.png",
         "assets/images/home_floor_cafe_thumb.png",
         "assets/images/home_floor_mossystone_thumb.png",
-        "assets/images/home_floor_royalcarpet_thumb.png"
+        "assets/images/home_floor_royalcarpet_thumb.png",
+        "assets/images/home_floor_office_thumb.png"
     }};
     for (std::size_t thumbIdx = 0U; thumbIdx < kFloorThumbPaths.size(); ++thumbIdx) {
         homeFloorThumbSprites_[thumbIdx] = PixelCanvas::LoadFromPng(kFloorThumbPaths[thumbIdx]);
@@ -1112,23 +1123,165 @@ void GameRenderer::RenderLanguageSelect(PixelCanvas& canvas, const SupportGame& 
     }
 }
 
-void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& game,
-                                     const PointInt mousePos,
-                                     std::vector<UiHitBox>& hitBoxes) const {
-    (void)mousePos;
-    const MainMenuState& menuState = game.GetMainMenuState();
-    const MainMenuLayout& layout = menuState.GetLayout();
-    const GameLanguage lang = game.GetLanguage();
-    const float clockSec = game.GetAnimationClockSeconds();
-
-    // =========================================================================
-    // EN: LEFT BLOCK (61.8%) — Panoramic night city, traffic, logo, and busts
-    // ES: BLOQUE IZQUIERDO (61.8%) — Ciudad nocturna, tráfico, logo y bustos
-    // =========================================================================
+void GameRenderer::RenderAnimatedCityBackdrop(PixelCanvas& canvas, const float clockSeconds,
+                                              const bool dimForSubmenu) const {
     if (titleBgImage_.IsValid()) {
         canvas.BlitImage(0, 0, titleBgImage_);
-        constexpr float kLoopSpan = static_cast<float>(kCanvasWidth + 140);
 
+        // EN: 1) Twinkling stars in the upper night sky
+        // ES: 1) Estrellas parpadeantes en la parte superior del cielo nocturno
+        struct TwinkleStarSpec {
+            int posX;
+            int posY;
+            float speed;
+            float phase;
+        };
+        static constexpr std::array<TwinkleStarSpec, 12> kTwinkleStars = {{
+            {38,  22, 2.3F, 0.4F}, {94,  48, 1.8F, 1.7F}, {148, 18, 2.9F, 2.5F},
+            {210, 36, 1.6F, 0.9F}, {274, 20, 2.4F, 3.1F}, {338, 52, 2.1F, 1.2F},
+            {402, 28, 2.7F, 4.0F}, {468, 16, 1.9F, 2.1F}, {524, 44, 2.5F, 0.6F},
+            {584, 24, 2.2F, 3.4F}, {176, 68, 1.7F, 5.1F}, {312, 74, 2.0F, 2.8F}
+        }};
+        for (const TwinkleStarSpec& star : kTwinkleStars) {
+            const float pulse = 0.5F + 0.5F * std::sin(clockSeconds * star.speed + star.phase);
+            if (pulse > 0.35F) {
+                const std::uint8_t alpha = static_cast<std::uint8_t>(90.0F + pulse * 165.0F);
+                canvas.PutPixel(star.posX, star.posY, ColorRGBA{232, 244, 255, alpha});
+                if (pulse > 0.82F) {
+                    const std::uint8_t crossAlpha = static_cast<std::uint8_t>(alpha / 2U);
+                    const ColorRGBA crossCol{165, 222, 255, crossAlpha};
+                    canvas.PutPixel(star.posX - 1, star.posY, crossCol);
+                    canvas.PutPixel(star.posX + 1, star.posY, crossCol);
+                    canvas.PutPixel(star.posX, star.posY - 1, crossCol);
+                    canvas.PutPixel(star.posX, star.posY + 1, crossCol);
+                }
+            }
+        }
+
+        // EN: 2) Drifting Nano Banana night cloud sprites across the starry sky
+        // ES: 2) Sprites de nubes nocturnas desplazándose suavemente por el cielo estrellado
+        struct CloudLayerSpec {
+            std::size_t spriteIdx;
+            int baseY;
+            float speedPxPerSec;
+            float phaseOffset;
+        };
+        static constexpr std::array<CloudLayerSpec, 5> kClouds = {{
+            {0U, 20, 4.6F,  45.0F},
+            {1U, 46, 7.0F, 260.0F},
+            {2U, 32, 3.8F, 470.0F},
+            {0U, 68, 6.2F, 610.0F},
+            {2U, 58, 5.1F, 145.0F}
+        }};
+        for (const CloudLayerSpec& cloud : kClouds) {
+            const PixelImage& cloudImg = nightCloudSprites_[cloud.spriteIdx];
+            if (!cloudImg.IsValid()) {
+                continue;
+            }
+            const int wrapSpan = kCanvasWidth + cloudImg.imageWidth + 60;
+            const int cloudX = static_cast<int>(
+                std::fmod(clockSeconds * cloud.speedPxPerSec + cloud.phaseOffset,
+                          static_cast<float>(wrapSpan))) - cloudImg.imageWidth - 20;
+            canvas.BlitImage(cloudX, cloud.baseY, cloudImg);
+        }
+
+        // EN: 2b) Occasional distant airplane and city patrol helicopter with blinking strobes
+        // ES: 2b) Avión lejano y helicóptero urbano ocasionales con luces de navegación parpadeantes
+        if (skyAirplaneSprite_.IsValid()) {
+            constexpr float kPlaneLoopSpan = 1080.0F;
+            const float planeTravel = std::fmod(clockSeconds * 24.0F + 180.0F, kPlaneLoopSpan);
+            const int planeX = static_cast<int>(planeTravel) - skyAirplaneSprite_.imageWidth - 40;
+            const int planeY = 42;
+            if (planeX > -skyAirplaneSprite_.imageWidth && planeX < kCanvasWidth) {
+                canvas.BlitImage(planeX, planeY, skyAirplaneSprite_);
+                const bool strobeOn = std::fmod(clockSeconds, 1.1F) < 0.25F;
+                if (strobeOn) {
+                    canvas.PutPixel(planeX + 20, planeY + 12, ColorRGBA{255, 84, 96, 255});
+                    canvas.PutPixel(planeX + 4, planeY + 1, ColorRGBA{165, 244, 255, 240});
+                }
+            }
+        }
+        if (skyHelicopterSprite_.IsValid()) {
+            constexpr float kHeliLoopSpan = 960.0F;
+            const float heliTravel = std::fmod(clockSeconds * 18.0F + 540.0F, kHeliLoopSpan);
+            const int heliX = kCanvasWidth + 40 - static_cast<int>(heliTravel);
+            const int heliBobY = static_cast<int>(std::lround(std::sin(clockSeconds * 2.4F)));
+            const int heliY = 86 + heliBobY;
+            if (heliX > -skyHelicopterSprite_.imageWidth && heliX < kCanvasWidth) {
+                canvas.BlitImage(heliX, heliY, skyHelicopterSprite_);
+                const bool tailBlink = std::fmod(clockSeconds + 0.4F, 0.9F) < 0.28F;
+                if (tailBlink) {
+                    canvas.PutPixel(heliX + skyHelicopterSprite_.imageWidth - 3, heliY + 4,
+                                    ColorRGBA{255, 72, 88, 255});
+                }
+            }
+        }
+
+        // EN: 3) Pulsing skyscraper rooftop beacons and shimmering building window lights
+        // ES: 3) Balizas parpadeantes en azoteas y luces de ventanas animadas en los edificios
+        struct BeaconSpec {
+            int posX;
+            int posY;
+            float freqHz;
+            float phase;
+            bool isCyan;
+        };
+        static constexpr std::array<BeaconSpec, 7> kBeacons = {{
+            {91,  125, 1.5F, 0.0F, false},
+            {158, 127, 1.9F, 1.3F, false},
+            {247, 143, 1.6F, 2.4F, false},
+            {359, 114, 1.4F, 0.7F, false},
+            {416, 120, 2.1F, 1.9F, true},
+            {495, 151, 1.7F, 3.1F, false},
+            {566, 159, 2.0F, 0.9F, true}
+        }};
+        for (const BeaconSpec& beacon : kBeacons) {
+            const float blink = 0.5F + 0.5F * std::sin(clockSeconds * beacon.freqHz * 3.14159F + beacon.phase);
+            if (blink > 0.28F) {
+                const std::uint8_t coreAlpha = static_cast<std::uint8_t>(110.0F + blink * 145.0F);
+                const std::uint8_t haloAlpha = static_cast<std::uint8_t>(blink * 85.0F);
+                const ColorRGBA coreCol = beacon.isCyan
+                    ? ColorRGBA{130, 245, 255, coreAlpha}
+                    : ColorRGBA{255, 82, 92, coreAlpha};
+                const ColorRGBA haloCol = beacon.isCyan
+                    ? ColorRGBA{64, 212, 255, haloAlpha}
+                    : ColorRGBA{255, 48, 64, haloAlpha};
+                canvas.FillCircle(beacon.posX, beacon.posY, 3, haloCol);
+                canvas.PutPixel(beacon.posX, beacon.posY, coreCol);
+            }
+        }
+
+        // Shimmering / blinking warm-gold & cyan apartment/office windows across skyline
+        struct WindowLightSpec {
+            int posX;
+            int posY;
+            float period;
+            float phase;
+            bool isCyan;
+        };
+        static constexpr std::array<WindowLightSpec, 14> kWindowLights = {{
+            {76,  218, 3.4F, 0.2F, false}, {84,  234, 4.1F, 1.5F, true},
+            {132, 206, 2.9F, 2.1F, false}, {152, 242, 3.8F, 0.8F, false},
+            {194, 224, 4.5F, 3.0F, true},  {246, 212, 3.1F, 1.1F, false},
+            {296, 238, 3.9F, 2.6F, false}, {322, 218, 2.7F, 0.4F, true},
+            {376, 198, 4.2F, 1.9F, false}, {434, 226, 3.5F, 2.8F, true},
+            {466, 208, 3.0F, 0.7F, false}, {518, 234, 4.4F, 1.4F, false},
+            {552, 216, 3.3F, 2.3F, true},  {604, 230, 3.7F, 0.5F, false}
+        }};
+        for (const WindowLightSpec& win : kWindowLights) {
+            const float wave = std::sin(clockSeconds * (6.28318F / win.period) + win.phase);
+            if (wave > 0.15F) {
+                const std::uint8_t winAlpha = static_cast<std::uint8_t>(95.0F + wave * 125.0F);
+                const ColorRGBA winCol = win.isCyan
+                    ? ColorRGBA{124, 228, 255, winAlpha}
+                    : ColorRGBA{255, 216, 118, winAlpha};
+                canvas.FillRect(RectInt{win.posX, win.posY, 3, 2}, winCol);
+            }
+        }
+
+        // EN: 4) Animated street vehicles with headlight & taillight glows
+        // ES: 4) Vehículos animados en la calle con brillos de faros y luces traseras
+        constexpr float kLoopSpan = static_cast<float>(kCanvasWidth + 140);
         struct LaneCarSpec {
             std::size_t spriteIdx;
             bool leftToRight;
@@ -1150,61 +1303,163 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
             if (!carImg.IsValid()) {
                 continue;
             }
-            const float travel = std::fmod(clockSec * car.speedPxPerSec + car.phaseOffset, kLoopSpan);
+            const float travel = std::fmod(clockSeconds * car.speedPxPerSec + car.phaseOffset, kLoopSpan);
             const int carX = car.leftToRight
                 ? (static_cast<int>(travel) - 70)
                 : (kCanvasWidth + 20 - static_cast<int>(travel));
             const int carY = car.wheelBaseY - carImg.imageHeight;
             canvas.BlitImage(carX, carY, carImg);
+
+            // Subtle headlight beam in front of each car
+            const int beamX = car.leftToRight ? (carX + carImg.imageWidth) : (carX - 10);
+            const int beamY = car.wheelBaseY - 7;
+            canvas.FillRect(RectInt{beamX, beamY, 10, 3}, ColorRGBA{255, 244, 176, 62});
         }
     } else {
-        PixelSprites::DrawTitleBackdropScene(canvas, clockSec);
+        PixelSprites::DrawTitleBackdropScene(canvas, clockSeconds);
     }
 
-    // EN: Top-third centered SuperSupport logo inside left 61.8% block with clean top air margin
-    // ES: Logo SuperSupport centrado en el tercio superior del bloque izquierdo (61.8%) con margen superior
-    if (cleanLogoImage_.IsValid()) {
-        const int maxLogoH = std::min(114, layout.logoZoneRect.height);
-        const int logoW = (cleanLogoImage_.imageWidth * maxLogoH) / std::max(1, cleanLogoImage_.imageHeight);
-        const int logoX = layout.leftStageRect.posX + (layout.leftStageRect.width - logoW) / 2;
-        const int logoY = layout.logoZoneRect.posY;
-        canvas.BlitImageScaled(logoX, logoY, logoW, maxLogoH, cleanLogoImage_);
-    } else {
-        PixelSprites::DrawSuperSupportLogo(
-            canvas, layout.leftStageRect.width / 2, layout.logoZoneRect.posY + 4, clockSec);
+    if (dimForSubmenu) {
+        // EN: Subtle dark-navy translucent scrim so submenu cards remain crisp over the animated city
+        // ES: Velo azul marino translúcido sutil para mantener legibilidad sobre la ciudad animada
+        canvas.FillRect(RectInt{0, 0, kCanvasWidth, kCanvasHeight}, ColorRGBA{6, 12, 28, 118});
+    }
+}
+
+void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& game,
+                                     const PointInt mousePos,
+                                     std::vector<UiHitBox>& hitBoxes) const {
+    (void)mousePos;
+    const MainMenuState& menuState = game.GetMainMenuState();
+    const MainMenuLayout& layout = menuState.GetLayout();
+    const GameLanguage lang = game.GetLanguage();
+    const float clockSec = game.GetAnimationClockSeconds();
+
+    const bool introActive = game.IsTitleIntroActive();
+    const float introT = introActive ? game.GetTitleIntroElapsedSeconds() : 10.0F;
+    auto easeOutCubic = [](const float rawT) noexcept -> float {
+        const float clamped = std::clamp(rawT, 0.0F, 1.0F);
+        const float inv = 1.0F - clamped;
+        return 1.0F - (inv * inv * inv);
+    };
+    auto segmentProgress = [&](const float startSec, const float durationSec) noexcept -> float {
+        if (!introActive) {
+            return 1.0F;
+        }
+        return easeOutCubic((introT - startSec) / std::max(0.01F, durationSec));
+    };
+
+    // =========================================================================
+    // EN: LEFT BLOCK (61.8%) — Panoramic night city, lights, clouds, logo, busts
+    // ES: BLOQUE IZQUIERDO (61.8%) — Ciudad nocturna, luces, nubes, logo y bustos
+    // =========================================================================
+    RenderAnimatedCityBackdrop(canvas, clockSec, false);
+
+    // EN: Phase 1 (0.00s..0.72s): Zoom out & fade out the PressAnyKey window to reveal the city
+    // ES: Fase 1 (0.00s..0.72s): Zoom out y fade out de la ventana PressAnyKey para revelar la ciudad
+    if (introActive && introT < 0.72F) {
+        const float zoomT = easeOutCubic(introT / 0.72F);
+        const float fadeOutRemain = 1.0F - zoomT;
+        const std::uint8_t fadeAlpha = static_cast<std::uint8_t>(std::lround(fadeOutRemain * 255.0F));
+        if (fadeAlpha > 2U) {
+            const float zoomScale = 1.0F - (0.58F * zoomT);
+            const int winW = std::max(8, static_cast<int>(std::lround(static_cast<float>(kCanvasWidth) * zoomScale)));
+            const int winH = std::max(6, static_cast<int>(std::lround(static_cast<float>(kCanvasHeight) * zoomScale)));
+            const int winX = (kCanvasWidth - winW) / 2;
+            const int winY = (kCanvasHeight - winH) / 2;
+
+            if (pressStartBgImage_.IsValid()) {
+                canvas.BlitImageScaled(winX, winY, winW, winH, pressStartBgImage_, false,
+                                       ColorRGBA{255, 255, 255, fadeAlpha});
+            } else {
+                canvas.FillRect(RectInt{winX, winY, winW, winH}, ColorRGBA{14, 16, 46, fadeAlpha});
+            }
+            if (cleanLogoImage_.IsValid()) {
+                const int splashLogoW = std::max(8, static_cast<int>(std::lround(static_cast<float>(cleanLogoImage_.imageWidth) * zoomScale)));
+                const int splashLogoH = std::max(6, static_cast<int>(std::lround(static_cast<float>(cleanLogoImage_.imageHeight) * zoomScale)));
+                const int splashLogoX = winX + (winW - splashLogoW) / 2;
+                const int splashLogoY = winY + static_cast<int>(std::lround(54.0F * zoomScale));
+                canvas.BlitImageScaled(splashLogoX, splashLogoY, splashLogoW, splashLogoH,
+                                       cleanLogoImage_, false, ColorRGBA{255, 255, 255, fadeAlpha});
+            }
+            // Crisp cyan-silver border framing the zooming-out window
+            canvas.DrawRect(RectInt{winX, winY, winW, winH}, ColorRGBA{112, 228, 255, fadeAlpha});
+        }
     }
 
-    // EN: Foreground technical support agent busts anchored at bottom, cleanly below yellow logo text
-    // ES: Bustos de agentes de soporte en primer plano abajo, con separación limpia bajo el texto amarillo
-    if (titleAgentMaleImage_.IsValid()) {
-        const int maleX = layout.leftCharacterRect.posX +
-            std::max(0, (layout.leftCharacterRect.width - titleAgentMaleImage_.imageWidth) / 2);
-        const int maleY = kCanvasHeight - titleAgentMaleImage_.imageHeight;
-        canvas.BlitImage(maleX, maleY, titleAgentMaleImage_);
+    // EN: Top-third centered SuperSupport logo inside left 61.8% block (glides & fades in during intro)
+    // ES: Logo SuperSupport centrado en el tercio superior del bloque izquierdo (aparece suave en la intro)
+    const float logoProg = segmentProgress(1.05F, 0.50F);
+    if (logoProg > 0.02F) {
+        const int logoSlideY = static_cast<int>(std::lround((1.0F - logoProg) * -16.0F));
+        const std::uint8_t logoAlpha = static_cast<std::uint8_t>(std::lround(logoProg * 255.0F));
+        if (cleanLogoImage_.IsValid()) {
+            const int maxLogoH = std::min(114, layout.logoZoneRect.height);
+            const int logoW = (cleanLogoImage_.imageWidth * maxLogoH) / std::max(1, cleanLogoImage_.imageHeight);
+            const int logoX = layout.leftStageRect.posX + (layout.leftStageRect.width - logoW) / 2;
+            const int logoY = layout.logoZoneRect.posY + logoSlideY;
+            canvas.BlitImageScaled(logoX, logoY, logoW, maxLogoH, cleanLogoImage_, false,
+                                   ColorRGBA{255, 255, 255, logoAlpha});
+        } else {
+            PixelSprites::DrawSuperSupportLogo(
+                canvas, layout.leftStageRect.width / 2, layout.logoZoneRect.posY + 4 + logoSlideY, clockSec);
+        }
     }
-    if (titleAgentFemaleImage_.IsValid()) {
-        const int femaleX = layout.rightCharacterRect.posX +
-            std::max(0, (layout.rightCharacterRect.width - titleAgentFemaleImage_.imageWidth) / 2);
-        const int femaleY = kCanvasHeight - titleAgentFemaleImage_.imageHeight;
-        canvas.BlitImage(femaleX, femaleY, titleAgentFemaleImage_);
+
+    // EN: Foreground technical support agent busts rising smoothly from bottom edge
+    // ES: Bustos de agentes de soporte subiendo suavemente desde el borde inferior
+    const float bustsProg = segmentProgress(1.15F, 0.55F);
+    if (bustsProg > 0.02F) {
+        const int bustOffsetY = static_cast<int>(std::lround((1.0F - bustsProg) * 58.0F));
+        const std::uint8_t bustAlpha = static_cast<std::uint8_t>(std::lround(bustsProg * 255.0F));
+        if (titleAgentMaleImage_.IsValid()) {
+            const int maleX = layout.leftCharacterRect.posX +
+                std::max(0, (layout.leftCharacterRect.width - titleAgentMaleImage_.imageWidth) / 2);
+            const int maleY = (kCanvasHeight - titleAgentMaleImage_.imageHeight) + bustOffsetY;
+            canvas.BlitImageScaled(maleX, maleY,
+                                   titleAgentMaleImage_.imageWidth, titleAgentMaleImage_.imageHeight,
+                                   titleAgentMaleImage_, false, ColorRGBA{255, 255, 255, bustAlpha});
+        }
+        if (titleAgentFemaleImage_.IsValid()) {
+            const int femaleX = layout.rightCharacterRect.posX +
+                std::max(0, (layout.rightCharacterRect.width - titleAgentFemaleImage_.imageWidth) / 2);
+            const int femaleY = (kCanvasHeight - titleAgentFemaleImage_.imageHeight) + bustOffsetY;
+            canvas.BlitImageScaled(femaleX, femaleY,
+                                   titleAgentFemaleImage_.imageWidth, titleAgentFemaleImage_.imageHeight,
+                                   titleAgentFemaleImage_, false, ColorRGBA{255, 255, 255, bustAlpha});
+        }
     }
 
     // =========================================================================
-    // EN: RIGHT BLOCK (38.2%) — Metallic 9-slice panel subdivided 61.8% / 38.2%
-    // ES: BLOQUE DERECHO (38.2%) — Panel metálico 9-slice subdividido 61.8% / 38.2%
+    // EN: RIGHT BLOCK (38.2%) — Metallic 9-slice panel sliding in & staggered buttons
+    // ES: BLOQUE DERECHO (38.2%) — Panel metálico 9-slice entrando y botones escalonados
     // =========================================================================
-    canvas.FillRect(layout.rightPanelRect, ColorRGBA{6, 12, 28, 138});
+    const float panelProg = segmentProgress(1.35F, 0.50F);
+    if (panelProg <= 0.02F) {
+        return;
+    }
+    const int panelSlideX = static_cast<int>(std::lround((1.0F - panelProg) * 260.0F));
+    const RectInt animRightPanelRect{
+        layout.rightPanelRect.posX + panelSlideX, layout.rightPanelRect.posY,
+        layout.rightPanelRect.width, layout.rightPanelRect.height
+    };
+    const RectInt animFrameRect{
+        layout.menuPanelFrameRect.posX + panelSlideX, layout.menuPanelFrameRect.posY,
+        layout.menuPanelFrameRect.width, layout.menuPanelFrameRect.height
+    };
+
+    canvas.FillRect(animRightPanelRect, ColorRGBA{6, 12, 28, 138});
     PixelSprites::DrawMetallicBevelPanel(
-        canvas, layout.menuPanelFrameRect, ColorRGBA{10, 20, 46, 224}, false);
+        canvas, animFrameRect, ColorRGBA{10, 20, 46, 224}, false);
 
     // EN: Subtle horizontal metallic divider between the 61.8% buttons zone and 38.2% description box
     // ES: Divisor metálico horizontal sutil entre la zona de botones (61.8%) y la caja de descripción (38.2%)
     const int dividerY = layout.buttonsZoneRect.posY + layout.buttonsZoneRect.height + 3;
-    canvas.DrawLine(layout.menuPanelFrameRect.posX + 8, dividerY,
-                    layout.menuPanelFrameRect.posX + layout.menuPanelFrameRect.width - 9, dividerY,
+    canvas.DrawLine(animFrameRect.posX + 8, dividerY,
+                    animFrameRect.posX + animFrameRect.width - 9, dividerY,
                     ColorRGBA{84, 118, 168, 180});
-    canvas.DrawLine(layout.menuPanelFrameRect.posX + 8, dividerY + 1,
-                    layout.menuPanelFrameRect.posX + layout.menuPanelFrameRect.width - 9, dividerY + 1,
+    canvas.DrawLine(animFrameRect.posX + 8, dividerY + 1,
+                    animFrameRect.posX + animFrameRect.width - 9, dividerY + 1,
                     ColorRGBA{24, 38, 72, 220});
 
     // EN: Helper to draw crisp pixel-art lateral selection arrows (▶ / ◀) without font artifacts
@@ -1224,7 +1479,16 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
     const bool pulseArrowBright = std::fmod(clockSec, 0.8F) < 0.45F;
 
     for (std::size_t buttonIndex = 0U; buttonIndex < kMainMenuButtonCount; ++buttonIndex) {
-        const RectInt& btnRect = layout.buttonRects[buttonIndex];
+        const float btnProg = segmentProgress(1.60F + static_cast<float>(buttonIndex) * 0.08F, 0.34F);
+        if (btnProg <= 0.02F) {
+            continue;
+        }
+        const int btnSlideX = panelSlideX + static_cast<int>(std::lround((1.0F - btnProg) * 140.0F));
+        const RectInt& baseBtnRect = layout.buttonRects[buttonIndex];
+        const RectInt btnRect{
+            baseBtnRect.posX + btnSlideX, baseBtnRect.posY,
+            baseBtnRect.width, baseBtnRect.height
+        };
         const MainMenuButtonVisualState visualState = menuState.GetButtonVisualState(buttonIndex);
         const bool isHoverSelected = (visualState == MainMenuButtonVisualState::HoverSelected);
         const bool isPressed = (visualState == MainMenuButtonVisualState::Pressed);
@@ -1257,7 +1521,7 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
 
         // EN: Active/selected lateral indicators (▶ ◀) in bright cyan-yellow console style
         // ES: Indicadores laterales activos (▶ ◀) en cian/amarillo estilo consola clásica
-        if (isHoverSelected) {
+        if (isHoverSelected && !introActive) {
             const ColorRGBA arrowColor = pulseArrowBright
                 ? ColorRGBA{250, 224, 72, 255}
                 : ColorRGBA{94, 238, 255, 255};
@@ -1288,24 +1552,32 @@ void GameRenderer::RenderTitleScreen(PixelCanvas& canvas, const SupportGame& gam
 
     // EN: Lower 38.2% dynamic description box with thin cyan-silver border
     // ES: Caja inferior (38.2%) de descripción dinámica con borde fino cian-plateado
-    const RectInt& descRect = layout.descriptionBoxRect;
-    canvas.FillRect(descRect, ColorRGBA{7, 14, 34, 240});
-    canvas.DrawRect(descRect, ColorRGBA{92, 204, 246, 220});
-    canvas.DrawLine(descRect.posX + 1, descRect.posY + 1,
-                    descRect.posX + descRect.width - 2, descRect.posY + 1,
-                    ColorRGBA{196, 238, 255, 160});
+    const float descProg = segmentProgress(1.98F, 0.40F);
+    if (descProg > 0.02F) {
+        const int descSlideY = static_cast<int>(std::lround((1.0F - descProg) * 26.0F));
+        const RectInt& baseDescRect = layout.descriptionBoxRect;
+        const RectInt descRect{
+            baseDescRect.posX + panelSlideX, baseDescRect.posY + descSlideY,
+            baseDescRect.width, baseDescRect.height
+        };
+        canvas.FillRect(descRect, ColorRGBA{7, 14, 34, 240});
+        canvas.DrawRect(descRect, ColorRGBA{92, 204, 246, 220});
+        canvas.DrawLine(descRect.posX + 1, descRect.posY + 1,
+                        descRect.posX + descRect.width - 2, descRect.posY + 1,
+                        ColorRGBA{196, 238, 255, 160});
 
-    const std::string_view headerLabel = PickLangText(lang, "DESCRIPCIÓN", "DESCRIPTION");
-    DrawSnesShadowText(canvas, descRect.posX + 8, descRect.posY + 7,
-                       headerLabel, ColorRGBA{112, 234, 255, 255});
-    canvas.DrawLine(descRect.posX + 8, descRect.posY + 16,
-                    descRect.posX + descRect.width - 9, descRect.posY + 16,
-                    ColorRGBA{56, 128, 178, 170});
+        const std::string_view headerLabel = PickLangText(lang, "DESCRIPCIÓN", "DESCRIPTION");
+        DrawSnesShadowText(canvas, descRect.posX + 8, descRect.posY + 7,
+                           headerLabel, ColorRGBA{112, 234, 255, 255});
+        canvas.DrawLine(descRect.posX + 8, descRect.posY + 16,
+                        descRect.posX + descRect.width - 9, descRect.posY + 16,
+                        ColorRGBA{56, 128, 178, 170});
 
-    const std::string_view activeDesc = menuState.GetActiveDescription(lang);
-    canvas.DrawWrappedText(descRect.posX + 8, descRect.posY + 22,
-                           std::max(60, descRect.width - 16),
-                           activeDesc, ColorRGBA{234, 242, 255, 255}, 3);
+        const std::string_view activeDesc = menuState.GetActiveDescription(lang);
+        canvas.DrawWrappedText(descRect.posX + 8, descRect.posY + 22,
+                               std::max(60, descRect.width - 16),
+                               activeDesc, ColorRGBA{234, 242, 255, 255}, 3);
+    }
 }
 
 void GameRenderer::RenderFreeModeSetup(PixelCanvas& canvas, const SupportGame& game,
@@ -2359,13 +2631,17 @@ void GameRenderer::RenderHomeShop(PixelCanvas& canvas, const SupportGame& game,
 void GameRenderer::RenderSaveSlots(PixelCanvas& canvas, const SupportGame& game,
                                    const PointInt mousePos,
                                    std::vector<UiHitBox>& hitBoxes) const {
-    canvas.Clear(ColorRGBA{15, 23, 42, 255});
-    for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
-        canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
+    const bool isLoadMenu = (game.GetSaveReturnState() == GameScreenState::TitleScreen);
+    if (isLoadMenu) {
+        RenderAnimatedCityBackdrop(canvas, game.GetAnimationClockSeconds(), true);
+    } else {
+        canvas.Clear(ColorRGBA{15, 23, 42, 255});
+        for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
+            canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
+        }
     }
 
     const GameLanguage lang = game.GetLanguage();
-    const bool isLoadMenu = (game.GetSaveReturnState() == GameScreenState::TitleScreen);
     const std::string saveSubtitle = isLoadMenu
         ? std::string(PickLangText(lang, "Elige una partida guardada para continuar.",
                                    "Choose a saved game to continue."))
@@ -2492,92 +2768,136 @@ void GameRenderer::RenderSaveSlots(PixelCanvas& canvas, const SupportGame& game,
 void GameRenderer::RenderNewGameMenu(PixelCanvas& canvas, const SupportGame& game,
                                      const PointInt mousePos,
                                      std::vector<UiHitBox>& hitBoxes) const {
-    if (titleBgImage_.IsValid()) {
-        canvas.BlitImage(0, 0, titleBgImage_);
-    } else {
-        canvas.Clear(ColorRGBA{15, 23, 42, 255});
-    }
+    const float clockSec = game.GetAnimationClockSeconds();
+    RenderAnimatedCityBackdrop(canvas, clockSec, false);
+
     const GameLanguage lang = game.GetLanguage();
-    const std::string newGameSub =
-        std::string(PickLangText(lang, "Ranura activa #", "Active slot #")) +
-        std::to_string(game.GetActiveSaveSlot() + 1) +
-        std::string(PickLangText(lang, " | Selecciona Modo Libre o Modo Historia.",
-                                 " | Select Free Mode or Story Mode."));
-    DrawSnesHeaderBar(
-        canvas,
-        PickLangText(lang, "NUEVA PARTIDA - ELIGE TU MODO", "NEW GAME - CHOOSE YOUR MODE"),
-        newGameSub, mousePos, hitBoxes, UiHitTargetKind::BackToTitle, lang);
+    const int selectedIdx = game.GetNewGameSelectedIndex();
 
-    // EN: Three mode cards across the New Game screen (Free Mode, Story Mode, Quick Match)
-    // ES: Tres tarjetas de modo en Nueva Partida (Modo Libre, Modo Historia, Partida Rápida)
-    constexpr int kCardW = 186;
-    constexpr int kCardH = 196;
-    constexpr int kCardGap = 14;
-    constexpr int kStartX = (kCanvasWidth - (3 * kCardW + 2 * kCardGap)) / 2;
-    constexpr int kCardY = 82;
+    // EN: Rule-of-thirds layout (1/3 left city | 1/3 center translucent panel | 1/3 right city)
+    // ES: Regla de tercios (1/3 ciudad izquierda | 1/3 panel central translúcido | 1/3 ciudad derecha)
+    constexpr int kThirdWidth = kCanvasWidth / 3;
+    const RectInt centerPanelRect{kThirdWidth, 16, kThirdWidth, kCanvasHeight - 32};
+    PixelSprites::DrawMetallicBevelPanel(
+        canvas, centerPanelRect, ColorRGBA{8, 16, 36, 198}, false);
 
-    const RectInt freeCard{kStartX, kCardY, kCardW, kCardH};
-    const bool freeHover = freeCard.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(freeCard, freeHover ? ColorRGBA{30, 58, 138, 240} : ColorRGBA{22, 32, 56, 235});
-    canvas.DrawRoundedRect(freeCard, ColorRGBA{96, 165, 250, 255});
-    const std::string_view freeTitle = PickLangText(lang, "MODO LIBRE", "FREE MODE");
-    canvas.DrawText(freeCard.posX + (kCardW - canvas.MeasureTextWidth(freeTitle, 1)) / 2,
-                    freeCard.posY + 22, freeTitle, ColorRGBA{255, 255, 255, 255}, 1);
-    canvas.DrawWrappedText(freeCard.posX + 14, freeCard.posY + 52, kCardW - 28,
-                           PickLangText(lang, "Crea tu agente, elige servicio, demanda y días laborales.",
-                                        "Create your agent, choose service, demand and work days."),
-                           kSkyPillBg, 3);
-    const RectInt freeAction{freeCard.posX + 16, freeCard.posY + 144, kCardW - 32, 32};
-    DrawSnesTintedPanel(canvas, freeAction, kActiveBlue, freeHover);
-    const std::string_view freeBtnLbl = PickLangText(lang, "Iniciar Modo Libre", "Start Free Mode");
-    canvas.DrawText(freeAction.posX + (freeAction.width - canvas.MeasureTextWidth(freeBtnLbl, 1)) / 2,
-                    freeAction.posY + 11, freeBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{freeCard, UiHitTargetKind::TitleOpenFreeMode, 0});
+    // EN: Centered title inside the center 1/3 panel
+    // ES: Título centrado dentro del panel central de 1/3
+    const std::string_view panelTitle = PickLangText(lang, "NUEVA PARTIDA", "NEW GAME");
+    const int titleW = canvas.MeasureTextWidth(panelTitle, 1);
+    DrawSnesShadowText(canvas,
+                       centerPanelRect.posX + (centerPanelRect.width - titleW) / 2,
+                       centerPanelRect.posY + 14,
+                       panelTitle, ColorRGBA{128, 236, 255, 255});
+    canvas.DrawLine(centerPanelRect.posX + 12, centerPanelRect.posY + 26,
+                    centerPanelRect.posX + centerPanelRect.width - 13, centerPanelRect.posY + 26,
+                    ColorRGBA{84, 128, 178, 180});
 
-    const RectInt storyCard{kStartX + kCardW + kCardGap, kCardY, kCardW, kCardH};
-    const bool storyHover = storyCard.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(storyCard, storyHover ? ColorRGBA{118, 76, 48, 240} : ColorRGBA{34, 28, 48, 235});
-    canvas.DrawRoundedRect(storyCard, kYellowWidget);
-    const std::string_view storyTitle = PickLangText(lang, "MODO HISTORIA", "STORY MODE");
-    canvas.DrawText(storyCard.posX + (kCardW - canvas.MeasureTextWidth(storyTitle, 1)) / 2,
-                    storyCard.posY + 22, storyTitle, kYellowWidget, 1);
-    canvas.DrawWrappedText(storyCard.posX + 14, storyCard.posY + 52, kCardW - 28,
-                           PickLangText(lang, "Elige entre Laura, Kevin o Sergi y progresa día a día.",
-                                        "Choose Laura, Kevin or Sergi and progress day by day."),
-                           ColorRGBA{248, 236, 204, 255}, 3);
-    const RectInt storyAction{storyCard.posX + 16, storyCard.posY + 144, kCardW - 32, 32};
-    DrawSnesTintedPanel(canvas, storyAction, ColorRGBA{186, 112, 34, 255}, storyHover);
-    const std::string_view storyBtnLbl = PickLangText(lang, "Iniciar Historia", "Start Story Mode");
-    canvas.DrawText(storyAction.posX + (storyAction.width - canvas.MeasureTextWidth(storyBtnLbl, 1)) / 2,
-                    storyAction.posY + 11, storyBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{storyCard, UiHitTargetKind::TitleOpenStoryMode, 0});
+    struct ModeButtonSpec {
+        std::string_view labelEs;
+        std::string_view labelEn;
+        std::string_view descEs;
+        std::string_view descEn;
+        UiHitTargetKind targetKind;
+    };
+    static constexpr std::array<ModeButtonSpec, 3> kModeButtons = {{
+        {"HISTORIA", "STORY",
+         "Elige agente y progresa día a día.",
+         "Choose an agent and progress day by day.",
+         UiHitTargetKind::TitleOpenStoryMode},
+        {"LIBRE", "FREE",
+         "Crea tu agente y ajusta las reglas.",
+         "Create your agent and customize rules.",
+         UiHitTargetKind::TitleOpenFreeMode},
+        {"RÁPIDA", "QUICK",
+         "Soporte infinito directo sin marcaje.",
+         "Jump straight into endless support.",
+         UiHitTargetKind::TitleStartQuickMatch}
+    }};
 
-    const RectInt quickCard{kStartX + 2 * (kCardW + kCardGap), kCardY, kCardW, kCardH};
-    const bool quickHover = quickCard.Contains(mousePos.posX, mousePos.posY);
-    canvas.FillRoundedRect(quickCard, quickHover ? ColorRGBA{20, 83, 45, 240} : ColorRGBA{18, 44, 38, 235});
-    canvas.DrawRoundedRect(quickCard, kGreenOnline);
-    const std::string_view quickTitle = PickLangText(lang, "PARTIDA RÁPIDA", "QUICK MATCH");
-    canvas.DrawText(quickCard.posX + (kCardW - canvas.MeasureTextWidth(quickTitle, 1)) / 2,
-                    quickCard.posY + 22, quickTitle, ColorRGBA{134, 239, 172, 255}, 1);
-    canvas.DrawWrappedText(quickCard.posX + 14, quickCard.posY + 52, kCardW - 28,
-                           PickLangText(lang, "Entra directo al soporte sin personaje ni marcaje. Modo infinito.",
-                                        "Jump straight into support without character or clock-in. Endless mode."),
-                           ColorRGBA{220, 252, 231, 255}, 3);
-    const RectInt quickAction{quickCard.posX + 16, quickCard.posY + 144, kCardW - 32, 32};
-    DrawSnesTintedPanel(canvas, quickAction, kGreenOnline, quickHover);
-    const std::string_view quickBtnLbl = PickLangText(lang, "Jugar Directo", "Play Now");
-    canvas.DrawText(quickAction.posX + (quickAction.width - canvas.MeasureTextWidth(quickBtnLbl, 1)) / 2,
-                    quickAction.posY + 11, quickBtnLbl, ColorRGBA{255, 255, 255, 255}, 1);
-    hitBoxes.push_back(UiHitBox{quickCard, UiHitTargetKind::TitleStartQuickMatch, 0});
+    auto drawPixelTriangleArrow = [&](const int originX, const int centerY, const bool pointRight,
+                                      const ColorRGBA arrowColor) {
+        const int dir = pointRight ? 1 : -1;
+        for (int rowOffset = -4; rowOffset <= 4; ++rowOffset) {
+            const int span = 4 - std::abs(rowOffset);
+            for (int step = 0; step <= span; ++step) {
+                canvas.PutPixel(originX + (dir * step), centerY + rowOffset, arrowColor);
+            }
+        }
+    };
+
+    constexpr int kBtnMarginX = 16;
+    constexpr int kBtnHeight = 38;
+    constexpr int kBtnGap = 14;
+    const int btnWidth = centerPanelRect.width - (kBtnMarginX * 2);
+    const int btnStartX = centerPanelRect.posX + kBtnMarginX;
+    const int btnStartY = centerPanelRect.posY + 42;
+    const bool pulseArrowBright = std::fmod(clockSec, 0.8F) < 0.45F;
+
+    for (std::size_t idx = 0U; idx < kModeButtons.size(); ++idx) {
+        const RectInt btnRect{
+            btnStartX,
+            btnStartY + static_cast<int>(idx) * (kBtnHeight + kBtnGap),
+            btnWidth,
+            kBtnHeight
+        };
+        const bool isHoverOrSelected =
+            (static_cast<int>(idx) == selectedIdx) || btnRect.Contains(mousePos.posX, mousePos.posY);
+
+        PixelSprites::DrawMetallicBevelButton(canvas, btnRect, isHoverOrSelected, false);
+
+        const std::string_view label = PickLangText(
+            lang, kModeButtons[idx].labelEs, kModeButtons[idx].labelEn);
+        const int labelW = canvas.MeasureTextWidth(label, 1);
+        const ColorRGBA textColor = isHoverOrSelected
+            ? ColorRGBA{240, 253, 255, 255}
+            : ColorRGBA{222, 234, 248, 255};
+        DrawSnesShadowText(canvas,
+                           btnRect.posX + (btnRect.width - labelW) / 2,
+                           btnRect.posY + (btnRect.height / 2) - 3,
+                           label, textColor);
+
+        // EN: Left and right selector arrows (▶ ◀) aligned in the outer thirds pointing at the active option
+        // ES: Flechas selectoras izquierda y derecha (▶ ◀) en los tercios exteriores apuntando a la opción
+        if (static_cast<int>(idx) == selectedIdx) {
+            const int arrowCenterY = btnRect.posY + (btnRect.height / 2);
+            const ColorRGBA arrowColor = pulseArrowBright
+                ? ColorRGBA{250, 224, 72, 255}
+                : ColorRGBA{94, 238, 255, 255};
+            drawPixelTriangleArrow(centerPanelRect.posX - 11, arrowCenterY, true, arrowColor);
+            drawPixelTriangleArrow(centerPanelRect.posX + centerPanelRect.width + 10, arrowCenterY, false, arrowColor);
+        }
+
+        hitBoxes.push_back(UiHitBox{btnRect, kModeButtons[idx].targetKind, static_cast<int>(idx)});
+    }
+
+    // EN: Dynamic description box + Back button inside the bottom of the center 1/3 panel
+    // ES: Caja de descripción dinámica + botón Volver en la parte inferior del panel central
+    const int safeIdx = std::clamp(selectedIdx, 0, 2);
+    const RectInt descRect{centerPanelRect.posX + 12, btnStartY + 3 * (kBtnHeight + kBtnGap) + 2,
+                           centerPanelRect.width - 24, 52};
+    canvas.FillRect(descRect, ColorRGBA{7, 14, 34, 230});
+    canvas.DrawRect(descRect, ColorRGBA{92, 204, 246, 205});
+    canvas.DrawWrappedText(descRect.posX + 8, descRect.posY + 10, descRect.width - 16,
+                           PickLangText(lang, kModeButtons[static_cast<std::size_t>(safeIdx)].descEs,
+                                        kModeButtons[static_cast<std::size_t>(safeIdx)].descEn),
+                           ColorRGBA{226, 238, 255, 255}, 3);
+
+    const RectInt backRect{centerPanelRect.posX + 36, centerPanelRect.posY + centerPanelRect.height - 34,
+                           centerPanelRect.width - 72, 24};
+    const bool backHover = backRect.Contains(mousePos.posX, mousePos.posY);
+    PixelSprites::DrawMetallicBevelButton(canvas, backRect, backHover, false);
+    const std::string_view backLbl = PickLangText(lang, "VOLVER", "BACK");
+    const int backW = canvas.MeasureTextWidth(backLbl, 1);
+    DrawSnesShadowText(canvas, backRect.posX + (backRect.width - backW) / 2, backRect.posY + 8,
+                       backLbl, ColorRGBA{235, 245, 255, 255});
+    hitBoxes.push_back(UiHitBox{backRect, UiHitTargetKind::BackToTitle, 0});
 }
 
 void GameRenderer::RenderCreationMode(PixelCanvas& canvas, const SupportGame& game,
                                       const PointInt mousePos,
                                       std::vector<UiHitBox>& hitBoxes) const {
-    canvas.Clear(ColorRGBA{15, 23, 42, 255});
-    for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
-        canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
-    }
+    RenderAnimatedCityBackdrop(canvas, game.GetAnimationClockSeconds(), true);
 
     const GameLanguage lang = game.GetLanguage();
     DrawSnesHeaderBar(
@@ -2674,14 +2994,7 @@ void GameRenderer::RenderCreationMode(PixelCanvas& canvas, const SupportGame& ga
 void GameRenderer::RenderOptionsMenu(PixelCanvas& canvas, const SupportGame& game,
                                      const PointInt mousePos,
                                      std::vector<UiHitBox>& hitBoxes) const {
-    if (RendererUi::gActiveUiThemeStyle == UiThemeStyle::Glassmorphism2) {
-        RendererUi::DrawAuroraGlassBackdrop(canvas);
-    } else {
-        canvas.Clear(ColorRGBA{15, 23, 42, 255});
-        for (int gridY = 0; gridY < kCanvasHeight; gridY += 16) {
-            canvas.FillRect(RectInt{0, gridY, kCanvasWidth, 1}, ColorRGBA{22, 33, 58, 255});
-        }
-    }
+    RenderAnimatedCityBackdrop(canvas, game.GetAnimationClockSeconds(), true);
 
     const GameLanguage lang = game.GetLanguage();
     DrawSnesHeaderBar(
